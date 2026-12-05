@@ -23,6 +23,14 @@ Requirements: an on-premise or private cloud ABAP system with the
 Details, updates and uninstall: [Install a product](docs/install-a-product.md). Want your own product installed
 like this? [Make your product installable](docs/make-your-product-installable.md).
 
+## Modes
+
+- **Install / update / repair** – one engine: an installation is a repair of an empty system. It also removes the
+  package `ZAIK` of earlier kit versions once nothing uses it any more (`UNINST_AIK`).
+- **Uninstall** – repositories in reverse order, launchpad content, scheduled jobs and application logs first.
+
+F1 on every field explains what happens, whether it is critical, reversible and transported.
+
 ## Why
 
 abapGit installs one repository at a time. A real product is more: several repositories that depend on each other,
@@ -50,7 +58,6 @@ It uses abapGit and does not replace it; the descriptor names the repositories, 
 | --- | --- |
 | [`installer/zaik_install_and_repair.abap`](installer/zaik_install_and_repair.abap) | The installer: one report, no DDIC objects, no text pool. Paste it into `$TMP` and run it. Not an abapGit object, so an uninstall never deletes it. |
 | [`src/`](src/) | The kit's tools in abapGit format. The installer pulls them into the local package `$ZAIK` (below `$TMP`, not transported) before every run (step `KIT_UPDATE`). |
-| `src/zaik_run.tabl.xml`, `src/zaik_run_item.tabl.xml` | The [run log](#run-log) `ZAIK_RUN` (one row per run) and `ZAIK_RUN_ITEM` (one row per finding). |
 
 ## Install the kit
 
@@ -83,7 +90,7 @@ The standalone report can stay; the kit uses only the developer version. Details
 2. Paste [`installer/zaik_install_and_repair.abap`](installer/zaik_install_and_repair.abap), activate.
 3. Run it. Every field has F1 help. Nothing else is needed: before every run the kit creates the local package
    `$ZAIK` (below `$TMP`, software component `LOCAL`, never transported), registers it in abapGit with this
-   repository and pulls [`src/`](src/) into it (step `KIT_UPDATE`): app deployer, run log.
+   repository and pulls [`src/`](src/) into it (step `KIT_UPDATE`).
    The installed projects do not depend on these tools. If an earlier kit version installed the package `ZAIK`
    (contract of the former BAdI deployment descriptors), the kit offers to delete it (critical step
    `UNINST_AIK`, hint `KIT_WAITING` until then) – only a hint while objects outside `ZAIK` still use it.
@@ -135,7 +142,7 @@ settings come from the installation descriptor.
 Uninstall works the same way (mode **Uninstall**). In this mode the screen shows for every repository whether
 it is installed (objects in its packages: *installed, N object(s)*, *only empty packages*, *not installed*);
 installed ones are checked. The Fiori step defaults to the last one (My user), so the uninstall removes
-everything the app deployer created – choose a lower step to keep role or assignment. Switching to
+all launchpad content the kit created – choose a lower step to keep role or assignment. Switching to
 Uninstall sets the execution back to *Test run*. A real uninstall in dialog asks for confirmation first
 (repositories, what is deleted, the request; *Cancel* is the default); test runs and jobs do not ask. Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`);
 everything else of the repositories goes, the kit (the reports in `$TMP`) stays.
@@ -163,86 +170,6 @@ Finished jobs stay for SAP's job reorganization; jobs and logs of other clients 
 - [Make your product installable](docs/make-your-product-installable.md) – steps and installation descriptor
 - [Private repositories](docs/private-repositories.md) – one-time setup per system
 - [Problems the kit solves](docs/problems-it-solves.md)
-
-## Modes
-
-- **Install / update / repair** – one engine: an installation is a repair of an empty system. It also removes the
-  package `ZAIK` of earlier kit versions once nothing uses it any more (`UNINST_AIK`).
-- **Uninstall** – repositories in reverse order, launchpad content, scheduled jobs and application logs first.
-
-A single app without Git (e.g. while developing it): the [app deployer](#app-deployer) on its own.
-
-F1 on every field explains what happens, whether it is critical, reversible and transported.
-
-## App deployer
-
-`ZAIK_APP_DEPLOYER` ([`src/zaik_app_deployer.prog.abap`](src/zaik_app_deployer.prog.abap)) deploys one Fiori
-app (OData V4 service binding) or application job catalog to the launchpad of an on-premise or private cloud ABAP
-system – with SAP's own APIs, the way the role administration would do it by hand. It is a stand-alone tool for
-the development system: one report, no text pool, no DDIC objects. The installer brings it into `$ZAIK`; without
-the installer copy it into `$TMP` (SE38 or ADT), activate, run. Nothing depends on it. Useful in a sandbox or trial system where the developer is the administrator as well.
-
-### Three steps
-
-Chosen by check box – one per run, one after the other, or all in one run. Each step has its own block of fields;
-only the fields of the chosen steps are required. Shared by all steps: service binding or job catalog and the
-technical catalog.
-
-| Step | What it does | Fields | Recorded in |
-| --- | --- | --- | --- |
-| 1 Developer | Technical launchpad catalog (UIAC, created if missing), launchpad app (UIAD: target mapping and tile, stable IDs) and SU24 default values (`S_START`) of the service binding or job catalog | Create catalog if missing, catalog title, semantic object, action, UI5 app ID, BSP application, tile title and subtitle, SU24 `S_START`, **package** (Standard ABAP), **workbench request** | The package and request on the screen |
-| 2 Basis | PFCG role (created if missing): technical catalog in the menu, authorizations from SU24, profile generated. Business catalog (created if missing): references to the tiles and target mappings of the technical catalog | Role, create role if missing, role description, **customizing request**, business catalog, create business catalog if missing | Role: the customizing request (roles have no package). Business catalog: customizing of this client – no package, no request, repeat in every client |
-| 3 My user | Assigns the role to a user (default: yourself), user comparison, clears the user's launchpad cache | User | – (user master of this client) |
-
-Test run first (default): it lists what is missing and what each step would do (column EXPLAIN: what happens,
-transport, reversible). Existing content is never overwritten, with one exception: SU24 values of an object
-named in the input that differ are written again from the input (`SU24_UPDATE`; objects only in SU24 stay).
-
-**Authorization values come from SU24 only.** The role gets the SU24 default values of its apps, merged with the
-values maintained in PFCG (they stay); the deployer never adds `*`. A field without a default value stays open
-(`ROLE_OPEN`) – then the role grants nothing for it until the role administration maintains it. Where every value
-is meant (e.g. a monitor over all processes), the installation descriptor delivers `*` as the SU24 default value.
-When an open field gets an SU24 value later, the next run merges it into the role.
-
-**Roles of other origin** (not created by the deployer) are extended as well: catalogs into the menu, SU24 values
-merged, the role assigned. Uninstall then removes only the catalog nodes from the menu and the assignment – the
-role stays (`UNINST_MENU`). A role the deployer created is deleted on uninstall. SAP roles (`SAP_*`, `/SAP*`) are
-never changed (`ROLE_FOREIGN`): copy them first. A cross-client business catalog only gets a hint.
-
-**Uninstall** reverses the chosen steps (My user, Basis, Developer): removes the assignment, deletes or reduces the
-role as above, removes the app's references from the business catalog, deletes launchpad app, SU24 values and
-catalog.
-
-### Authorizations
-
-When the screen is shown, the deployer checks for every step the authorizations that SAP's APIs check (read from
-their source). A step without them stays visible but locked, with a line naming what is missing (e.g.
-`No authorization: S_USER_AGR ZMY_ROLE activity 22`). The APIs check again at run time; their errors are
-`ERROR` results.
-
-| Step | Authorization (checked in advance) | API |
-| --- | --- | --- |
-| Developer | `S_DEVELOP` object type `UIAC` and `UIAD` in the package, activity 01 (uninstall: 06); `S_DEVELOP` object type `SUSK`, activity 02 (uninstall: 06) | `CL_SUI_TM_CAT_WRITER`, `CL_SUI_TM_APP_WRITER` / `_MODIFIER`; `CL_SU2X_API` |
-| Basis | `S_USER_AGR` for the role, activity 02 and 64, 01 if it is created, 21 with a request (uninstall: 06) | `PRGN_RFC_CREATE_AGR_MULTIPLE`, `CL_PFCG_MENU_MODIFY`, `PRGN_AUTO_GENERATE_PROFILE_NEW`, `PRGN_ACTIVITY_GROUP_DELETE` |
-| My user | `S_USER_AGR` for the role, activity 22; `S_USER_GRP` for the user's group, activity 22 (or 02, by customizing) | `PRGN_RFC_ADD_USERS` / `PRGN_USER_ASSIGNMENT_CHANGE` |
-
-Not checked in advance: `S_USER_STA` / `S_USER_VAL` for the menu applications and values (PFCG checks them per
-value); the business catalog API has no authorization check of its own.
-
-### Example
-
-A new app `ZUI_MY_APP_O4` in your sandbox, everything in one run:
-
-1. Start `ZAIK_APP_DEPLOYER`, check all three steps.
-2. Object: service binding `ZUI_MY_APP_O4`, technical catalog `ZMY_CATALOG`.
-3. Developer: semantic object `MyObject`, action `display`, UI5 app ID `my.app`, BSP application `ZMYAPP`, tile
-   title, package `ZMY_FIORI_NAC` (Standard ABAP), workbench request.
-4. Basis: role `ZMY_APP_USER`, business catalog `ZBC_MY_APP` (optional), customizing request (optional).
-5. My user: your own user is the default.
-6. F8 with **Test run only**, check the list, then again without it.
-
-A program can call the deployer via `SUBMIT` with the content as JSON (`p_json`, several apps and catalogs) and
-read its findings from memory ID `ZAIK_APP_DEPLOYER`.
 
 ## Run log
 
