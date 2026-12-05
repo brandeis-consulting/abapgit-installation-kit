@@ -5,7 +5,7 @@ and remove it again – safely, repeatably and recorded in your transport reques
 
 ## Quickstart: install a product
 
-Install a product that ships an installation descriptor – here the ABAP Processing Center – in four steps.
+Install a product that ships an installation descriptor (e.g. the ABAP Processing Center) in four steps.
 Requirements: an on-premise or private cloud ABAP system with the
 [abapGit developer version](#abapgit-developer-version).
 
