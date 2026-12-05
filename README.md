@@ -80,8 +80,10 @@ settings come from the installation descriptor (and can be passed with `SUBMIT`,
    the row. In a system that is not on the state of the repositories
    (e.g. changed by hand), a real run executes every safe step at once: run single steps instead with a click in
    the action column of the test run's list.
-7. The title and the summary row show the verdict: green = nothing open, yellow = steps open or a critical
-   step waits for your go, red = errors, blockers or a run that did not complete. The list above shows per row what it is about (status, category, object, finding,
+7. The title and the summary row show the verdict; light and numbers come from the same rows: red = at least
+   one error (a failed step, a blocker that stopped the run, a run that did not complete), yellow = something
+   open (a step, a critical step waiting for your go, or "start it again" after the kit replaced itself with
+   the GitHub version), green = nothing open. The list above shows per row what it is about (status, category, object, finding,
    action, result); a click on the category or the finding (or a double-click on the row) shows all details
    below: the step and its risk, the result, what the step does, the object and the abapGit messages. Success
    is one green, whether a step was executed or found fine. A real run that stops before its last check finds
