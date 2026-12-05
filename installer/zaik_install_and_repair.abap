@@ -1868,6 +1868,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_last_signature TYPE string.
     DATA(lv_dialog) = xsdbool( sy-batch = abap_false AND p_nodisp = abap_false ).
     GET TIME STAMP FIELD mv_started.
+    " inventory before anything happens - also for a run that stops early (blocker, restart)
+    mv_obj_start = count_objects( ).
 
     " one run at a time per system, test runs included (they read a state the other run changes)
     DATA(lv_holder) = lock_run( ).
@@ -1945,6 +1947,10 @@ CLASS lcl_kit IMPLEMENTATION.
       " role and business catalog are proposed here only when no screen proposed them
       apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
     ENDIF.
+    " root package only now known (from the descriptor): count again - nothing has changed yet
+    IF mv_obj_start = 0.
+      mv_obj_start = count_objects( ).
+    ENDIF.
     " private repositories: every repository of the descriptor through the destination (the entry
     " repository was enough to read the descriptor)
     IF p_gitdst IS NOT INITIAL.
@@ -1976,7 +1982,6 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_finished) = abap_false.    " the last detection found nothing open: the run reached its goal
 
     resolve_packages( ).
-    mv_obj_start = count_objects( ).
     WHILE lv_round < lv_rounds.
       lv_round += 1.
       IF lv_round > 1.
