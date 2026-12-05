@@ -97,7 +97,7 @@ the old one, activate, start again. `P_KITCHK = space` switches the comparison o
 ## Use it – example ABAP Processing Center
 
 The screen has three blocks, top to bottom: **Project**, **Mode**, **Execution**. Nothing else – all other
-settings come from the installation descriptor (and can be passed with `SUBMIT`, see below).
+settings come from the installation descriptor.
 
 1. Start `ZAIK_INSTALL_AND_REPAIR`.
 2. **Project – Entry repository (GitHub):** `https://github.com/brandeis-consulting/abap-prc` (the default),
