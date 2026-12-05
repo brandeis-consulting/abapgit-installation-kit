@@ -7058,7 +7058,8 @@ CLASS lcl_kit IMPLEMENTATION.
       add_log( i_prio = 2 i_kind = c_install i_category = 'PULL_LOG' i_name = i_name it_lines = lt_messages ).
     ENDIF.
     " decisive is what is left, not abapGit's message about an object that is gone anyway
-    r = COND #( WHEN lv_left > 0 THEN fail( |ERROR: { lv_left } object(s) left, { lv_error } (see PULL_LOG)| )
+    r = COND #( WHEN lv_left > 0 THEN fail( |ERROR: { lv_left } object(s) left, { lv_error }| &&
+                                           |{ COND string( WHEN lt_messages IS NOT INITIAL THEN ` (see PULL_LOG)` ) }| )
                 ELSE |All objects deleted in { lv_pass } pass(es), deletion recorded in | &&
                      |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| &&
                      COND string( WHEN lv_ghosts > 0 THEN |, { lv_ghosts } left-over directory entr(y/ies) removed| ) ).
@@ -7874,7 +7875,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD tree_locks.
     " objects of the package tree locked in another open request than P_TRKORR (a task counts for
-    " its request): "N object(s) locked in open request X (OWNER)", several requests joined by "; "
+    " its request): "N object(s) locked in open request X (OWNER)", several requests joined by "; ".
+    " The real CTS locks (TLOCK), not the object lists of open requests (E071): an open request may
+    " still list an object whose lock is in a task of P_TRKORR - CTS allows the deletion then
     TYPES: BEGIN OF ty_key,
              object   TYPE trobjtype,
              obj_name TYPE trobj_name,
@@ -7894,11 +7897,10 @@ CLASS lcl_kit IMPLEMENTATION.
       INTO TABLE @DATA(lt_dir).
     lt_keys = VALUE #( FOR ls_dir IN lt_dir ( object = ls_dir-object obj_name = ls_dir-obj_name ) ).
     CHECK lt_keys IS NOT INITIAL.
-    SELECT e~trkorr, h~strkorr, h~as4user, e~object, e~obj_name
-      FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
+    SELECT l~trkorr, h~strkorr, h~as4user, l~object, l~lokey
+      FROM tlock AS l INNER JOIN e070 AS h ON h~trkorr = l~trkorr
       FOR ALL ENTRIES IN @lt_keys
-      WHERE e~pgmid = 'R3TR' AND e~object = @lt_keys-object AND e~obj_name = @lt_keys-obj_name
-        AND h~trstatus IN ('D','L')
+      WHERE l~object = @lt_keys-object AND l~lokey = @lt_keys-obj_name
       INTO TABLE @DATA(lt_locks).
     LOOP AT lt_locks INTO DATA(ls_lock).
       DATA(lv_request) = COND trkorr( WHEN ls_lock-strkorr IS NOT INITIAL THEN ls_lock-strkorr ELSE ls_lock-trkorr ).
