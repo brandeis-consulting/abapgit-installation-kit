@@ -12,8 +12,11 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
 - The installer: report `ZAIK_INSTALL_AND_REPAIR` in `$TMP` with the source of
   [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) – see the
-  [quickstart](../README.md#quickstart-install-a-project). Nothing else: before every run the kit pulls its tools
-  into the local package `$ZAIK` (below `$TMP`, never transported). The installed projects do not depend on them.
+  [quickstart](../README.md#quickstart-install-a-project). Nothing else: before every run the kit pulls its tools,
+  listed in its own [descriptor](../installer/installation-descriptor.json), into local packages below `$TMP`
+  (never transported): its run log into `$ZAIK`, the
+  [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) into `$ZAFD`. The installed
+  projects do not depend on them.
 - The root package of the project, with the ABAP language version its descriptor names.
 - Private repositories only: [one-time setup](private-repositories.md).
 

@@ -24,7 +24,7 @@
 *&
 *& Modes: "Install / update / repair" (one engine: an installation is a
 *& repair of an empty system) or "Uninstall". A single app without Git:
-*& report ZAIK_APP_DEPLOYER (see below). Visible settings: entry
+*& report ZAFD_APP_DEPLOYER (see below). Visible settings: entry
 *& repository, root package, repositories, request, execution mode.
 *& All other settings are not on the screen (SUBMIT only, values from the
 *& descriptor); F1 on every field explains what happens.
@@ -200,12 +200,16 @@
 *&                step writes that version over this report (syntax
 *&                check first), the run stops - start it again
 *&                (P_KITCHK = space: no check)
-*&  KIT_UPDATE    its tools - app deployer ZAIK_APP_DEPLOYER, run log
-*&                ZAIK_RUN/_ITEM - are the
-*&                abapGit repository of the kit (/src, P_KITURL) in the
-*&                local package P_KITPKG ($ZAIK below $TMP): created,
-*&                registered and pulled first (P_KITUPD; P_KITONL: only
-*&                that). Not transported, no project depends on it
+*&  KIT_UPDATE    its tools are the repositories of the kit's own
+*&                installation descriptor (installer/ of P_KITURL), each
+*&                in a local package below $TMP: the kit's repository
+*&                (/src: run log ZAIK_RUN/_ITEM) in P_KITPKG ($ZAIK) and
+*&                the app deployer (abap-fiori-deployer) in $ZAFD.
+*&                Created, registered and pulled first (P_KITUPD;
+*&                P_KITONL: only that). Not transported, no project
+*&                depends on them
+*&  KIT_DESCRIPTOR the kit's own descriptor is not readable: only the
+*&                kit's repository is updated (warning)
 *&  KIT_WAITING   the former package ZAIK is registered with the same
 *&                repository: KIT_UPDATE after UNINST_AIK
 *&
@@ -213,12 +217,12 @@
 *& installation descriptor, keys apps (per service binding) and
 *& jobCatalogs (per application job catalog); productive code does not
 *& depend on the kit. Checking, creating and deleting this content is done by the app
-*& deployer ZAIK_APP_DEPLOYER (src/zaik_app_deployer.prog.abap, package
-*& $ZAIK; a stand-alone tool, usable without the kit). It comes with
+*& deployer ZAFD_APP_DEPLOYER (repository brandeis-consulting/
+*& abap-fiori-deployer, a stand-alone tool). It comes with
 *& KIT_UPDATE; the kit calls it with the content as
 *& JSON, the packages, requests and - with P_LPBAS/P_LPUSR - role, business
 *& catalog and user; its findings appear in the kit's list. Its steps,
-*& parameters and authorizations: header of the deployer and README.
+*& parameters and authorizations: README and docs of the deployer.
 *&
 *& Git problems (caused by partial or failed pulls):
 *&  ORPHAN_TADIR  TADIR entry without object (SMIM without MIME folder,
@@ -264,7 +268,7 @@
 *&                use it (BAdI implementations, references to ZIF_AIK_*)
 *& Basis steps (optional: P_LPBAS or P_LPUSR): the app deployer runs
 *& its steps Basis and My user as well (uninstall: UNINST_LP reverses
-*& them - assignment, the role if the deployer or the kit created it,
+*& them - assignment, the role if the deployer created it,
 *& else the catalogs in its menu, the references of the apps in P_BCAT):
 *&  ROLE_UPDATE   role P_ROLE (also an existing one) with the technical
 *&                catalog(s), SU24 authorizations merged (no *) and
@@ -462,8 +466,8 @@ PARAMETERS p_verify TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 " without a descriptor on GitHub)
 PARAMETERS p_desc TYPE string NO-DISPLAY.
 " the kit itself (KIT_CHECK, KIT_UPDATE): this report is a single source outside abapGit; its tools
-" (app deployer, run log) are the abapGit repository P_KITURL in the local package
-" P_KITPKG. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = branch main of the kit's
+" are the repositories of the kit's own descriptor (installer/ of P_KITURL) in local packages: the
+" kit's repository P_KITURL in P_KITPKG, the app deployer in the package the descriptor names. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = branch main of the kit's
 " repository) and stop when it differs. P_KITUPD: register and pull P_KITPKG first. P_KITONL: only
 " that (e.g. a scheduled agent before its runs). P_PARENT: run of a caller this run belongs to
 PARAMETERS p_kitchk TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
@@ -572,6 +576,12 @@ CLASS lcl_descriptor DEFINITION FINAL.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
     CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    "! Reads and checks a descriptor like LOAD, without changing GS (e.g. the kit's own descriptor)
+    CLASS-METHODS read IMPORTING i_url    TYPE csequence
+                                 i_json   TYPE string
+                       EXPORTING es       TYPE ty_descriptor
+                                 e_error  TYPE string
+                                 e_source TYPE string.
     "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch main);
     "! a URL ending with .json is taken as it is
     CLASS-METHODS raw_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
@@ -602,86 +612,97 @@ ENDCLASS.
 CLASS lcl_descriptor IMPLEMENTATION.
 
   METHOD load.
-    CLEAR: gs, gv_error, gv_source.
+    " the descriptor of the project: kept in GS for the whole run
+    read( EXPORTING i_url = i_url i_json = i_json IMPORTING es = gs e_error = gv_error e_source = gv_source ).
+    " root $TMP: a descriptor of local tools (e.g. the kit's own), no project - an uninstall would work on $TMP
+    IF gv_error IS INITIAL AND gs-root_package = '$TMP'.
+      gv_error = |Installation descriptor { gv_source }: rootPackage $TMP - a descriptor of local tools, not of a project|.
+      CLEAR gs.
+    ENDIF.
+    r = xsdbool( gv_error IS INITIAL ).
+  ENDMETHOD.
+
+
+  METHOD read.
+    CLEAR: es, e_error, e_source.
     DATA(lv_json) = i_json.
     IF lv_json IS INITIAL.
-      gv_source = raw_url( i_url ).
-      IF gv_source IS INITIAL.
-        gv_error = |Repository URL '{ i_url }' is not a GitHub repository (https://github.com/<owner>/<repository>)|.
+      e_source = raw_url( i_url ).
+      IF e_source IS INITIAL.
+        e_error = |Repository URL '{ i_url }' is not a GitHub repository (https://github.com/<owner>/<repository>)|.
         RETURN.
       ENDIF.
       GET TIME STAMP FIELD DATA(lv_now).
-      fetch( EXPORTING i_url = |{ gv_source }{ COND string( WHEN gv_source CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
-             IMPORTING e_json = lv_json e_error = gv_error ).
+      fetch( EXPORTING i_url = |{ e_source }{ COND string( WHEN e_source CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
+             IMPORTING e_json = lv_json e_error = e_error ).
       " not readable (e.g. the SSL setup does not trust raw.githubusercontent.com): through abapGit,
       " which reads the repository from github.com like for every pull
-      IF gv_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
+      IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
         fetch_abapgit( EXPORTING i_repo  = condense( CONV string( i_url ) )
                        IMPORTING e_json  = lv_json
                                  e_error = DATA(lv_git_error) ).
         IF lv_git_error IS INITIAL.
-          CLEAR gv_error.
-          gv_source = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
+          CLEAR e_error.
+          e_source = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
         ELSE.
           " the abapGit reason first: the HTTPS text is long and a finding keeps 255 characters
-          gv_error = |Installation descriptor via abapGit not read: { lv_git_error } / via HTTPS: { gv_error }|.
+          e_error = |Installation descriptor via abapGit not read: { lv_git_error } / via HTTPS: { e_error }|.
         ENDIF.
       ENDIF.
-      IF gv_error IS NOT INITIAL.
+      IF e_error IS NOT INITIAL.
         RETURN.
       ENDIF.
     ELSE.
-      gv_source = `P_DESC (JSON)`.
+      e_source = `P_DESC (JSON)`.
     ENDIF.
     TRY.
         /ui2/cl_json=>deserialize( EXPORTING json        = lv_json
                                              pretty_name = /ui2/cl_json=>pretty_mode-camel_case
-                                   CHANGING  data        = gs ).
+                                   CHANGING  data        = es ).
       CATCH cx_root INTO DATA(lx_json).
-        gv_error = |Installation descriptor { gv_source } is no valid JSON: { lx_json->get_text( ) }|.
+        e_error = |Installation descriptor { e_source } is no valid JSON: { lx_json->get_text( ) }|.
         RETURN.
     ENDTRY.
-    IF gs-schema_version <> 1.
-      gv_error = |Installation descriptor { gv_source }: schemaVersion { gs-schema_version } not supported (expected 1)|.
-    ELSEIF gs-root_package IS INITIAL OR gs-repositories IS INITIAL.
-      gv_error = |Installation descriptor { gv_source }: rootPackage or repositories missing|.
-    ELSEIF gs-root_language_version IS NOT INITIAL
-       AND to_lower( gs-root_language_version ) <> `abapcloud` AND to_lower( gs-root_language_version ) <> `standardabap`.
-      gv_error = |Installation descriptor { gv_source }: rootLanguageVersion '{ gs-root_language_version }' - | &&
+    IF es-schema_version <> 1.
+      e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
+    ELSEIF es-root_package IS INITIAL OR es-repositories IS INITIAL.
+      e_error = |Installation descriptor { e_source }: rootPackage or repositories missing|.
+    ELSEIF es-root_language_version IS NOT INITIAL
+       AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
+      e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
                  |expected abapCloud or standardAbap|.
     ENDIF.
     " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
-    IF gs-root_language_version IS INITIAL.
-      gs-root_language_version = `abapCloud`.
+    IF es-root_language_version IS INITIAL.
+      es-root_language_version = `abapCloud`.
     ENDIF.
-    IF gv_error IS NOT INITIAL.
-      CLEAR gs.
+    IF e_error IS NOT INITIAL.
+      CLEAR es.
       RETURN.
     ENDIF.
     " package names in upper case, as in TDEVC
-    gs-root_package = to_upper( condense( gs-root_package ) ).
-    gs-templates-abap_cloud         = to_upper( condense( gs-templates-abap_cloud ) ).
-    gs-templates-standard_abap      = to_upper( condense( gs-templates-standard_abap ) ).
-    IF gs-fiori_auth_content IS INITIAL.
-      gs-fiori_auth_content = gs-manual_content.   " descriptors written before the rename
+    es-root_package = to_upper( condense( es-root_package ) ).
+    es-templates-abap_cloud         = to_upper( condense( es-templates-abap_cloud ) ).
+    es-templates-standard_abap      = to_upper( condense( es-templates-standard_abap ) ).
+    IF es-fiori_auth_content IS INITIAL.
+      es-fiori_auth_content = es-manual_content.   " descriptors written before the rename
     ENDIF.
-    CLEAR gs-manual_content.
-    gs-fiori_auth_content-abap_cloud    = to_upper( condense( gs-fiori_auth_content-abap_cloud ) ).
-    gs-fiori_auth_content-standard_abap = to_upper( condense( gs-fiori_auth_content-standard_abap ) ).
-    LOOP AT gs-packages ASSIGNING FIELD-SYMBOL(<ls_package>).
+    CLEAR es-manual_content.
+    es-fiori_auth_content-abap_cloud    = to_upper( condense( es-fiori_auth_content-abap_cloud ) ).
+    es-fiori_auth_content-standard_abap = to_upper( condense( es-fiori_auth_content-standard_abap ) ).
+    LOOP AT es-packages ASSIGNING FIELD-SYMBOL(<ls_package>).
       <ls_package>-name   = to_upper( condense( <ls_package>-name ) ).
       <ls_package>-parent = to_upper( condense( <ls_package>-parent ) ).
     ENDLOOP.
-    LOOP AT gs-repositories ASSIGNING FIELD-SYMBOL(<ls_repo>).
+    LOOP AT es-repositories ASSIGNING FIELD-SYMBOL(<ls_repo>).
       <ls_repo>-package = to_upper( condense( <ls_repo>-package ) ).
     ENDLOOP.
-    LOOP AT gs-apps ASSIGNING FIELD-SYMBOL(<ls_app>).
+    LOOP AT es-apps ASSIGNING FIELD-SYMBOL(<ls_app>).
       <ls_app>-service_binding = to_upper( condense( <ls_app>-service_binding ) ).
     ENDLOOP.
-    LOOP AT gs-job_catalogs ASSIGNING FIELD-SYMBOL(<ls_job>).
+    LOOP AT es-job_catalogs ASSIGNING FIELD-SYMBOL(<ls_job>).
       <ls_job>-job_catalog = to_upper( condense( <ls_job>-job_catalog ) ).
     ENDLOOP.
-    r = abap_true.
   ENDMETHOD.
 
 
@@ -1211,9 +1232,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS refresh_caches RETURNING VALUE(r) TYPE string.
     METHODS catalog_references IMPORTING i_catalog TYPE string i_broken TYPE abap_bool
                                RETURNING VALUE(r) TYPE string.
-    " app deployer (report ZAIK_APP_DEPLOYER in the kit's package $ZAIK): checks, creates and deletes launchpad
+    " app deployer (report ZAFD_APP_DEPLOYER, a tool of the kit's descriptor): checks, creates and deletes launchpad
     " catalogs, launchpad apps and SU24 values; the kit passes the content as JSON and reads its findings
-    TYPES: BEGIN OF ty_d_row,           " same structure as LCL_DEPLOYER=>TY_ROW of the deployer
+    TYPES: ty_d_step TYPE c LENGTH 3,
+           BEGIN OF ty_d_row,           " contract: docs/calling-from-a-program.md of abap-fiori-deployer
              category TYPE c LENGTH 14,
              object   TYPE trobjtype,
              obj_name TYPE sobj_name,
@@ -1222,11 +1244,12 @@ CLASS lcl_kit DEFINITION FINAL.
              follow   TYPE abap_bool,
              result   TYPE string,
              failed   TYPE abap_bool,   " the action failed (explicit, not read from RESULT)
+             step     TYPE ty_d_step,   " DEV, BAS, USR: step of the finding
            END OF ty_d_row,
            tt_d_row  TYPE STANDARD TABLE OF ty_d_row WITH EMPTY KEY,
            ty_d_line TYPE c LENGTH 255,
            tt_d_line TYPE STANDARD TABLE OF ty_d_line WITH EMPTY KEY.
-    CONSTANTS: c_deployer TYPE c LENGTH 17 VALUE 'ZAIK_APP_DEPLOYER',
+    CONSTANTS: c_deployer TYPE c LENGTH 17 VALUE 'ZAFD_APP_DEPLOYER',
                c_kit      TYPE c LENGTH 23 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_kit_repo TYPE string VALUE `https://github.com/brandeis-consulting/abapgit-installation-kit`,
                c_kit_url  TYPE string
@@ -1257,8 +1280,15 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS replace_kit IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     METHODS find_kit.
-    METHODS kit_package_state RETURNING VALUE(r) TYPE string.
-    METHODS update_kit_package IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    " the kit's tools: repositories of its own descriptor (KIT_UPDATE), each in a local package
+    TYPES tt_tool TYPE STANDARD TABLE OF lcl_descriptor=>ty_repository WITH EMPTY KEY.
+    DATA mt_tools       TYPE tt_tool.
+    DATA mv_tools_read  TYPE abap_bool.
+    DATA mv_tools_error TYPE string.
+    METHODS kit_tools RETURNING VALUE(rt) TYPE tt_tool.
+    METHODS same_repo IMPORTING i_url1 TYPE csequence i_url2 TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
+    METHODS update_tool_package IMPORTING i_package TYPE devclass i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS exception_text IMPORTING ix TYPE REF TO cx_root RETURNING VALUE(r) TYPE string.
     METHODS user_has IMPORTING i_user   TYPE xubname
                                i_object TYPE ust12-objct
@@ -1730,7 +1760,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `(raw.githubusercontent.com, SSL setup as for abapGit; otherwise through abapGit). The descriptor ` &&
                   `names root package, package structure with language versions, repositories, ` &&
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
-                  `Reading changes nothing. A single app without Git: report ZAIK_APP_DEPLOYER.`.
+                  `Reading changes nothing. A single app without Git: report ZAFD_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
         lv_what = `Root package of the installation, defined by the installation descriptor (key rootPackage) - ` &&
                   `shown, not entered: the packages of the repositories hang below it. The packages of ` &&
@@ -1803,7 +1833,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `and the SU24 authorizations, generates the profile, fills the business catalog P_BCAT ` &&
                   `(customizing of this client); P_LPUSR also assigns the role to P_USER. Uninstall: removes the ` &&
                   `assignment and the references of the apps in the business catalog, deletes the role if the ` &&
-                  `deployer or the kit created it (else removes the catalogs from its menu).`.
+                  `deployer created it (else removes the catalogs from its menu).`.
         lv_critical = `Changes authorizations of users.`.
         lv_reversible = `In PFCG/SU01 and the Launchpad Content Manager.`.
         lv_transport = `Role: in the customizing request for the role, if given. Business catalog: NOT ` &&
@@ -1814,7 +1844,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_ROLE'.
         lv_what = `Role of the Basis steps (proposal of the installation descriptor), no package. Empty = no role ` &&
                   `and no assignment. An existing role is extended (authorizations merged) and assigned; it is only ` &&
-                  `deleted if the deployer or the kit created it. SAP roles (SAP_*) are never changed. Description: ` &&
+                  `deleted if the deployer created it. SAP roles (SAP_*) are never changed. Description: ` &&
                   `P_ROLDS (proposal: launchpad.roleDescription).`.
       WHEN 'P_BCAT'.
         lv_what = `Business catalog of the Basis steps (proposal of the installation descriptor), customizing of ` &&
@@ -2876,8 +2906,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Roles are maintained by the role administration (PFCG), not by the kit.`
       WHEN 'AUTH_REQUEST'   THEN `Hint only: send this text to the role administration (Basis). With SU24 proposals ` &&
                                  `PFCG proposes the values when the service or job catalog is added to the role menu.`
-      WHEN 'DEPLOYER'       THEN `Hint only: the app deployer ZAIK_APP_DEPLOYER is missing. It comes with the kit's local ` &&
-                                 `package P_KITPKG (step KIT_UPDATE); the launchpad and SU24 steps run in it.`
+      WHEN 'DEPLOYER'       THEN `Hint only: the app deployer ZAFD_APP_DEPLOYER is missing. It is a tool of the kit's own ` &&
+                                 `descriptor and comes with step KIT_UPDATE (local package $ZAFD); the launchpad and SU24 ` &&
+                                 `steps run in it.`
       WHEN 'KIT_OUTDATED'   THEN `Stop: this report differs from installer/zaik_install_and_repair.abap on GitHub (branch ` &&
                                  `main, or P_KITSRC). The step (safe) checks the syntax of that version and writes it over ` &&
                                  `this report (INSERT REPORT; it stays where it is, e.g. $TMP, no request); nothing else ` &&
@@ -2885,26 +2916,30 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `previous version from GitHub. Switch off: P_KITCHK = space.`
       WHEN 'KIT_CHECK'      THEN `Warning: the version of the kit on GitHub could not be read - this report was not ` &&
                                  `compared and runs as it is.`
-      WHEN 'KIT_UPDATE'     THEN `Creates the local package P_KITPKG ($ZAIK, below $TMP) if missing, registers the kit's ` &&
-                                 `repository (P_KITURL, branch main) in abapGit for it and pulls it: app deployer ` &&
-                                 `ZAIK_APP_DEPLOYER, run log tables ZAIK_RUN and ` &&
-                                 `ZAIK_RUN_ITEM. Every run does it first (P_KITUPD). Local objects: not transported, nothing ` &&
-                                 `of the installed projects depends on them; an uninstall of a project does not touch them. ` &&
-                                 `Reversible: abapGit uninstall of the package (deletes the run log).`
+      WHEN 'KIT_UPDATE'     THEN `One row per tool of the kit's own descriptor (installer/installation-descriptor.json of ` &&
+                                 `P_KITURL): creates its local package below $TMP if missing, registers its repository ` &&
+                                 `(branch main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: run ` &&
+                                 `log tables ZAIK_RUN and ZAIK_RUN_ITEM), the app deployer ZAFD_APP_DEPLOYER in $ZAFD. Every ` &&
+                                 `run does it first (P_KITUPD). Local objects: not transported, nothing of the installed ` &&
+                                 `projects depends on them; an uninstall of a project does not touch them. Reversible: ` &&
+                                 `abapGit uninstall of the package (for $ZAIK it deletes the run log).`
+      WHEN 'KIT_DESCRIPTOR' THEN `Warning: the kit's own descriptor could not be read, or a tool in it has no URL or no ` &&
+                                 `local package ($...). Only the kit's repository is updated; without the app deployer the ` &&
+                                 `launchpad and SU24 steps wait (DEPLOYER).`
       WHEN 'KIT_WAITING'    THEN `Hint only: the former package ZAIK is registered in abapGit with the kit's repository - ` &&
                                  `a pull there would put the tools into ZAIK. KIT_UPDATE follows after UNINST_AIK.`
-      WHEN 'LP_CATALOG'     THEN `Via the app deployer (ZAIK_APP_DEPLOYER): ` &&
+      WHEN 'LP_CATALOG'     THEN `Via the app deployer (ZAFD_APP_DEPLOYER): ` &&
                                  `creates the technical catalog (UIAC) with SAP's launchpad API CL_SUI_TM_CAT_WRITER ` &&
                                  `in the Standard ABAP package for Fiori and authorization content (P_FACNAC), recorded in P_TRKORR - a ` &&
                                  `transport brings it to the follow-on systems. Never overwrites. Business catalogs, spaces ` &&
                                  `and roles stay with the role administration (client-dependent). Reversible: delete the UIAC.`
-      WHEN 'LP_APP'         THEN `Via the app deployer (ZAIK_APP_DEPLOYER): creates the launchpad app descriptor item (UIAD: target mapping and tile) with SAP's ` &&
+      WHEN 'LP_APP'         THEN `Via the app deployer (ZAFD_APP_DEPLOYER): creates the launchpad app descriptor item (UIAD: target mapping and tile) with SAP's ` &&
                                  `launchpad API CL_SUI_TM_APP_WRITER in P_FACNAC, recorded in P_TRKORR. Only when the BSP ` &&
                                  `exists; never overwrites (found by catalog, semantic object and action). App and tile ` &&
                                  `ID are derived from catalog, semantic object and action (MD5), so a new installation ` &&
                                  `gets the same IDs and business catalogs keep working. Clear the ` &&
                                  `launchpad caches afterwards (/UI2/INVALIDATE_GLOBAL_CACHES). Reversible: delete the UIAD.`
-      WHEN 'SU24_MISSING'   THEN `Via the app deployer (ZAIK_APP_DEPLOYER): writes the SU24 default values of the application (from the installation descriptor) with ` &&
+      WHEN 'SU24_MISSING'   THEN `Via the app deployer (ZAFD_APP_DEPLOYER): writes the SU24 default values of the application (from the installation descriptor) with ` &&
                                  `SAP's SU24 API CL_SU2X_API incl. its consistency check, recorded in P_TRKORR. Only when ` &&
                                  `no SU24 values exist yet. Long-term: PFCG proposes these values for every role that ` &&
                                  `contains the application. Reversible: SU24, delete the values.`
@@ -2957,9 +2992,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `in P_TRKORR; otherwise they keep its authorization objects alive). Runs before the purge ` &&
                                  `because the service bindings and job catalogs that tie the content to the ` &&
                                  `repository go with it. Apps, SU24 values and catalogs are deleted ` &&
-                                 `by the app deployer (ZAIK_APP_DEPLOYER). With P_LPBAS/P_LPUSR the deployer first removes the ` &&
+                                 `by the app deployer (ZAFD_APP_DEPLOYER). With P_LPBAS/P_LPUSR the deployer first removes the ` &&
                                  `assignment of P_ROLE to P_USER, the references of the apps in the business catalog ` &&
-                                 `P_BCAT (local) and the role P_ROLE if the deployer or the kit created it (comment ` &&
+                                 `P_BCAT (local) and the role P_ROLE if the deployer created it (comment ` &&
                                  `line; PFCG API, recorded in P_RLTRK). Reversible: new installation.`
       WHEN 'VERIFY_UNIT'    THEN `Check after a real installation (P_VERIFY): ABAP Unit tests of the repository with ` &&
                                  `risk level harmless (SAP API CL_AUCV_TASK). A failed test is an error. Changes nothing; ` &&
@@ -2971,7 +3006,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_AUTH_KEPT' THEN `Hint only (uninstall): these authorization objects of the repository stay because a ` &&
                                  `role or SU24 values outside the repositories use them - deleting them would break those ` &&
                                  `roles. They go with the next uninstall once the roles no longer use them (PFCG; the ` &&
-                                 `role P_ROLE of the deployer or the kit with P_LPBAS/P_LPUSR). A new installation takes them over.`
+                                 `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
       WHEN 'ROLE_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
                                  `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), authorizations from the SU24 ` &&
@@ -3000,7 +3035,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `changed: add the apps of the technical catalog(s) in /UI2/FLPCM_CONF.`
       WHEN 'USER_ASSIGN'    THEN `Via the app deployer, step My user (only with P_LPUSR): assigns P_ROLE to P_USER (adds it, ` &&
                                  `other roles stay; PRGN_RFC_ADD_USERS), user comparison for the role (RHAUTUPD_NEW, like PFUD) and clears ` &&
-                                 `the launchpad cache of the user. Only for a role the deployer or the kit created. Changes the ` &&
+                                 `the launchpad cache of the user. Only for a role the deployer created. Changes the ` &&
                                  `authorizations of that user, only in this client. Reversible: uninstall or SU01/PFCG.`
       WHEN 'USER_WAITING'   THEN `Hint only (app deployer, P_LPUSR): the role does not exist yet - it is created by ` &&
                                  `ROLE_UPDATE, then run again.`
@@ -3597,14 +3632,14 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD delete_lp.
     " before the purge of the repository (its service bindings and job catalogs go with it), all by
     " the app deployer with SAP's APIs: with P_LPBAS/P_LPUSR first its steps My user and Basis (assignment, the
-    " role if the deployer or the kit created it, references in P_BCAT; P_RLTRK), then apps, SU24
+    " role if the deployer created it, references in P_BCAT; P_RLTRK), then apps, SU24
     " values and catalogs (P_TRKORR)
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_before) = lp_leftovers( lv_package ).
     IF i_test = abap_true.
       r = |Delete { lv_before } (launchpad API, SU24 API), record in { p_trkorr }| &&
           COND string( WHEN p_lpdev = abap_false
-                         THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer or the kit created it, references | &&
+                         THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer created it, references | &&
                               |in business catalog { p_bcat } (deployer step Basis)| ).
       RETURN.
     ENDIF.
@@ -3830,7 +3865,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_prog) = CONV progname( c_deployer ).
     SELECT SINGLE @abap_true FROM trdir WHERE name = @lv_prog INTO @DATA(lv_exists).
     IF lv_exists = abap_false.
-      e_error = |Report { c_deployer } missing - it comes with package { p_kitpkg } (KIT_UPDATE)|.
+      e_error = |Report { c_deployer } missing - it comes with the kit's tools (KIT_UPDATE)|.
       RETURN.
     ENDIF.
     DATA(lv_json) = /ui2/cl_json=>serialize( data        = is_content
@@ -3877,7 +3912,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CLEAR et_rows.
     ENDTRY.
     IF lv_imported = abap_false.
-      e_error = |{ c_deployer } returned no result (older version? pull package { p_kitpkg }, KIT_UPDATE)|.
+      e_error = |{ c_deployer } returned no result (older version? KIT_UPDATE pulls the current one)|.
     ENDIF.
     FREE MEMORY ID c_deployer.
   ENDMETHOD.
@@ -3901,14 +3936,13 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " the step of the finding was skipped: the user lacks authorizations of SAP's APIs
-    DATA(lv_step) = |Step { SWITCH string( i_category WHEN 'ROLE_UPDATE' OR 'BCAT_UPDATE' THEN `Basis`
-                                                      WHEN 'USER_ASSIGN' THEN `My user`
-                                                      ELSE `Developer` ) } |.
-    LOOP AT lt_rows INTO ls_row WHERE category = 'NO_AUTH'.
-      IF ls_row-info CS lv_step.
-        r = fail( |ERROR: { ls_row-info }| ).
-        RETURN.
-      ENDIF.
+    " (field STEP of the deployer's rows, never its texts)
+    DATA(lv_step) = SWITCH ty_d_step( i_category WHEN 'ROLE_UPDATE' OR 'BCAT_UPDATE' THEN 'BAS'
+                                                 WHEN 'USER_ASSIGN' THEN 'USR'
+                                                 ELSE 'DEV' ).
+    LOOP AT lt_rows INTO ls_row WHERE category = 'NO_AUTH' AND step = lv_step.
+      r = fail( |ERROR: { ls_row-info }| ).
+      RETURN.
     ENDLOOP.
     r = `Exists already (nothing to do)`.
   ENDMETHOD.
@@ -4006,10 +4040,52 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD kit_package_state.
-    " what the kit's own package needs: empty = registered and equal to GitHub
-    IF package_exists( p_kitpkg ) = abap_false.
-      r = |package { p_kitpkg } missing|.
+  METHOD kit_tools.
+    " the kit's own installation descriptor (installer/installation-descriptor.json of P_KITURL) lists its
+    " tools (key repositories): the kit's repository (run log) and the app deployer, each in a local
+    " package below $TMP. The kit's own repository always uses P_KITURL and P_KITPKG. Descriptor not
+    " readable: the kit's repository alone (KIT_DESCRIPTOR)
+    IF mv_tools_read = abap_false.
+      mv_tools_read = abap_true.
+      lcl_descriptor=>read( EXPORTING i_url   = kit_url( )
+                                      i_json  = ``
+                            IMPORTING es      = DATA(ls_desc)
+                                      e_error = mv_tools_error ).
+      mt_tools = ls_desc-repositories.
+      DATA(lv_own) = abap_false.
+      LOOP AT mt_tools ASSIGNING FIELD-SYMBOL(<ls_tool>).
+        IF same_repo( i_url1 = <ls_tool>-url i_url2 = c_kit_repo ) = abap_true
+           OR same_repo( i_url1 = <ls_tool>-url i_url2 = kit_url( ) ) = abap_true.
+          <ls_tool>-url     = kit_url( ).
+          <ls_tool>-package = p_kitpkg.
+          lv_own = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_own = abap_false.
+        INSERT VALUE #( name        = `Kit`
+                        url         = kit_url( )
+                        package     = p_kitpkg
+                        description = `ABAP Installation Kit: run log` ) INTO mt_tools INDEX 1.
+      ENDIF.
+    ENDIF.
+    rt = mt_tools.
+  ENDMETHOD.
+
+
+  METHOD same_repo.
+    " two GitHub URLs of the same repository: case, .git and a trailing slash do not matter
+    DATA(lv_url1) = to_lower( condense( CONV string( i_url1 ) ) ).
+    DATA(lv_url2) = to_lower( condense( CONV string( i_url2 ) ) ).
+    REPLACE PCRE `(\.git)?/?$` IN lv_url1 WITH ``.
+    REPLACE PCRE `(\.git)?/?$` IN lv_url2 WITH ``.
+    r = xsdbool( lv_url1 IS NOT INITIAL AND lv_url1 = lv_url2 ).
+  ENDMETHOD.
+
+
+  METHOD tool_package_state.
+    " what the local package of a tool needs: empty = registered and equal to GitHub
+    IF package_exists( i_package ) = abap_false.
+      r = |package { i_package } missing|.
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -4017,8 +4093,8 @@ CLASS lcl_kit IMPLEMENTATION.
       r = fail( |ERROR: { mv_pool_error }| ).
       RETURN.
     ENDIF.
-    IF repo_registered( p_kitpkg ) = abap_false.
-      r = |{ p_kitpkg } not registered in abapGit|.
+    IF repo_registered( i_package ) = abap_false.
+      r = |{ i_package } not registered in abapGit|.
       RETURN.
     ENDIF.
     DATA(lv_count) = 0.
@@ -4026,7 +4102,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error) = ``.
     DATA(lv_empty) = ``.
     DATA lt_files TYPE string_table.
-    PERFORM repo_changes IN PROGRAM (lv_pool) USING p_kitpkg lv_empty lv_empty
+    PERFORM repo_changes IN PROGRAM (lv_pool) USING i_package lv_empty lv_empty
                                               CHANGING lv_count lv_i18n lv_error lt_files.
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { lv_error }| ).
@@ -4057,7 +4133,7 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |Version on GitHub not readable ({ mv_kit_error }) - not compared| ).
       ENDIF.
     ENDIF.
-    " KIT_UPDATE: the kit's tools in the local package P_KITPKG (abapGit repository P_KITURL)
+    " KIT_UPDATE: the kit's tools (repositories of its own descriptor) in local packages below $TMP
     CHECK p_kitupd = abap_true OR p_kitonl = abap_true.
     CHECK abapgit_installed( ) = abap_true.
     " the former package ZAIK is registered with the same repository: abapGit would pull the tools
@@ -4069,41 +4145,67 @@ CLASS lcl_kit IMPLEMENTATION.
                     |kit's repository| ).
       RETURN.
     ENDIF.
-    CLEAR mv_failed.
-    DATA(lv_package) = kit_package_state( ).
-    DATA(lv_package_failed) = mv_failed.
-    CLEAR mv_failed.
-    CHECK lv_package IS NOT INITIAL.
-    IF lv_package_failed = abap_true.
-      add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
-           i_warn = abap_true i_info = |Tools of the kit ({ kit_url( ) }): { lv_package }| ).
-      RETURN.
+    DATA(lt_tools) = kit_tools( ).
+    IF mv_tools_error IS NOT INITIAL.
+      add( i_prio = 3 i_kind = c_install i_category = 'KIT_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
+           i_warn = abap_true
+           i_info = |Descriptor of the kit not readable ({ mv_tools_error }) - only { kit_url( ) } is updated| ).
     ENDIF.
-    add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
-         i_info = |Tools of the kit (app deployer, run log; { kit_url( ) }): { lv_package }|
-         i_action = 'Create, register, pull' ).
+    LOOP AT lt_tools INTO DATA(ls_tool).
+      DATA(lv_tool_package) = CONV devclass( ls_tool-package ).
+      " tools live in local packages only: never transported, no project depends on them
+      IF lv_tool_package IS INITIAL OR lv_tool_package(1) <> '$' OR ls_tool-url IS INITIAL.
+        add( i_prio = 3 i_kind = c_install i_category = 'KIT_DESCRIPTOR' i_object = 'DEVC'
+             i_name = CONV #( COND string( WHEN lv_tool_package IS NOT INITIAL THEN lv_tool_package ELSE ls_tool-name ) )
+             i_warn = abap_true
+             i_info = |Tool { ls_tool-name } of the kit's descriptor skipped: needs a URL and a local package ($...)| ).
+        CONTINUE.
+      ENDIF.
+      CLEAR mv_failed.
+      DATA(lv_package) = tool_package_state( lv_tool_package ).
+      DATA(lv_package_failed) = mv_failed.
+      CLEAR mv_failed.
+      IF lv_package IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      IF lv_package_failed = abap_true.
+        add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
+             i_warn = abap_true i_info = |Tool { ls_tool-name } of the kit ({ ls_tool-url }): { lv_package }| ).
+        CONTINUE.
+      ENDIF.
+      add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
+           i_info = |Tool { ls_tool-name } of the kit ({ ls_tool-description }; { ls_tool-url }): { lv_package }|
+           i_action = 'Create, register, pull' ).
+    ENDLOOP.
   ENDMETHOD.
 
 
-  METHOD update_kit_package.
+  METHOD update_tool_package.
     " local package below $TMP (no request), abapGit online repository (branch main), pull without
-    " popups. Objects of the repository found in another local package (e.g. the app deployer in $TMP)
-    " are moved by abapGit
-    DATA(lv_state) = kit_package_state( ).
+    " popups. Objects of the repository found in another local package (e.g. a copy in $TMP) are moved
+    " by abapGit
+    DATA(lt_tools) = kit_tools( ).
+    READ TABLE lt_tools INTO DATA(ls_tool) WITH KEY package = CONV string( i_package ).
+    IF sy-subrc <> 0.
+      r = fail( |ERROR: { i_package } is no tool of the kit's descriptor| ).
+      RETURN.
+    ENDIF.
+    DATA(lv_state) = tool_package_state( i_package ).
     IF lv_state IS INITIAL.
       r = `Up to date`.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
-      r = |{ COND string( WHEN package_exists( p_kitpkg ) = abap_false THEN |Create local package { p_kitpkg } below $TMP, | ) }| &&
-          |{ COND string( WHEN repo_registered( p_kitpkg ) = abap_false THEN |register { kit_url( ) }, | ) }| &&
+      r = |{ COND string( WHEN package_exists( i_package ) = abap_false THEN |Create local package { i_package } below $TMP, | ) }| &&
+          |{ COND string( WHEN repo_registered( i_package ) = abap_false THEN |register { ls_tool-url }, | ) }| &&
           |pull (no request: local objects)|.
       RETURN.
     ENDIF.
-    IF package_exists( p_kitpkg ) = abap_false.
+    IF package_exists( i_package ) = abap_false.
       DATA lo_package TYPE REF TO if_package.
-      DATA(ls_data) = VALUE scompkdtln( devclass   = p_kitpkg
-                                        ctext      = 'ABAP Installation Kit: app deployer, run log'
+      DATA(ls_data) = VALUE scompkdtln( devclass   = i_package
+                                        ctext      = COND #( WHEN ls_tool-description IS NOT INITIAL
+                                                             THEN ls_tool-description ELSE ls_tool-name )
                                         parentcl   = '$TMP'
                                         dlvunit    = 'LOCAL'
                                         language   = 'E'
@@ -4120,17 +4222,17 @@ CLASS lcl_kit IMPLEMENTATION.
         EXCEPTIONS
           OTHERS                 = 1 ).
       IF sy-subrc <> 0.
-        r = fail( |ERROR: package { p_kitpkg } not created: { last_message( ) }| ).
+        r = fail( |ERROR: package { i_package } not created: { last_message( ) }| ).
         RETURN.
       ENDIF.
       lo_package->save( EXPORTING i_suppress_dialog = abap_true EXCEPTIONS OTHERS = 1 ).
       IF sy-subrc <> 0.
-        r = fail( |ERROR: package { p_kitpkg } not saved: { last_message( ) }| ).
+        r = fail( |ERROR: package { i_package } not saved: { last_message( ) }| ).
         RETURN.
       ENDIF.
       lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 0 ).
       COMMIT WORK.
-      r = |Package { p_kitpkg } created / |.
+      r = |Package { i_package } created / |.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
     IF lv_pool IS INITIAL.
@@ -4139,9 +4241,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_error) = ``.
     DATA(lv_empty) = ``.
-    DATA(lv_url)   = kit_url( ).
-    IF repo_registered( p_kitpkg ) = abap_false.
-      PERFORM repo_register IN PROGRAM (lv_pool) USING p_kitpkg lv_url lv_empty lv_empty CHANGING lv_error.
+    DATA(lv_url)   = ls_tool-url.
+    IF repo_registered( i_package ) = abap_false.
+      PERFORM repo_register IN PROGRAM (lv_pool) USING i_package lv_url lv_empty lv_empty CHANGING lv_error.
       IF lv_error IS NOT INITIAL.
         r = fail( |{ r }ERROR: not registered: { lv_error }| ).
         RETURN.
@@ -4151,7 +4253,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_messages TYPE string_table.
     DATA lv_status   TYPE sy-msgty.
     DATA lv_trkorr   TYPE trkorr.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING p_kitpkg lv_trkorr lv_empty lv_empty
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_error IS NOT INITIAL.
       r = fail( |{ r }ERROR: pull: { lv_error }| ).
@@ -4162,21 +4264,21 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND lv_message TO lt_errors.
     ENDLOOP.
     DATA(lv_errors) = lines( lt_errors ).
-    add_log( i_prio = 3 i_kind = c_install i_category = 'PULL_LOG' i_name = CONV #( p_kitpkg ) it_lines = lt_errors ).
+    add_log( i_prio = 3 i_kind = c_install i_category = 'PULL_LOG' i_name = CONV #( i_package ) it_lines = lt_errors ).
     r = COND #( WHEN lv_errors > 0 THEN fail( |{ r }ERROR: pulled with { lv_errors } error(s), see PULL_LOG| )
                 ELSE |{ r }pulled| ).
   ENDMETHOD.
 
 
   METHOD find_deployer.
-    " the launchpad and SU24 steps need the app deployer - it comes with the kit's package (KIT_UPDATE)
+    " the launchpad and SU24 steps need the app deployer - it is a tool of the kit's descriptor (KIT_UPDATE)
     CHECK NOT line_exists( mt_issues[ category = 'DEPLOYER' ] ).
     DATA(lv_prog) = CONV progname( c_deployer ).
     SELECT SINGLE @abap_true FROM trdir WHERE name = @lv_prog INTO @DATA(lv_exists).
     CHECK lv_exists = abap_false.
     add( i_prio = 2 i_kind = i_kind i_category = 'DEPLOYER' i_object = 'PROG' i_name = CONV #( c_deployer )
          i_warn = abap_true
-         i_info = |App deployer { c_deployer } missing: it comes with the kit's package { p_kitpkg } (KIT_UPDATE) - | &&
+         i_info = |App deployer { c_deployer } missing: it comes with the kit's tools (KIT_UPDATE) - | &&
                   |the launchpad and SU24 steps follow after it| ).
   ENDMETHOD.
 
@@ -7094,7 +7196,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'WORKLIST'.
         lv_result = delete_worklist( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'KIT_UPDATE'.
-        lv_result = update_kit_package( i_test ).
+        lv_result = update_tool_package( i_package = CONV #( cs_issue-obj_name ) i_test = i_test ).
       WHEN 'KIT_OUTDATED'.
         lv_result = replace_kit( i_test ).
       WHEN 'GIT_EXIT'.

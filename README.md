@@ -43,6 +43,9 @@ The kit turns this into one run:
 - **Says what happened:** every run ends with a verdict and a log, for a human and for an AI.
 
 It uses abapGit and does not replace it; the descriptor names the repositories, there is no dependency resolver.
+Launchpad and SU24 content is deployed by the
+[ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer), which the kit pulls as a local
+tool – usable on its own for single apps without an installable project.
 
 ## Modes
 

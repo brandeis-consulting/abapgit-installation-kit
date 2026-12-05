@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "rootPackage": "$TMP",
+  "rootLanguageVersion": "standardAbap",
+  "repositories": [
+    {
+      "name": "Kit",
+      "url": "https://github.com/brandeis-consulting/abapgit-installation-kit",
+      "package": "$ZAIK",
+      "optional": false,
+      "dependsOn": [],
+      "description": "ABAP Installation Kit: run log"
+    },
+    {
+      "name": "Deployer",
+      "url": "https://github.com/brandeis-consulting/abap-fiori-deployer",
+      "package": "$ZAFD",
+      "optional": false,
+      "dependsOn": [],
+      "description": "ABAP Fiori Deployer"
+    }
+  ]
+}
