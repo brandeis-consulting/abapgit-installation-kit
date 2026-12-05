@@ -22,7 +22,8 @@ const VERSION = '1.3.0';
 // Shown to the agent once per session (MCP "instructions").
 const INSTRUCTIONS = 'Off-stack ABAP in a local abapGit clone, no SAP access. Workflow: info (layout, packages) -> '
   + 'write_objects with all objects in one call (new packages in "packages", parent as info shows) and "commit": '
-  + 'it checks references of the written objects and commits + pushes only if clean. Changes: no info needed - read_objects (all '
+  + 'it checks references of the written objects and commits only if clean ("push": true pushes as well - only when '
+  + 'the release rules allow it). Changes: no info needed - read_objects (all '
   + 'needed in one call) -> write_objects with "edits" (only the changed lines) and "commit". Errors name only the failed objects: resend just those. '
   + 'check/commit_push only for separate use. No need to list or read files yourself.';
 
@@ -57,7 +58,8 @@ const TOOLS = [
         objects: { type: 'array', items: { type: 'object' } },
         packages: { type: 'array', items: { type: 'object' }, description: 'New packages first: [{name,description,parent}]' },
         package: { type: 'string', description: 'Default package for new objects without "package" (else: the only new package of this call)' },
-        commit: { type: 'string', description: 'Commit message: commit + push the written folders if no error/problem' },
+        commit: { type: 'string', description: 'Commit message: commit the written folders if no error/problem' },
+        push: { type: 'boolean', description: 'With commit: push as well (default false; only when the release rules allow it)' },
       },
       required: ['repo', 'objects'],
     },
@@ -78,10 +80,10 @@ const TOOLS = [
   },
   {
     name: 'commit_push',
-    description: 'git add (paths, default src/ and installer/), commit, push current branch. Never forces.',
+    description: 'git add (paths, default src/ and installer/), commit; with push: true also push the current branch. Never forces.',
     inputSchema: {
       type: 'object',
-      properties: { repo: REPO, message: S, paths: { type: 'array', items: S } },
+      properties: { repo: REPO, message: S, paths: { type: 'array', items: S }, push: { type: 'boolean', description: 'Push as well (default false)' } },
       required: ['repo', 'message'],
     },
   },
@@ -257,7 +259,7 @@ function writeObjects(args) {
     if (errors || problems.length) tail.push('not committed: fix the errors/problems first');
     else {
       const dirs = [...new Set(scope.map((o) => o.dir))].map((d) => rel(repo, d));
-      const c = commitPush({ repo: repo.root, message: String(args.commit), paths: dirs.length ? dirs : undefined });
+      const c = commitPush({ repo: repo.root, message: String(args.commit), paths: dirs.length ? dirs : undefined, push: args.push === true });
       tail.push(c.text);
       if (c.isError) return { text: [head, ...lines, ...tail].join('\n'), isError: true };
     }
@@ -511,6 +513,8 @@ function commitPush(args) {
   if (!c.ok) return { text: `ERROR git commit: ${c.out}`, isError: true };
   const hash = git(root, ['rev-parse', '--short', 'HEAD']).out;
   const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
+  // pushing publishes: only on request (public repositories need a release first)
+  if (args.push !== true) return { text: `OK ${hash} committed on ${branch} (not pushed: push not requested)` };
   const upstream = git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).ok;
   const p = upstream ? git(root, ['push', '-q']) : git(root, ['push', '-q', 'origin', 'HEAD']);
   if (!p.ok) return { text: `COMMITTED ${hash} on ${branch}, PUSH FAILED (commit is local): ${p.out}`, isError: true };

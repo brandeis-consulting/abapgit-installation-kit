@@ -1487,9 +1487,21 @@ const KEY_ALIASES = { extensible: 'enhancementCategory', extensibility: 'enhance
   version: 'serviceVersion', binding: 'bindingType', columns: 'fields', ddlSource: 'source' };
 const KEY_HINTS = { ...KEY_ALIASES, enhancement: 'enhancementCategory', text: 'description' };
 
+// file name parts from the input: no path separators or ".." (a file outside the starting folder
+// must never be written or deleted, e.g. through a prompt-injected agent)
+function safePart(what, value, re) {
+  if (!re.test(value) || value.includes('..')) fail(`${what} "${value}" is not allowed in a file name`);
+  return value;
+}
+function insideSrc(repo, file) {
+  const r = path.relative(repo.srcRoot, path.resolve(file));
+  if (!r || r.startsWith('..') || path.isAbsolute(r)) fail(`file ${file} would be outside the starting folder ${repo.srcRoot}`);
+  return file;
+}
+
 function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: defaultLv } = {}) {
   if (!isObj(o)) fail('each object must be a JSON object');
-  const type = String(o.type || fail('object without "type"')).toUpperCase();
+  const type = safePart('type', String(o.type || fail('object without "type"')).toUpperCase(), /^[A-Z0-9]{4}$/);
   const name = String(o.name || fail('object without "name"')).toUpperCase();
   const h = handlerFor(type);
   if (type === 'TABL' && typeof o.source === 'string' && o.fields === undefined) {
@@ -1571,7 +1583,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     }
     prefix = path.join(dir, `${nameToFile(name)}.${type.toLowerCase()}.`);
   }
-  const fileOf = (suffix) => existing?.files.get(suffix) || prefix + suffix;
+  const fileOf = (suffix) => insideSrc(repo, existing?.files.get(suffix) || prefix + safePart('file suffix', suffix, /^[a-z0-9_.-]+$/i));
 
   // XML
   // ABAP language version: object > top-level input > derived from the package (lazy,
