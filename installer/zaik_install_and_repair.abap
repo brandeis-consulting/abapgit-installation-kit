@@ -141,6 +141,9 @@
 *&  UNINST_LOCKED objects of the repository are locked in another open
 *&                request: nothing of it is deleted, the row says which
 *&                request to release (SE09); the repositories it uses wait
+*&  UNINST_ROUTE  packages of the repository record into another route
+*&                than P_TRKORR (local vs. transportable): nothing of it is
+*&                deleted, the row says which request fits
 *&  UNINST_AUTH_KEPT authorization objects (and their fields) that a role
 *&                or SU24 values outside the repositories still use: they
 *&                stay, the rest of the repository is gone
@@ -2708,6 +2711,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `locked in another open request than P_TRKORR, and CTS would refuse to record their ` &&
                                  `deletion in P_TRKORR. Release that request in SE09 (or enter it as P_TRKORR) and start ` &&
                                  `the uninstall again. The repositories it uses wait for it. Changes nothing.`
+      WHEN 'UNINST_ROUTE'   THEN `Uninstall stopped for this repository before anything was deleted: its packages ` &&
+                                 `record changes into another route than P_TRKORR (local packages need a local ` &&
+                                 `request, packages with a transport layer a request with that target). CTS would ` &&
+                                 `refuse every deletion. Enter a fitting request and start the uninstall again. ` &&
+                                 `The repositories it uses wait for it. Changes nothing.`
       WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG). Saved with the ` &&
                                  `run (ZAIK_RUN_ITEM), not shown in the result list: double-click the summary row. ` &&
                                  `Changes nothing.`
@@ -7086,6 +7094,16 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND LINES OF ls_repo-depends TO lt_waiting.
         CONTINUE.
       ENDIF.
+      " packages that record into another route than P_TRKORR (local packages, transportable request
+      " or the other way round): CTS refuses every deletion - stop before anything is deleted
+      DATA(lv_route) = COND string( WHEN lv_exists = abap_true THEN transport_mix( ls_repo-package ) ).
+      IF lv_route IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_ROUTE' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: nothing deleted - { lv_route }, then start the uninstall again| ).
+        APPEND LINES OF ls_repo-depends TO lt_waiting.
+        CONTINUE.
+      ENDIF.
 
       " launchpad content (and the kit's role) first: the class that defines it goes with the purge
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
@@ -7602,6 +7620,12 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       r = |{ lv_what }: locked in open request { lv_request } ({ ls_request-as4user }) - release it in SE09 | &&
           |(or enter it as request) and start the run again { lv_details }|.
+      RETURN.
+    ENDIF.
+    " request of the wrong route (local packages, transportable request): what to do instead of the CTS text
+    IF lv_cause CS 'is not a local request'.
+      r = |{ lv_what }: the packages record into local requests, the request has a target - enter a local | &&
+          |request and start the run again { lv_details }|.
       RETURN.
     ENDIF.
     r = |{ lv_what }: { COND string( WHEN lv_cause IS NOT INITIAL THEN lv_cause ELSE lv_first ) } { lv_details }|.
