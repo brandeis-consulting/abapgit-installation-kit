@@ -23,14 +23,6 @@ Requirements: an on-premise or private cloud ABAP system with the
 Details, updates and uninstall: [Install a product](docs/install-a-product.md). Want your own product installed
 like this? [Make your product installable](docs/make-your-product-installable.md).
 
-## Modes
-
-- **Install / update / repair** – one engine: an installation is a repair of an empty system. It also removes the
-  package `ZAIK` of earlier kit versions once nothing uses it any more (`UNINST_AIK`).
-- **Uninstall** – repositories in reverse order, launchpad content, scheduled jobs and application logs first.
-
-F1 on every field explains what happens, whether it is critical, reversible and transported.
-
 ## Why
 
 abapGit installs one repository at a time. A real product is more: several repositories that depend on each other,
@@ -51,6 +43,14 @@ The kit turns this into one run:
 - **Says what happened:** every run ends with a verdict and a log, for a human and for an AI.
 
 It uses abapGit and does not replace it; the descriptor names the repositories, there is no dependency resolver.
+
+## Modes
+
+- **Install / update / repair** – one engine: an installation is a repair of an empty system. It also removes the
+  package `ZAIK` of earlier kit versions once nothing uses it any more (`UNINST_AIK`).
+- **Uninstall** – repositories in reverse order, launchpad content, scheduled jobs and application logs first.
+
+F1 on every field explains what happens, whether it is critical, reversible and transported.
 
 ## Contents
 
@@ -187,7 +187,3 @@ runs without them). The findings also go to memory ID `ZAIK_INSTALL_AND_REPAIR` 
 
 `ZAIK_RUN_ITEM` holds the rows of the result list (`PRIO`, `STATUS`, `CATEGORY`, object, `INFO`, `ACTION`,
 `RESULT_TEXT`, `RISK`).
-
-## License
-
-MIT
