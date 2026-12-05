@@ -2,7 +2,7 @@
 
 You develop a project in one or more abapGit repositories and want your users to install it in one run instead of
 a page of instructions. Your repositories need no object of the kit: you describe the project in one JSON file,
-the [installation descriptor](#installation-descriptor), and the kit does the rest.
+the [installation descriptor](#installation-descriptor-reference), and the kit does the rest.
 
 Example: the descriptor of the
 [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json).
@@ -12,48 +12,74 @@ Example: the descriptor of the
 1. **Split the project into repositories** below one root package, each repository with its own package
    (ABAP-PRC: Tools, Core, Demos, Tests below `ZABAP_PROCESSING_CENTER_ALL`).
 2. **Write the installation descriptor** `installer/installation-descriptor.json` in the entry repository, branch
-   `main` – see [Installation descriptor](#installation-descriptor) and the
-   [ABAP-PRC descriptor](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json):
-   - `rootPackage` and `rootLanguageVersion` (`abapCloud`, the default, or `standardAbap`): create the root package
-     with this language version before the first run (`ROOT_MISSING`, `ROOT_LANG`); the kit creates the package of every repository and the packages for Fiori and authorization content below
-     it. `packages` (parent and `languageVersion` `abapCloud` / `standardAbap`) lists only packages whose ABAP
-     language version differs from their parent – abapGit would create them with the parent's version (ABAP-PRC:
-     the `_NAC` packages with Standard ABAP below ABAP Cloud). The kit creates them before the pull; it never lets
-     abapGit create a repository package (abapGit would create it without parent in component `HOME`). A package
-     of the structure found without parent is moved below its parent (`PKG_PARENT`; `PKG_REPARENT`, critical,
-     when it hangs below another one). New packages take software
-     component and transport layer from the root package (Standard ABAP: `HOME` if the root's component allows
-     ABAP Cloud only). Optional `templates` (one package per language version) override that.
-   - `fioriAuthContent` (`abapCloud`, `standardAbap`): packages for the Fiori and authorization content that is
-     in no repository – launchpad catalogs and apps, service groups, SU22 values. They must lie outside the
-     repository packages, otherwise abapGit would try to delete the content on every pull. The kit moves such
-     content found elsewhere in the root tree there (`FIORI_AUTH`) and offers to delete packages that are empty
-     and no longer needed afterwards (`PKG_OBSOLETE`, critical). The earlier key `manualContent` is still read.
-     Without this key the kit stops when such content lies in a repository package (`FAC_MISSING`: the next pull
-     would try to delete it and fail) and warns when the repositories contain service bindings.
-   - `repositories` in installation order with `optional` and `dependsOn`; `launchpad` catalogs (and optionally
-     role and business catalog for the Basis steps). No name patterns: the kit takes the project's object
-     names from the file lists of the repositories.
+   `main`: root package and its ABAP language version, the repositories in installation order, the packages whose
+   language version differs from their parent, and the packages for Fiori and authorization content – see the
+   [reference](#installation-descriptor-reference) and [how the kit treats your packages](#how-the-kit-treats-your-packages).
 3. **Add the deployment data** for what abapGit cannot deliver to the same descriptor – keys `apps` and
    `jobCatalogs`, see [Deployment data](#deployment-data-apps-and-jobcatalogs). Example: the apps of ABAP-PRC,
    one entry per service binding with launchpad app (catalog, semantic object, action, UI5 app, BSP, tile texts
    per language) and the SU24 values of the service group, and the cleanup job catalog with its SU24 values. The
    kit creates them after the pull (once the service binding or job catalog exists below the root package) and
+   deletes them on uninstall.
+4. **Run the kit** with your entry repository as **Entry repository (GitHub)**. Before the descriptor is on
+   `main`, you can pass it as JSON: `SUBMIT zaik_install_and_repair WITH p_desc = <json> ...`.
 5. **Test it** with a test run, then a real installation and an uninstall in a trial system; the
    [run log](install-a-project.md#run-log) shows every step.
 6. **Tell your users:** link to [Install a project](install-a-project.md) and name your entry repository. Private
    repositories need a one-time setup per system: [Private repositories](private-repositories.md).
 
-## Installation descriptor
+## How the kit treats your packages
 
-A file `installer/installation-descriptor.json` in the project's entry repository (branch `main`): root package,
-packages for Fiori and authorization content, package structure with the ABAP language version of every package, repositories in
-installation order (required or optional), launchpad catalogs, optional template packages, and the deployment data
-of apps and job catalogs (`apps`, `jobCatalogs`). Packages that are
-repository packages or packages for Fiori and authorization content need not be listed; `packages` is only needed for a package
-with another ABAP language version than its parent (abapGit creates subpackages with the parent's version).
-Example:
-[ABAP-PRC](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json).
+- **Root package:** your users create it before the first run, with the language version of
+  `rootLanguageVersion` (`ROOT_MISSING`, `ROOT_LANG`). The kit creates everything below it.
+- **Repository packages:** the kit creates them before the pull, below the root package. It never lets abapGit
+  create one – abapGit would create it without parent in software component `HOME`.
+- **Packages with another language version:** abapGit creates every subpackage with the language version of its
+  parent. List a package in `packages` only when it differs (ABAP-PRC: the `_NAC` packages with Standard ABAP
+  below ABAP Cloud); the kit creates it before the pull.
+- **Parents:** a package of the structure found without parent is moved below its parent (`PKG_PARENT`); one that
+  hangs below another package is moved only with a go (`PKG_REPARENT`, critical).
+- **Software component and transport layer** of new packages come from the root package (Standard ABAP: `HOME`
+  if the root's component allows ABAP Cloud only). `templates` (one package per language version) override that.
+- **Fiori and authorization content** that is in no repository – launchpad catalogs and apps, service groups, SU22
+  values – needs packages outside the repository packages (`fioriAuthContent`); otherwise abapGit would try to
+  delete the content on every pull. The kit moves such content found elsewhere in the root tree there
+  (`FIORI_AUTH`) and offers to delete packages that are empty and no longer needed afterwards (`PKG_OBSOLETE`,
+  critical). Without the key the kit stops when such content lies in a repository package (`FAC_MISSING`) and
+  warns when the repositories contain service bindings.
+- **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
+  repositories.
+
+## Installation descriptor reference
+
+JSON, keys in camelCase. The kit checks the file before it does anything: an unknown key (for example a typo), a
+value it does not know, a `dependsOn` that names no repository or a package that is its own parent stops the run
+with a message that names it.
+
+| Key | Type | Required / default | Meaning |
+| --- | --- | --- | --- |
+| `schemaVersion` | number | required, `1` | Version of this format. |
+| `rootPackage` | string | required | Root package of the project; everything else lies below it. |
+| `rootLanguageVersion` | string | `abapCloud` | Language version of the root package: `abapCloud` or `standardAbap`. |
+| `repositories` | array | required | The repositories, in installation order. |
+| `repositories[].name` | string | required | Name on the screen; `dependsOn` refers to it. |
+| `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`; the kit always uses branch `main`. |
+| `repositories[].package` | string | required | Package of the repository (abapGit starting folder `/src/`). |
+| `repositories[].optional` | boolean | `false` | Optional repositories are a check box on the screen; required ones are always installed. |
+| `repositories[].dependsOn` | array of names | empty | Repositories this one needs: installed before it, uninstalled after it. |
+| `repositories[].description` | string | empty | Text next to the check box. |
+| `packages` | array | empty | Only packages whose language version differs from their parent. |
+| `packages[].name` | string | required | Package name. |
+| `packages[].parent` | string | required | Parent package, or `ROOT` for the root package. |
+| `packages[].languageVersion` | string | `abapCloud` | `abapCloud` or `standardAbap`. |
+| `packages[].description` | string | empty | Package text. |
+| `fioriAuthContent.abapCloud`, `.standardAbap` | string | empty | Packages for Fiori and authorization content per language version (earlier key `manualContent` is still read). |
+| `templates.abapCloud`, `.standardAbap` | string | empty | Template packages: new packages take software component and transport layer from them. |
+| `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |
+| `launchpad.catalogs[].titles[]` | `langu`, `title` | – | Catalog title per language (`E`, `D`, …). |
+| `launchpad.role`, `.roleDescription` | string | empty | Proposal for the PFCG role of the Fiori step **Basis**. |
+| `launchpad.businessCatalog` | string | empty | Proposal for the business catalog of the Fiori step **Basis**. |
+| `apps`, `jobCatalogs` | array | empty | Deployment data, see below. |
 
 ### Deployment data: apps and jobCatalogs
 
@@ -99,7 +125,6 @@ package. Example:
   }
 ]
 ```
-
 
 The kit creates this content after the pull, once the service binding or job catalog exists below the root
 package, and deletes it on uninstall.

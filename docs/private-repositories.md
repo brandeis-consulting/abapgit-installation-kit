@@ -3,7 +3,7 @@
 The standard case is a public repository: it needs no login and no setup. This page is for projects in
 private GitHub repositories.
 
-Public repositories need no login. Private repositories go through an **SM59 destination** that holds the GitHub
+Private repositories go through an **SM59 destination** that holds the GitHub
 token in the SAP secure store: the token is never on the kit's screen, in a variant, in a job or in the kit, and
 nobody can read it back. Set up once per system:
 
