@@ -32,6 +32,23 @@ It uses abapGit and does not replace it; the descriptor names the repositories, 
 - **I only want to bring my own Fiori app to the launchpad** (in-house development, no abapGit product)
   → [App deployer](#app-deployer)
 
+## Quickstart
+
+Requirements: an on-premise or private cloud ABAP system with the
+[abapGit developer version](#abapgit-developer-version).
+
+1. **Put the installer into `$TMP`:** SE38 (or ADT) → create report `ZAIK_INSTALL_AND_REPAIR` as local object
+   (`$TMP`), paste the source of
+   [`installer/zaik_install_and_repair.abap`](https://raw.githubusercontent.com/brandeis-consulting/abap-installation-kit/main/installer/zaik_install_and_repair.abap)
+   (raw file, copy all), activate. It is not transported and never deleted by an uninstall; it updates itself.
+2. **Create the root package** of the product as ABAP for Cloud Development (ABAP Processing Center:
+   `ZABAP_PROCESSING_CENTER_ALL`) – the kit creates everything below it.
+3. **Start the report:** entry repository of the product (default: the ABAP Processing Center), **Load**, your
+   transport request, F8. The test run changes nothing and shows every step.
+4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.
+
+Details: [Install a product](docs/install-a-product.md).
+
 ## Contents
 
 | Path | What |
