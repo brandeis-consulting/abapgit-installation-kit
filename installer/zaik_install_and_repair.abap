@@ -7202,7 +7202,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " rest of the root tree (Fiori and authorization content): only when all repositories go and are gone
     CHECK all_selected( ) = abap_true.
-    LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE kind = c_uninst AND action IS NOT INITIAL.
+    " ... and none still waits or is stopped (a repository that stays installed keeps the root content)
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE kind = c_uninst AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING'
+            OR category = 'UNINST_LOCKED' OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN' ).
       RETURN.
     ENDLOOP.
     CHECK package_exists( p_all ) = abap_true.
