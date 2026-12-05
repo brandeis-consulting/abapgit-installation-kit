@@ -3,8 +3,9 @@
 **Install a product that consists of several abapGit repositories into an ABAP development system in one run –
 and remove it again – safely, repeatably and recorded in your transport request.**
 
-## Quickstart
+## Quickstart: install a product
 
+Install a product that ships an installation descriptor – here the ABAP Processing Center – in four steps.
 Requirements: an on-premise or private cloud ABAP system with the
 [abapGit developer version](#abapgit-developer-version).
 
