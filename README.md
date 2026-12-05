@@ -71,12 +71,13 @@ settings come from the installation descriptor (and can be passed with `SUBMIT`,
 4. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content
    and SU24 values all go into it, so a transport landscape gets the same state. If a package of the root tree
    records changes, a real run without request stops before changing anything (`NO_REQUEST`).
-5. **Test run only** checked, F8. The result list starts with a plan (repositories, catalogs, apps, job
+5. **Execution: Test run – change nothing** (default), F8. The result list starts with a plan (repositories, catalogs, apps, job
    catalogs) and shows every step: what it would do, whether it is critical, reversible and transported
    (column EXPLAIN).
-6. Uncheck **Test run only** and check **Do everything needed** (P_FORCE), F8 again. No popups: the run executes
-   all steps including the critical ones. Without P_FORCE it executes the safe steps only; critical ones stay
-   open (GO NEEDED) and run with a click on the row. In a system that is not on the state of the repositories
+6. The summary row of the test run names the next step. Choose **Run all steps – including critical ones**
+   (`p_full`) and press F8 again: no popups, the run executes all steps. **Run safe steps – critical ones wait for
+   your click** (`p_safe`) executes the safe steps only; critical ones stay open (GO NEEDED) and run with a click on
+   the row. In a system that is not on the state of the repositories
    (e.g. changed by hand), a real run executes every safe step at once: run single steps instead with a click in
    the action column of the test run's list.
 7. The summary row at the top shows the verdict: green = nothing open, yellow = steps open or a warning, red =
@@ -87,9 +88,9 @@ settings come from the installation descriptor (and can be passed with `SUBMIT`,
 Uninstall works the same way (mode **Uninstall**). In this mode the screen shows for every repository whether
 it is installed (objects in its packages: *installed, N object(s)*, *only empty packages*, *not installed*);
 installed ones are checked. The Fiori step defaults to the last one (My user), so the uninstall removes
-everything the app deployer created – choose a lower step to keep role or assignment. A real uninstall in
-dialog asks for confirmation first (repositories, what is deleted, the request; *Cancel* is the default); test
-runs and jobs do not ask. Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`);
+everything the app deployer created – choose a lower step to keep role or assignment. Switching to
+Uninstall sets the execution back to *Test run*. A real uninstall in dialog asks for confirmation first
+(repositories, what is deleted, the request; *Cancel* is the default); test runs and jobs do not ask. Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`);
 everything else of the repositories goes, the kit (the reports in `$TMP`) stays.
 
 If objects of a repository are locked in another open request, CTS cannot record their deletion in your
@@ -112,7 +113,7 @@ Finished jobs stay for SAP's job reorganization; jobs and logs of other clients 
 
 ### Without dialog (job, tests)
 
-All parameters – including the ones not on the screen (`s_repo`, `p_safe`, `s_go`, `p_nodisp`, `p_verify`,
+All parameters – including the ones not on the screen (`s_repo`, `s_go`, `p_nodisp`, `p_verify`,
 package and Basis settings) – work with `SUBMIT`. F1 texts: method `show_help` in the report.
 
 **One run at a time per system.** Two runs at once disturb each other (one pulls what the other purges). A run –
@@ -133,8 +134,9 @@ reverses the chosen stage. Findings `ROLE_*`, `BCAT_*`, `USER_*`, `NO_AUTH`: see
 SUBMIT zaik_install_and_repair
   WITH p_inst   = abap_true      " or p_uninst
   WITH p_trkorr = 'A4HK900123'
-  WITH p_test   = abap_false
-  WITH p_force  = abap_true      " do everything needed (or: p_safe + s_go for chosen critical categories)
+  WITH p_test   = abap_false     " execution mode: exactly one of p_test, p_safe, p_full
+  WITH p_safe   = abap_false
+  WITH p_full   = abap_true      " run all steps (or: p_safe + s_go for chosen critical categories)
   WITH s_repo   = ...            " optional repositories by name, e.g. DEMOS
   WITH p_lpdev  = abap_true      " exactly one stage: p_lpdev, p_lpbas or p_lpusr
   WITH p_lpbas  = abap_false
