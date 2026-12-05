@@ -2225,11 +2225,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_ok)    = 0.
     DATA(lv_warn)  = 0.
     DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
+    DATA(lv_block) = 0.    " blockers (priority 0) that are no error
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
                                             AND category NP 'PLAN_*'.
-      IF ls_issue-result CS 'GO NEEDED'.
+      " a blocker (priority 0, e.g. KIT_OUTDATED "start it again") turns the run red: counted as such,
+      " not as a hint, so the numbers match the traffic light
+      IF ls_issue-prio = 0 AND is_error( ls_issue ) = abap_false.
+        lv_block += 1.
+      ELSEIF ls_issue-result CS 'GO NEEDED'.
         lv_go += 1.
       ELSEIF is_error( ls_issue ) = abap_true.
         lv_error += 1.
@@ -2287,7 +2292,9 @@ CLASS lcl_kit IMPLEMENTATION.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
                     info = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }| &&
                            |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
-                           |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
+                           |{ lv_done } done, { lv_open } open, | &&
+                           |{ COND string( WHEN lv_block > 0 THEN |{ lv_block } blocking, | ) }| &&
+                           |{ lv_go } need an explicit go, | &&
                            |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); request | &&
                            |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
                            |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
