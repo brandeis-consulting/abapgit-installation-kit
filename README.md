@@ -50,7 +50,6 @@ It uses abapGit and does not replace it; the descriptor names the repositories, 
 | --- | --- |
 | [`installer/zaik_install_and_repair.abap`](installer/zaik_install_and_repair.abap) | The installer: one report, no DDIC objects, no text pool. Paste it into `$TMP` and run it. Not an abapGit object, so an uninstall never deletes it. |
 | [`src/`](src/) | The kit's tools in abapGit format. The installer pulls them into the local package `$ZAIK` (below `$TMP`, not transported) before every run (step `KIT_UPDATE`). |
-| [`src/zaik_app_deployer.prog.abap`](src/zaik_app_deployer.prog.abap) | The [app deployer](#app-deployer) `ZAIK_APP_DEPLOYER`: a stand-alone tool that deploys one Fiori app to the launchpad in three steps – Developer (catalog, launchpad app, SU24 values), Basis (role, business catalog), My user (role assignment). The installer calls it for every app. |
 | `src/zaik_run.tabl.xml`, `src/zaik_run_item.tabl.xml` | The [run log](#run-log) `ZAIK_RUN` (one row per run) and `ZAIK_RUN_ITEM` (one row per finding). |
 
 ## Install the kit
