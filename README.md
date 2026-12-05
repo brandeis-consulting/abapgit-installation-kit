@@ -80,13 +80,17 @@ settings come from the installation descriptor (and can be passed with `SUBMIT`,
    the row. In a system that is not on the state of the repositories
    (e.g. changed by hand), a real run executes every safe step at once: run single steps instead with a click in
    the action column of the test run's list.
-7. The title and the summary row show the verdict: green = nothing open, yellow = steps open or the run did
-   not complete, red = errors. The list above shows per row what it is about (status, category, object, finding,
+7. The title and the summary row show the verdict: green = nothing open, yellow = steps open or a critical
+   step waits for your go, red = errors, blockers or a run that did not complete. The list above shows per row what it is about (status, category, object, finding,
    action, result); a click on the category or the finding (or a double-click on the row) shows all details
    below: the step and its risk, the result, what the step does, the object and the abapGit messages. Success
    is one green, whether a step was executed or found fine. A real run that stops before its last check finds
-   nothing open, or runs the same step in three or more rounds, adds the warning `NOT_FINISHED` (summary
-   yellow): the installation is not complete although the rows of the steps are green. After a real installation the kit runs the unit tests (risk level harmless) and ATC with the system
+   nothing open, or runs the same step in three or more rounds, adds the error `NOT_FINISHED` (summary
+   red): the installation is not complete although the rows of the steps are green. The row says why: the
+   repeated step with what still differed after its last run (for a pull: the files that differ from GitHub,
+   with the likely cause), or the steps still open. A `REPO_PULL` row names the files that differ. The
+   summary row also counts the repository objects in the root package tree at the start and at the end of
+   the run (`objects in ZROOT: 0 at start, 25 at end (+25)`). After a real installation the kit runs the unit tests (risk level harmless) and ATC with the system
    default check variant for every repository (rows `VERIFY_UNIT`, `VERIFY_ATC`; switch off with `p_verify`).
    If the default variant does not exist, ATC is left out with a warning.
 
