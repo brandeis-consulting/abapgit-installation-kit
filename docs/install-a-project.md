@@ -1,9 +1,9 @@
-# Using the kit
+# Install a project
 
-Everything beyond the [quickstart](../README.md#quickstart-install-a-product), for developers and administrators who
-install, update or remove a product that ships an installation descriptor – for example the
+Everything beyond the [quickstart](../README.md#quickstart-install-a-project), for developers and administrators who
+install, update or remove a project that ships an installation descriptor – for example the
 [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc).
-One run of the kit brings your development system to the state the product describes, whatever state it is in
+One run of the kit brings your development system to the state the project describes, whatever state it is in
 now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Before you start
@@ -12,9 +12,9 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
 - The installer: report `ZAIK_INSTALL_AND_REPAIR` in `$TMP` with the source of
   [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) – see the
-  [quickstart](../README.md#quickstart-install-a-product). Nothing else: before every run the kit pulls its tools
-  into the local package `$ZAIK` (below `$TMP`, never transported). The installed products do not depend on them.
-- The root package of the product, with the ABAP language version its descriptor names.
+  [quickstart](../README.md#quickstart-install-a-project). Nothing else: before every run the kit pulls its tools
+  into the local package `$ZAIK` (below `$TMP`, never transported). The installed projects do not depend on them.
+- The root package of the project, with the ABAP language version its descriptor names.
 - Private repositories only: [one-time setup](private-repositories.md).
 
 ## Install, update or repair
@@ -53,7 +53,7 @@ Update or repair later: the same run again.
   and its risk, the result, what the step does, the object and the abapGit messages.
 - **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
   red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
-- **Objects:** the summary row counts the objects of the product before and after the run
+- **Objects:** the summary row counts the objects of the project before and after the run
   (`objects in ZROOT: 0 at start, 25 at end (+25)`).
 - **Checks:** after a real installation the kit runs the unit tests and ATC (system default check variant) of
   every repository.
@@ -70,7 +70,7 @@ ones are checked. A real uninstall asks for confirmation first.
 - **Objects locked in another request** (`UNINST_LOCKED`) or packages on another transport route
   (`UNINST_ROUTE`): the kit deletes nothing of that repository – release the request in SE09 or use a request
   with the right target, then start again.
-- **A job of the product is running** (`UNINST_JOB_RUN`): start again when SM37 shows it finished.
+- **A job of the project is running** (`UNINST_JOB_RUN`): start again when SM37 shows it finished.
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
 
 ## Update the kit

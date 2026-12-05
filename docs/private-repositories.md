@@ -1,6 +1,6 @@
 # Private repositories
 
-The standard case is a public repository: it needs no login and no setup. This page is for products in
+The standard case is a public repository: it needs no login and no setup. This page is for projects in
 private GitHub repositories.
 
 Public repositories need no login. Private repositories go through an **SM59 destination** that holds the GitHub
@@ -25,7 +25,7 @@ What the kit does with it:
 - `GIT_EXIT` creates abapGit's user exit `ZCL_ABAPGIT_USER_EXIT` in `$TMP` (abapGit's own class API, not
   transported): abapGit then sends the requests for the repositories of the descriptor through the destination –
   the kit's pulls and abapGit's own screens, without login popup. Every other repository (e.g. public ones of other
-  products) stays without login, so an expired token cannot stop them. A later private product with the same
+  projects) stays without login, so an expired token cannot stop them. A later private project with the same
   destination adds its repositories to the exit's list. abapGit calls exactly this class name, so there is one per system:
   an exit the kit created for another destination is adapted, a foreign exit is never changed – the finding names
   the line to add to its method `CREATE_HTTP_CLIENT`. Remove it by deleting the class (SE24); without the

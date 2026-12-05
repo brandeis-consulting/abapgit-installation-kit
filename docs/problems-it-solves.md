@@ -1,7 +1,7 @@
 # Problems the kit solves
 
-Installing an abapGit product that consists of several repositories used to take hours – for a new installation
-as much as for an update. Most of the time went into problems that have nothing to do with the product itself.
+Installing an abapGit project that consists of several repositories used to take hours – for a new installation
+as much as for an update. Most of the time went into problems that have nothing to do with the project itself.
 The kit detects each of them, repairs it with official APIs where SAP offers one, and shows it as a row in its
 result list (category in brackets; F1 and the details of the row explain every category).
 
@@ -14,6 +14,6 @@ result list (category in brackets; F1 and the details of the row explain every c
 | **Differences between releases** | One code line for several releases (e.g. S/4HANA 2023 and 2025): packages for a newer release fail on an older one; object types, SU24 handling and translation import differ. | Excludes packages of a newer release before the pull and deletes what cannot work on this release; tolerates translation files that cannot be imported (`REPO_RELEASE`, `RELEASE_OBJ`, `REPO_I18N`). |
 | **Content abapGit cannot deliver** | Launchpad catalogs and apps, SU24 default values, role and business catalog, published service groups and refreshed caches are manual work after every installation. | Creates them from the descriptor with SAP's own APIs and refreshes the caches (`LP_CATALOG`, `LP_APP`, `SU24_MISSING`, `ROLE_UPDATE`, `BCAT_UPDATE`, `GW_CACHE`, `SRVB_NO_G4BA`, `G4BA_NOPUBL`). |
 | **Fiori and authorization content inside a repository** | Content that lives in a repository package but not in the repository is deleted by abapGit on the next pull – the deletion fails and the whole pull stops. | Moves such content into the packages the descriptor reserves for it, or stops before the pull (`FIORI_AUTH`, `FAC_MISSING`). |
-| **Removing a product cleanly** | Reverse order, scheduled jobs and application logs of the product, launchpad content, authorization objects still used by roles – an uninstall by hand leaves remains or breaks other things. | Uninstalls repository by repository in reverse order with jobs, logs, launchpad content and packages; keeps what others still use (`UNINST_*`). |
+| **Removing a project cleanly** | Reverse order, scheduled jobs and application logs of the project, launchpad content, authorization objects still used by roles – an uninstall by hand leaves remains or breaks other things. | Uninstalls repository by repository in reverse order with jobs, logs, launchpad content and packages; keeps what others still use (`UNINST_*`). |
 | **Private repositories** | abapGit needs credentials and a user exit for every request to GitHub. | Uses an SM59 destination with your token and creates the exit when there is none (`GIT_DEST`, `GIT_EXIT`). |
-| **Knowing what happened** | After hours of manual steps nobody knows the exact state of the system. | Test run first; every run ends with a verdict (green, yellow, red), the reason for every red row, the number of objects before and after, and a run log that a human or an AI can query (`NOT_FINISHED`, `SUMMARY`, [run log](using-the-kit.md#run-log)). |
+| **Knowing what happened** | After hours of manual steps nobody knows the exact state of the system. | Test run first; every run ends with a verdict (green, yellow, red), the reason for every red row, the number of objects before and after, and a run log that a human or an AI can query (`NOT_FINISHED`, `SUMMARY`, [run log](install-a-project.md#run-log)). |

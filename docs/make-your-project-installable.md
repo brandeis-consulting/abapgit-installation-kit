@@ -1,7 +1,7 @@
-# Make your product installable
+# Make your project installable
 
-You develop a product in several abapGit repositories and want your users to install it in one run instead of
-a page of instructions. Your repositories need no object of the kit: you describe the product in one JSON file,
+You develop a project in one or more abapGit repositories and want your users to install it in one run instead of
+a page of instructions. Your repositories need no object of the kit: you describe the project in one JSON file,
 the [installation descriptor](#installation-descriptor), and the kit does the rest.
 
 Example: the descriptor of the
@@ -40,8 +40,8 @@ Example: the descriptor of the
    per language) and the SU24 values of the service group, and the cleanup job catalog with its SU24 values. The
    kit creates them after the pull (once the service binding or job catalog exists below the root package) and
 5. **Test it** with a test run, then a real installation and an uninstall in a trial system; the
-   [run log](using-the-kit.md#run-log) shows every step.
-6. **Tell your users:** link to [Using the kit](using-the-kit.md) and name your entry repository. Private
+   [run log](install-a-project.md#run-log) shows every step.
+6. **Tell your users:** link to [Install a project](install-a-project.md) and name your entry repository. Private
    repositories need a one-time setup per system: [Private repositories](private-repositories.md).
 
 ## Installation descriptor
