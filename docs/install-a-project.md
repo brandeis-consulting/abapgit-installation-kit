@@ -35,12 +35,14 @@ is critical, reversible and transported.
    and SU24 values all go into it, so a transport landscape gets the same state.
 4. **Fiori apps – deploy up to step:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you).
-5. **Test run – change nothing** (default), F8. The list starts with a plan (repositories, catalogs, apps, job
+5. **Test run – change nothing** (default; it only writes its [run log](#run-log)), F8. The list starts with a plan (repositories, catalogs, apps, job
    catalogs) and shows every step: what it would do, whether it is critical, reversible and transported.
 6. **Run it:** choose one and press F8 again.
    - **Run all steps – including critical ones:** no popups, all steps run.
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click on
-     their row.
+     their row. Critical are, for example, a pull that would overwrite objects changed in your system or move
+     same-named objects from other packages (`REPO_TAKEOVER`, the finding lists them) and changes to roles and
+     user assignments.
    - In a system that was changed by hand, you can also run single steps with a click in the action column of
      the test run's list.
 
@@ -50,7 +52,7 @@ Update or repair later: the same run again.
 
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
-  step waiting for your go, or "start it again" after the kit updated itself), **green** = nothing open. Light and
+  step waiting for your go, or "start it again" when another run was active), **green** = nothing open. Light and
   numbers come from the same rows.
 - **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
   and its risk, the result, what the step does, the object and the abapGit messages.
@@ -79,9 +81,8 @@ ones are checked. A real uninstall asks for confirmation first.
 ## Update the kit
 
 The kit compares itself with [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap)
-on GitHub. If they differ, it stops with `KIT_OUTDATED` (yellow); its step checks the GitHub version, writes it
-over the report and asks you to start the report again. Without the step: paste the new version over the old
-one, activate, start again.
+on GitHub. If they differ, it shows the warning `KIT_OUTDATED` and runs on as it is – it never overwrites itself.
+To update: open the file on GitHub, paste it over the report, activate, start again.
 
 ## Run log
 

@@ -12,7 +12,7 @@ Requirements: an on-premise or private cloud ABAP system with the
 1. **Put the installer into `$TMP`:** SE38 (or ADT) → create report `ZAIK_INSTALL_AND_REPAIR` as local object
    (`$TMP`), paste the source of
    [`installer/zaik_install_and_repair.abap`](https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/installer/zaik_install_and_repair.abap)
-   (raw file, copy all), activate. It is not transported and never deleted by an uninstall; it updates itself.
+   (raw file, copy all), activate. It is not transported and never deleted by an uninstall; it warns when a newer version is on GitHub.
 2. **Create the root package** of the project with the ABAP language version its descriptor names (ABAP
    Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development) – the kit creates everything
    below it.

@@ -8,7 +8,7 @@
 *& repositories via the abapGit API (no popups) and repairs what partial
 *& or failed pulls leave behind. Everything project-specific comes from
 *& the installation descriptor of the project (example: ABAP-PRC,
-*& installation.md in its documentation).
+*& installer/installation-descriptor.json in its repository).
 *&
 *& Installation descriptor: installer/installation-descriptor.json in
 *& the entry repository (P_URL), read via HTTPS from
@@ -54,8 +54,9 @@
 *&    reversible - read it in the test run before giving the go.
 *&  - Execution mode (radio buttons): P_TEST test run (default), P_SAFE
 *&    SAFE steps, P_FULL all steps incl. CRITICAL ones.
-*&  - Every run starts as test run (P_TEST = X): nothing is changed; the
-*&    list shows what every step would do (status TESTED).
+*&  - Every run starts as test run (P_TEST = X): nothing is changed
+*&    except the run log (ZAIK_RUN); the list shows what every step
+*&    would do (status TESTED).
 *&
 *& Priorities (a lower priority is checked only when the higher ones
 *& have no open repair - repairing objects in wrong packages is useless):
@@ -118,7 +119,9 @@
 *&                outside the repositories)
 *&  PKG_OBSOLETE  empty package of the root tree that nothing asks for
 *&                (descriptor, repository, content package), e.g. of an
-*&                earlier name: delete (CRITICAL, abapGit API, recorded)
+*&                earlier name: delete (CRITICAL, abapGit API, recorded;
+*&                TADIR entries with deletion flag of an open request
+*&                directly where TR_TADIR_INTERFACE is refused)
 *& Prio 2 - installation (order of the descriptor; a repository waits
 *& for the repositories it depends on):
 *&  REPO_MISSING  no abapGit repository for the package: register it
@@ -166,7 +169,12 @@
 *&                ask with a popup (dump in background) - align the
 *&                transport layer of the templates first, no pull
 *&  REPO_PULL     files differ from GitHub (named): pull without popups
-*&                (overwrite yes, data loss no, request P_TRKORR)
+*&                (data loss no, request P_TRKORR); stops when the pull
+*&                would overwrite objects changed in the system or take
+*&                objects from other packages (then REPO_TAKEOVER)
+*&  REPO_TAKEOVER the pull would overwrite objects changed in the system
+*&                or move same-named objects from other packages into
+*&                the project (listed): CRITICAL, only with a go
 *&  REPO_WAITING  the step waits for an earlier step (hint)
 *&  REPO_ERROR    abapGit error, e.g. private repository (SM59 destination
 *&                with a GitHub token in P_GITDST, see GIT_DEST)
@@ -196,10 +204,9 @@
 *&
 *& The kit itself (prio 0, every run):
 *&  KIT_OUTDATED  this report differs from installer/
-*&                zaik_install_and_repair.abap on GitHub (P_KITSRC): the
-*&                step writes that version over this report (syntax
-*&                check first), the run stops - start it again
-*&                (P_KITCHK = space: no check)
+*&                zaik_install_and_repair.abap on GitHub (P_KITSRC):
+*&                warning only - the kit never overwrites itself; paste
+*&                the new version yourself (P_KITCHK = space: no check)
 *&  KIT_UPDATE    its tools are the repositories of the kit's own
 *&                installation descriptor (installer/ of P_KITURL), each
 *&                in a local package below $TMP: the kit's repository
@@ -284,8 +291,6 @@
 *&  USER_WAITING  the role does not exist yet (hint)
 *&  NO_AUTH       the user lacks authorizations of SAP's APIs for a
 *&                step of the deployer: step skipped (hint)
-*& Project-specific hint (ABAP-PRC):
-*&  USER_NO_MAIL  the user running the kit has no mail address
 *& Tool (P_WL):
 *&  TO_WORKLIST   puts CDS/RAP objects into the inactive worklist so that
 *&                one mass activation activates them (e.g. views that
@@ -585,6 +590,10 @@ CLASS lcl_descriptor DEFINITION FINAL.
     "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch main);
     "! a URL ending with .json is taken as it is
     CLASS-METHODS raw_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Checks the descriptor beyond the JSON syntax: unknown keys (typos), values, references, cycles
+    CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
+    "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
+    CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
@@ -703,6 +712,106 @@ CLASS lcl_descriptor IMPLEMENTATION.
     LOOP AT es-job_catalogs ASSIGNING FIELD-SYMBOL(<ls_job>).
       <ls_job>-job_catalog = to_upper( condense( <ls_job>-job_catalog ) ).
     ENDLOOP.
+    DATA(lv_invalid) = validate( i_json = lv_json is_desc = es ).
+    IF lv_invalid IS NOT INITIAL.
+      e_error = |Installation descriptor { e_source }: { lv_invalid }|.
+      CLEAR es.
+      RETURN.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD validate.
+    " the JSON parser ignores unknown keys and accepts any value: a typo would silently drop a setting
+    DATA lt_known   TYPE string_table.
+    DATA lt_unknown TYPE string_table.
+    known_keys( EXPORTING io_type = cl_abap_typedescr=>describe_by_data( is_desc ) CHANGING ct_keys = lt_known ).
+    TRY.
+        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
+        DO.
+          DATA(lo_node) = lo_reader->read_next_node( ).
+          IF lo_node IS INITIAL.
+            EXIT.
+          ENDIF.
+          IF lo_node->type = if_sxml_node=>co_nt_element_open.
+            DATA(lo_name) = CAST if_sxml_open_element( lo_node )->get_attribute_value( `name` ).
+            IF lo_name IS BOUND.
+              DATA(lv_key) = lo_name->get_value( ).
+              IF NOT line_exists( lt_known[ table_line = lv_key ] ) AND NOT line_exists( lt_unknown[ table_line = lv_key ] ).
+                APPEND lv_key TO lt_unknown.
+              ENDIF.
+            ENDIF.
+          ENDIF.
+        ENDDO.
+      CATCH cx_root INTO DATA(lx_sxml).
+        r = |not readable: { lx_sxml->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF lt_unknown IS NOT INITIAL.
+      r = |unknown key(s) { concat_lines_of( table = lt_unknown sep = `, ` ) } - check the spelling (or update the kit)|.
+      RETURN.
+    ENDIF.
+
+    LOOP AT is_desc-packages INTO DATA(ls_package).
+      IF ls_package-name IS INITIAL OR ls_package-parent IS INITIAL.
+        r = |packages: every entry needs name and parent|.
+        RETURN.
+      ENDIF.
+      IF ls_package-language_version IS NOT INITIAL
+         AND to_lower( ls_package-language_version ) <> `abapcloud` AND to_lower( ls_package-language_version ) <> `standardabap`.
+        r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
+        RETURN.
+      ENDIF.
+      " parent chain within the list: a cycle would create packages forever
+      DATA(lv_parent) = ls_package-parent.
+      DO lines( is_desc-packages ) + 1 TIMES.
+        READ TABLE is_desc-packages INTO DATA(ls_up) WITH KEY name = lv_parent.
+        IF sy-subrc <> 0.
+          EXIT.
+        ENDIF.
+        IF ls_up-name = ls_package-name.
+          r = |packages: package { ls_package-name } is its own parent (cycle via parent)|.
+          RETURN.
+        ENDIF.
+        lv_parent = ls_up-parent.
+      ENDDO.
+    ENDLOOP.
+
+    LOOP AT is_desc-repositories INTO DATA(ls_repo).
+      IF ls_repo-name IS INITIAL OR ls_repo-package IS INITIAL.
+        r = |repositories: every entry needs name and package|.
+        RETURN.
+      ENDIF.
+      " the URL also goes into generated code (abapGit user exit): GitHub repository URLs only
+      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_repo-url.
+      IF sy-subrc <> 0.
+        r = |repository { ls_repo-name }: url '{ ls_repo-url }' - expected https://github.com/<owner>/<repository>|.
+        RETURN.
+      ENDIF.
+      LOOP AT ls_repo-depends_on INTO DATA(lv_dep).
+        IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ).
+          r = |repository { ls_repo-name }: dependsOn '{ lv_dep }' is no repository of the descriptor|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD known_keys.
+    " component FIELD_NAME -> JSON key fieldName (as /ui2/cl_json pretty_mode-camel_case)
+    CASE io_type->kind.
+      WHEN cl_abap_typedescr=>kind_struct.
+        LOOP AT CAST cl_abap_structdescr( io_type )->get_components( ) INTO DATA(ls_comp).
+          DATA(lv_key) = to_mixed( val = to_lower( ls_comp-name ) case = 'a' ).
+          IF NOT line_exists( ct_keys[ table_line = lv_key ] ).
+            APPEND lv_key TO ct_keys.
+          ENDIF.
+          known_keys( EXPORTING io_type = ls_comp-type CHANGING ct_keys = ct_keys ).
+        ENDLOOP.
+      WHEN cl_abap_typedescr=>kind_table.
+        known_keys( EXPORTING io_type = CAST cl_abap_tabledescr( io_type )->get_table_line_type( ) CHANGING ct_keys = ct_keys ).
+    ENDCASE.
   ENDMETHOD.
 
 
@@ -1064,7 +1173,8 @@ CLASS lcl_kit DEFINITION FINAL.
              info TYPE c LENGTH 250,
            END OF ty_choice,
            tt_choice TYPE STANDARD TABLE OF ty_choice WITH EMPTY KEY,
-           ty_category TYPE c LENGTH 14.
+           ty_category TYPE c LENGTH 14,
+           ty_devclass_range TYPE RANGE OF devclass.
 
     CONSTANTS: c_git     TYPE string VALUE `Git problem`,
                c_install TYPE string VALUE `Installation`,
@@ -1142,6 +1252,7 @@ CLASS lcl_kit DEFINITION FINAL.
     " release-dependent packages (suffix _YYYY) and transport routes
     METHODS system_release RETURNING VALUE(r) TYPE i.
     METHODS required_release IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE i.
+    CLASS-METHODS release_of_year IMPORTING i_year TYPE csequence RETURNING VALUE(r) TYPE i.
     METHODS release_packages IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE string_table.
     METHODS release_tree RETURNING VALUE(rt) TYPE tt_devclass.
     METHODS transport_mix IMPORTING i_root TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -1260,8 +1371,6 @@ CLASS lcl_kit DEFINITION FINAL.
                c_git_exit TYPE seoclsname VALUE 'ZCL_ABAPGIT_USER_EXIT'.
     DATA mt_kit_src   TYPE tt_d_line.
     DATA mv_kit_read  TYPE abap_bool.
-    " this report was replaced by the version on GitHub in this run: the old code still runs - stop
-    DATA mv_kit_replaced TYPE abap_bool.
     DATA mv_kit_error TYPE string.
     DATA mv_started   TYPE timestampl.
     DATA mv_run_id    TYPE sysuuid_x16.
@@ -1277,7 +1386,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_deployer IMPORTING i_kind TYPE string.
     " the kit itself: this report against GitHub, its package P_KITPKG (abapGit repository P_KITURL)
     METHODS kit_state RETURNING VALUE(r) TYPE string.
-    METHODS replace_kit IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     METHODS find_kit.
     " the kit's tools: repositories of its own descriptor (KIT_UPDATE), each in a local package
@@ -1298,7 +1406,6 @@ CLASS lcl_kit DEFINITION FINAL.
                                i_value2 TYPE ust12-von   OPTIONAL
                      RETURNING VALUE(r) TYPE abap_bool.
     METHODS find_to_worklist.
-    METHODS find_user_mail.
     " package structure and attributes
     METHODS find_missing_packages.
     METHODS find_package_attributes.
@@ -1322,7 +1429,9 @@ CLASS lcl_kit DEFINITION FINAL.
                                         es_attr    TYPE ty_pkg.
     " change recording of the whole tree (abapGit refuses a repository mixing recording and local)
     METHODS tree_recording RETURNING VALUE(r) TYPE tdevc-korrflag.
-    METHODS create_package IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
+    METHODS create_package IMPORTING i_name  TYPE sobj_name
+                                     i_test  TYPE abap_bool
+                                     i_depth TYPE i DEFAULT 0
                            RETURNING VALUE(r) TYPE string.
     METHODS set_package_parent IMPORTING i_name TYPE sobj_name i_parent TYPE devclass i_test TYPE abap_bool
                                RETURNING VALUE(r) TYPE string.
@@ -1390,7 +1499,9 @@ CLASS lcl_kit DEFINITION FINAL.
                              RETURNING VALUE(rt) TYPE tt_inactive.
     METHODS register_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                           RETURNING VALUE(r) TYPE string.
-    METHODS pull_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
+    METHODS pull_repo IMPORTING i_name     TYPE sobj_name
+                                i_test     TYPE abap_bool
+                                i_takeover TYPE abap_bool DEFAULT abap_false
                       RETURNING VALUE(r) TYPE string.
     METHODS activate_inactive IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
@@ -1406,6 +1517,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS fix IMPORTING i_test TYPE abap_bool CHANGING cs_issue TYPE ty_issue.
     METHODS delete_tadir IMPORTING i_object TYPE trobjtype i_name TYPE sobj_name i_test TYPE abap_bool
                          RETURNING VALUE(r) TYPE string.
+    METHODS remove_flagged_tadir IMPORTING it_tree TYPE ty_devclass_range RETURNING VALUE(r) TYPE i.
     METHODS find_deletion_flag.
     METHODS find_foreign_locks.
     METHODS tree_locks IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -1775,7 +1887,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_transport = `Yes - this is the request that is transported.`.
       WHEN 'P_TEST'.
         lv_what = `Test run: the kit checks everything and shows for every step what it would do (status ` &&
-                  `TESTED). Nothing is changed. Default of the execution mode. Afterwards: run again with "Run ` &&
+                  `TESTED). Nothing is changed except the run log (ZAIK_RUN, ZAIK_RUN_ITEM). Default of the execution mode. Afterwards: run again with "Run ` &&
                   `safe steps" or "Run all steps", or click single steps (column ACTION) in the result list.`.
       WHEN 'S_REPO'.
         lv_what = `Repositories (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
@@ -2294,7 +2406,7 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
                                             AND category NP 'PLAN_*'.
       " traffic light and numbers from the same rows: red = at least one error, yellow = something open.
-      " A blocker (priority 0) is an error; a restart (kit replaced itself, another run busy) is open
+      " A blocker (priority 0) is an error; a restart (another run busy) is open
       IF is_restart( ls_issue ) = abap_true.
         lv_open += 1.
         lv_restart = ls_issue-info.
@@ -2503,7 +2615,6 @@ CLASS lcl_kit IMPLEMENTATION.
       find_content( ).
       find_app_auth( ).
       IF p_wl = abap_true. find_to_worklist( ). ENDIF.
-      find_user_mail( ).
     ELSE.
       add( i_prio = 3 i_kind = c_struct i_category = 'POSTPONED' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = `Object checks postponed: repair prio 0-2 first (packages, installation), then run again` ).
@@ -2552,7 +2663,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " demos, tests), activation - then everything else
     DATA(lt_order) = VALUE string_table( ( `PKG_MISSING` ) ( `PKG_PARENT` ) ( `PKG_REPARENT` ) ( `PKG_TEXT` ) ( `PKG_LANG` ) ( `PKG_ATTR` ) ( `PKG_RECORD` ) ( `FIORI_AUTH` ) ( `PKG_OBSOLETE` )
                                          ( `TADIR_DELFLAG` ) ( `TADIR_STALE` ) ( `REPO_MISSING` ) ( `REPO_RELEASE` ) ( `RELEASE_OBJ` )
-                                         ( `REPO_PULL` ) ( `INACTIVE` ) ).
+                                         ( `REPO_PULL` ) ( `REPO_TAKEOVER` ) ( `INACTIVE` ) ).
     LOOP AT lt_order INTO DATA(lv_category).
       IF lv_category CP 'REPO*'.
         LOOP AT repo_catalog( ) INTO DATA(ls_repo).
@@ -2755,7 +2866,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " critical = no official API for the change, data is deleted, or uninstall
     r = xsdbool( i_category = 'LANG_DASH' OR i_category = 'DRAFT_NOTADIR' OR i_category = 'G4BA_NOHASH'
               OR i_category = 'RELEASE_OBJ' OR i_category = 'TADIR_DELFLAG' OR i_category CP 'UNINST_*'
-              OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' ).
+              OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' OR i_category = 'REPO_TAKEOVER'
+              " authorizations of users: role, business catalog, role assignment
+              OR i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
   ENDMETHOD.
 
 
@@ -2837,8 +2950,10 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'PKG_OBSOLETE'   THEN `CRITICAL: deletes an empty package of the root tree (with its empty subpackages, abapGit ` &&
                                  `API, recorded in P_TRKORR) that nothing asks for any more: not in the installation ` &&
                                  `descriptor, no repository, no package for Fiori and authorization content - e.g. the ` &&
-                                 `packages of an earlier name after FIORI_AUTH moved their content. A transport deletes ` &&
-                                 `them in the follow-on systems as well. Reversible: create the package again.`
+                                 `packages of an earlier name after FIORI_AUTH moved their content. Directory entries with ` &&
+                                 `deletion flag of an open request block the deletion: TR_TADIR_INTERFACE first, if CTS ` &&
+                                 `refuses, the entry is deleted directly (the request keeps the deletion). A transport ` &&
+                                 `deletes the packages in the follow-on systems as well. Reversible: create the package again.`
       WHEN 'PKG_RECORD'     THEN `Creates a subpackage of a repository that abapGit could not create ("Change recording ` &&
                                  `must be activated") via the package API with change recording, parent from the ` &&
                                  `repository folders, recorded in P_TRKORR; the next pull fills it. Reversible: delete it.`
@@ -2882,9 +2997,15 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `work here); the deletion is recorded in P_TRKORR. Directory entries left behind in the ` &&
                                  `open request get the deletion flag directly (no API). A new installation does not need ` &&
                                  `this: the folders are excluded before the first pull. Reversible on a newer release by a pull.`
-      WHEN 'REPO_PULL'      THEN `Pulls the repository via the abapGit API: overwrite yes, data loss no; all changes are ` &&
-                                 `recorded in P_TRKORR (transport). Long-term: the system has the GitHub state. Reversible ` &&
-                                 `only by pulling an older state.`
+      WHEN 'REPO_PULL'      THEN `Pulls the repository via the abapGit API: data loss no; all changes are recorded in ` &&
+                                 `P_TRKORR (transport). Objects changed in the system or found in another package are never ` &&
+                                 `overwritten here - the pull stops and REPO_TAKEOVER lists them. Long-term: the system has ` &&
+                                 `the GitHub state. Reversible only by pulling an older state.`
+      WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
+                                 `last pull, or same-named objects in another package that abapGit would move into the ` &&
+                                 `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
+                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the list ` &&
+                                 `first. Reversible only from version management or by restoring the objects.`
       WHEN 'INACTIVE'       THEN `Records inactive objects in P_TRKORR (RS_CORR_INSERT) and activates them in passes. ` &&
                                  `Long-term: the objects run. Reversible: version management.`
       WHEN 'ORPHAN_TADIR'   THEN `Removes the object directory entry of an object that no longer exists ` &&
@@ -2897,8 +3018,6 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Local only; the activation itself is recorded in a request.`
       WHEN 'TO_WORKLIST'    THEN `Puts the object into the inactive worklist (API) so that a mass activation takes it. ` &&
                                  `Local only; the activation itself is recorded in a request.`
-      WHEN 'USER_NO_MAIL'   THEN `Warning (ABAP-PRC specific): maintain the mail address in SU01 (the kit changes ` &&
-                                 `no user data).`
       WHEN 'SU24_EMPTY'     THEN `Hint only: maintain SU24 default values (SU22/SU24 are not part of the repositories).`
       WHEN 'APP_AUTH'       THEN `Read only: lists what the application needs (S_START R3TR G4BA/SAJC <name> - the ` &&
                                  `start check of OData V4 services on S/4 -, SU24 proposals per activity) and checks P_USER with the standard check ` &&
@@ -2909,11 +3028,10 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'DEPLOYER'       THEN `Hint only: the app deployer ZAFD_APP_DEPLOYER is missing. It is a tool of the kit's own ` &&
                                  `descriptor and comes with step KIT_UPDATE (local package $ZAFD); the launchpad and SU24 ` &&
                                  `steps run in it.`
-      WHEN 'KIT_OUTDATED'   THEN `Stop: this report differs from installer/zaik_install_and_repair.abap on GitHub (branch ` &&
-                                 `main, or P_KITSRC). The step (safe) checks the syntax of that version and writes it over ` &&
-                                 `this report (INSERT REPORT; it stays where it is, e.g. $TMP, no request); nothing else ` &&
-                                 `runs - start the report again. A version with syntax errors is not written. Undo: the ` &&
-                                 `previous version from GitHub. Switch off: P_KITCHK = space.`
+      WHEN 'KIT_OUTDATED'   THEN `Warning only: this report differs from installer/zaik_install_and_repair.abap on GitHub ` &&
+                                 `(branch main, or P_KITSRC). The kit never overwrites itself and runs as it is. To update: ` &&
+                                 `open the file on GitHub, paste it over this report, activate, start again. Switch off: ` &&
+                                 `P_KITCHK = space.`
       WHEN 'KIT_CHECK'      THEN `Warning: the version of the kit on GitHub could not be read - this report was not ` &&
                                  `compared and runs as it is.`
       WHEN 'KIT_UPDATE'     THEN `One row per tool of the kit's own descriptor (installer/installation-descriptor.json of ` &&
@@ -2962,7 +3080,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `in the Launchpad Content Manager remove the broken references and add the apps of the ` &&
                                  `technical catalog again.`
       WHEN 'UNINST_LP_REF'  THEN `Hint only (uninstall): business catalogs reference apps of this technical catalog. The ` &&
-                                 `uninstall deletes the apps - until ABAP-PRC is installed again these business catalogs ` &&
+                                 `uninstall deletes the apps - until the project is installed again these business catalogs ` &&
                                  `show nothing for them (an open error in the system). A new installation creates the ` &&
                                  `apps with the same IDs (derived from catalog, semantic object and action), so the ` &&
                                  `references work again without changes. Apps created by an older kit had random IDs: ` &&
@@ -3073,7 +3191,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `directory entries without object and the deletion flags of the open request are removed ` &&
                                  `directly, so a new installation starts clean. Not reversible except by a new installation.`
       WHEN 'UNINST_PKG'     THEN `CRITICAL: deletes the empty packages (abapGit API, recorded). Before that, TADIR entries ` &&
-                                 `with deletion flag of the open request are removed directly - the request keeps the deletion. ` &&
+                                 `with deletion flag of the open request are removed (TR_TADIR_INTERFACE, directly where CTS ` &&
+                                 `refuses) - the request keeps the deletion. ` &&
                                  `Reversible by a new installation.`
       WHEN 'UNINST_REPO'    THEN `CRITICAL: removes the abapGit registration (local, not transported). Reversible: register again.`
       ELSE `` ).
@@ -3998,7 +4117,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     CHECK mv_kit_error IS INITIAL.
-    DATA(lv_prog) = CONV progname( c_kit ).
+    " the running report, whatever name it was copied under
+    DATA(lv_prog) = CONV progname( sy-repid ).
     READ REPORT lv_prog INTO lt_local.
     WHILE lt_local IS NOT INITIAL AND lt_local[ lines( lt_local ) ] IS INITIAL.
       DELETE lt_local INDEX lines( lt_local ).
@@ -4006,37 +4126,6 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lt_local <> mt_kit_src.
       r = `differs`.
     ENDIF.
-  ENDMETHOD.
-
-
-  METHOD replace_kit.
-    " the version on GitHub over this report: syntax check first, INSERT REPORT (the report keeps its
-    " package and attributes). The running code stays the old one - the run stops (MV_KIT_REPLACED)
-    DATA lv_message TYPE string.
-    DATA lv_line    TYPE i.
-    DATA lv_word    TYPE string.
-    IF mt_kit_src IS INITIAL.
-      r = fail( |ERROR: version on GitHub not read{ COND string( WHEN mv_kit_error IS NOT INITIAL THEN |: { mv_kit_error }| ) }| ).
-      RETURN.
-    ENDIF.
-    DATA(lv_prog) = CONV progname( c_kit ).
-    SYNTAX-CHECK FOR mt_kit_src MESSAGE lv_message LINE lv_line WORD lv_word PROGRAM lv_prog.
-    IF sy-subrc <> 0.
-      r = fail( |ERROR: version on GitHub has a syntax error in line { lv_line }: { lv_message } - not written| ).
-      RETURN.
-    ENDIF.
-    IF i_test = abap_true.
-      r = |Write the version on GitHub ({ lines( mt_kit_src ) } lines, syntax OK) over { c_kit }, then stop|.
-      RETURN.
-    ENDIF.
-    INSERT REPORT lv_prog FROM mt_kit_src.
-    IF sy-subrc <> 0.
-      r = fail( |ERROR: INSERT REPORT { c_kit } rc { sy-subrc }| ).
-      RETURN.
-    ENDIF.
-    COMMIT WORK.
-    mv_kit_replaced = abap_true.
-    r = |Replaced by the version on GitHub ({ lines( mt_kit_src ) } lines) - start { c_kit } again|.
   ENDMETHOD.
 
 
@@ -4113,23 +4202,16 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD find_kit.
-    " KIT_OUTDATED: this report must be the version on GitHub. The step replaces the source (after a
-    " syntax check); the code of this run stays the old one, so the run stops and is started again
-    IF mv_kit_replaced = abap_true.
-      add( i_prio = 0 i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( c_kit )
-           i_info = |{ c_kit } was replaced by the version on GitHub in this run: start it again| ).
-      RETURN.
-    ENDIF.
+    " KIT_OUTDATED: this report differs from the version on GitHub - a warning only. The kit never
+    " overwrites itself (code from the internet without a go); the user pastes the new version
     IF p_kitchk = abap_true.
       DATA(lv_state) = kit_state( ).
       IF lv_state IS NOT INITIAL.
-        add( i_prio = 0 i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( c_kit )
-             i_info = |{ c_kit } differs from { COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ) }: | &&
-                      |the step writes that version over this report, then start it again|
-             i_action = 'Replace with the GitHub version' ).
-        RETURN.
+        add( i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
+             i_info = |{ sy-repid } differs from { COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ) }: | &&
+                      |a newer version may be available - paste it over this report, activate, start again| ).
       ELSEIF mv_kit_error IS NOT INITIAL.
-        add( i_kind = c_install i_category = 'KIT_CHECK' i_object = 'PROG' i_name = CONV #( c_kit ) i_warn = abap_true
+        add( i_kind = c_install i_category = 'KIT_CHECK' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
              i_info = |Version on GitHub not readable ({ mv_kit_error }) - not compared| ).
       ENDIF.
     ENDIF.
@@ -4253,7 +4335,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_messages TYPE string_table.
     DATA lv_status   TYPE sy-msgty.
     DATA lv_trkorr   TYPE trkorr.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_error IS NOT INITIAL.
       r = fail( |{ r }ERROR: pull: { lv_error }| ).
@@ -4639,9 +4721,16 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lv_len > 5.
     DATA(lv_year) = substring( val = lv_name off = lv_len - 4 len = 4 ).
     CHECK substring( val = lv_name off = lv_len - 5 len = 1 ) = '_' AND lv_year CO '0123456789'.
-    r = SWITCH #( lv_year WHEN '2020' THEN 755 WHEN '2021' THEN 756 WHEN '2022' THEN 757
-                          WHEN '2023' THEN 758 WHEN '2025' THEN 816
-                          ELSE COND #( WHEN lv_year > '2025' THEN 817 ) ).
+    r = release_of_year( lv_year ).
+  ENDMETHOD.
+
+
+  METHOD release_of_year.
+    " the one mapping year -> SAP_BASIS release, also generated into the subroutine pool
+    " (repo_exclude_remote); 0 = no requirement
+    r = SWITCH #( i_year WHEN '2020' THEN 755 WHEN '2021' THEN 756 WHEN '2022' THEN 757
+                         WHEN '2023' THEN 758 WHEN '2025' THEN 816
+                         ELSE COND #( WHEN i_year > '2025' THEN 817 ) ).
   ENDMETHOD.
 
 
@@ -4965,13 +5054,17 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF i_depth > 30.
+      r = fail( `ERROR: package hierarchy has no end (cycle via parent)` ).
+      RETURN.
+    ENDIF.
     DATA(lv_prefix) = ``.
     IF ls_exp-parentcl IS NOT INITIAL AND package_exists( ls_exp-parentcl ) = abap_false.
       IF i_test = abap_true.
         r = |Possible after { ls_exp-parentcl } has been created|.
         RETURN.
       ENDIF.
-      lv_prefix = |{ create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false ) } / |.
+      lv_prefix = |{ create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false i_depth = i_depth + 1 ) } / |.
       IF mv_failed = abap_true.
         r = lv_prefix.
         RETURN.
@@ -6217,6 +6310,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
       ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
+      ( `                     iv_takeover TYPE abap_bool` )
       ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string.` )
       ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull     TYPE REF TO zif_abapgit_repo_pull.` )
@@ -6237,6 +6331,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `      li_repo->refresh( iv_drop_cache = abap_true ).` )
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
+      " objects changed in the system or found in another package: only with a go (REPO_TAKEOVER)
+      ( `      IF iv_takeover = abap_false AND ( ls_checks-overwrite IS NOT INITIAL OR ls_checks-warning_package IS NOT INITIAL ).` )
+      ( `        cv_error = 'Not pulled: it would overwrite objects changed in the system or in another package (REPO_TAKEOVER)'.` )
+      ( `        RETURN.` )
+      ( `      ENDIF.` )
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item>.` )
       ( `        <ls_item>-decision = zif_abapgit_definitions=>c_yes.` )
       ( `      ENDLOOP.` )
@@ -6290,6 +6389,38 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `      APPEND lv_line TO ct_messages.` )
       ( `    ENDLOOP.` )
       ( `  ENDIF.` )
+      ( `ENDFORM.` )
+      " what a pull would overwrite: objects changed in the system, same-named objects in other packages
+      ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
+      ( `                   CHANGING ct_items TYPE string_table cv_error TYPE string.` )
+      ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
+      ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
+      ( `  DATA ls_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
+      ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
+      ( `  DATA lv_line   TYPE string.` )
+      ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
+      ( `  CLEAR ct_items.` )
+      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
+      ( `  IF li_repo IS NOT BOUND.` )
+      ( `    RETURN.` )
+      ( `  ENDIF.` )
+      ( `  TRY.` )
+      ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
+      ( `      ls_checks = li_pull->checks( ).` )
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item>.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'changed in the system' INTO lv_line SEPARATED BY space.` )
+      ( `        IF <ls_item>-changed_by IS NOT INITIAL.` )
+      ( `          CONCATENATE lv_line 'by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
+      ( `        ENDIF.` )
+      ( `        APPEND lv_line TO ct_items.` )
+      ( `      ENDLOOP.` )
+      ( `      LOOP AT ls_checks-warning_package ASSIGNING <ls_item>.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'in package' <ls_item>-devclass INTO lv_line SEPARATED BY space.` )
+      ( `        APPEND lv_line TO ct_items.` )
+      ( `      ENDLOOP.` )
+      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
+      ( `      cv_error = lx_error->get_text( ).` )
+      ( `  ENDTRY.` )
       ( `ENDFORM.` )
       ( `FORM repo_purge USING iv_package TYPE devclass iv_trkorr TYPE trkorr` )
       ( `               CHANGING ct_messages TYPE string_table cv_error TYPE string.` )
@@ -6370,11 +6501,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `            CONTINUE.` )
       ( `          ENDIF.` )
       ( `          CASE lv_year.` )
-      ( `            WHEN '2020'. lv_need = 755.` )
-      ( `            WHEN '2021'. lv_need = 756.` )
-      ( `            WHEN '2022'. lv_need = 757.` )
-      ( `            WHEN '2023'. lv_need = 758.` )
-      ( `            WHEN OTHERS. lv_need = 816.` )
+      ( `*RELEASE_OF_YEAR*` )
+      ( `            WHEN OTHERS. lv_need = 0.` )
       ( `          ENDCASE.` )
       ( `          IF lv_need > iv_release.` )
       ( `            CONCATENATE lv_path '/*' INTO lv_pattern.` )
@@ -6439,6 +6567,20 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
       ( `ENDFORM.` ) ).
+
+    " the release mapping of the kit (RELEASE_OF_YEAR), not a copy of it
+    DATA(lv_map_at) = line_index( lt_code[ table_line = `*RELEASE_OF_YEAR*` ] ).
+    IF lv_map_at > 0.
+      DELETE lt_code INDEX lv_map_at.
+      DATA(lv_year) = 2100.
+      WHILE lv_year > 2000.
+        lv_year -= 1.
+        DATA(lv_need) = release_of_year( |{ lv_year }| ).
+        IF lv_need > 0.
+          INSERT |            WHEN '{ lv_year }'. lv_need = { lv_need }.| INTO lt_code INDEX lv_map_at.
+        ENDIF.
+      ENDWHILE.
+    ENDIF.
 
     GENERATE SUBROUTINE POOL lt_code NAME mv_pool MESSAGE lv_message LINE lv_line.
     IF sy-subrc <> 0.
@@ -6548,13 +6690,25 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       IF lv_count > 0.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }): { file_list( lt_files ) }|
-             i_action = 'Pull (yes to all)' ).
+        " what the pull would overwrite (changed in the system, same name in another package): a go first
+        DATA(lt_takeover) = VALUE string_table( ).
+        DATA(lv_take_error) = ``.
+        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
+                                                   CHANGING lt_takeover lv_take_error.
+        IF lt_takeover IS NOT INITIAL.
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_TAKEOVER' i_object = 'DEVC' i_name = lv_name
+               i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }); the pull would | &&
+                        |overwrite { lines( lt_takeover ) } object(s): { file_list( lt_takeover ) }|
+               i_action = 'Pull and overwrite' ).
+        ELSE.
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
+               i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }): { file_list( lt_files ) }|
+               i_action = 'Pull' ).
+        ENDIF.
         APPEND ls_repo-name TO lt_open.
       ENDIF.
       " translation files only (.i18n.*): abapGit cannot import all of them on every release, a pull
-      " does not change them - hint, translate in the system if needed (tools: ZPRC_TRANSLATE_DE)
+      " does not change them - hint, translate in the system if needed
       IF lv_i18n > 0.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_I18N' i_object = 'DEVC' i_name = lv_name i_ok = abap_true
              i_info = |{ ls_repo-name }: { lv_i18n } translation file(s) differ from GitHub - not importable here, | &&
@@ -6694,7 +6848,10 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
-      r = |Pull { ls_repo-name }: overwrite yes, data loss no, activation without popup|
+      r = |Pull { ls_repo-name }: { COND string( WHEN i_takeover = abap_true
+                                                 THEN `overwrite the objects listed in the finding`
+                                                 ELSE `objects changed in the system are not overwritten` ) }, | &&
+          |data loss no, activation without popup|
        && COND string( WHEN p_trkorr IS NOT INITIAL THEN |, request { p_trkorr }| ).
       RETURN.
     ENDIF.
@@ -6705,7 +6862,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover
                                            CHANGING lt_messages lv_status lv_error.
 
     " every warning and error of the pull as its own row (once): material to improve the kit.
@@ -7166,8 +7323,10 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = exclude_release( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'RELEASE_OBJ'.
         lv_result = delete_release_content( i_name = cs_issue-obj_name i_test = i_test ).
-      WHEN 'REPO_PULL'.
-        lv_result = pull_repo( i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'REPO_PULL' OR 'REPO_TAKEOVER'.
+        lv_result = pull_repo( i_name     = cs_issue-obj_name
+                               i_test     = i_test
+                               i_takeover = xsdbool( cs_issue-category = 'REPO_TAKEOVER' ) ).
         mv_gw_cache = xsdbool( mv_gw_cache = abap_true OR i_test = abap_false ).
       WHEN 'INACTIVE'.
         lv_result = activate_inactive( i_test ).
@@ -7197,8 +7356,6 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = delete_worklist( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'KIT_UPDATE'.
         lv_result = update_tool_package( i_package = CONV #( cs_issue-obj_name ) i_test = i_test ).
-      WHEN 'KIT_OUTDATED'.
-        lv_result = replace_kit( i_test ).
       WHEN 'GIT_EXIT'.
         lv_result = create_git_exit( i_test ).
       WHEN 'LP_CATALOG' OR 'LP_APP' OR 'SU24_MISSING' OR 'SU24_UPDATE' OR 'ROLE_UPDATE' OR 'BCAT_UPDATE' OR 'USER_ASSIGN'.
@@ -7229,24 +7386,6 @@ CLASS lcl_kit IMPLEMENTATION.
     ELSE.
       cs_issue-status = c_tested.
     ENDIF.
-  ENDMETHOD.
-
-
-  METHOD find_user_mail.
-    " ABAP-PRC specific (hint only, harmless for other projects): run and error mails go to the
-    " creator of the run (the job user); without a mail address the notification step fails
-    " (ZPRC_NOTIFICATION/004) - checked for the user running the kit
-    SELECT SINGLE a~smtp_addr FROM usr21 AS u
-      INNER JOIN adr6 AS a ON a~addrnumber = u~addrnumber AND a~persnumber = u~persnumber
-      WHERE u~bname = @sy-uname AND a~smtp_addr <> @space
-      INTO @DATA(lv_mail).
-    IF sy-subrc <> 0.
-      add( i_prio = 3 i_kind = c_follow i_category = 'USER_NO_MAIL' i_object = 'USER' i_name = CONV #( sy-uname )
-           i_warn = abap_true
-           i_info = |User { sy-uname } has no mail address (SU01): run and error mails of ABAP-PRC fail | &&
-                    |(ZPRC_NOTIFICATION/004); maintain it for every user that schedules PRC jobs| ).
-    ENDIF.
-    CLEAR lv_mail.
   ENDMETHOD.
 
 
@@ -7282,10 +7421,6 @@ CLASS lcl_kit IMPLEMENTATION.
 
     DATA(lt_catalog) = repo_catalog( ).
     SORT lt_catalog BY step DESCENDING.
-    " the first repository of the catalog (tools: the findings table of the kit) goes last, so a
-    " run keeps its log while the others are removed
-    DATA(lv_first_step) = COND i( WHEN lt_catalog IS NOT INITIAL THEN lt_catalog[ lines( lt_catalog ) ]-step ).
-    DATA(lv_others)     = abap_false.
     LOOP AT lt_catalog INTO DATA(ls_repo).
       DATA(lv_name)       = CONV sobj_name( ls_repo-package ).
       DATA(lv_registered) = repo_registered( ls_repo-package ).
@@ -7299,14 +7434,6 @@ CLASS lcl_kit IMPLEMENTATION.
                i_info = |{ ls_repo-name } stay installed, so { concat_lines_of( table = ls_repo-depends sep = `, ` ) } | &&
                         |stays as well (it is used)| ).
         ENDIF.
-        CONTINUE.
-      ENDIF.
-      DATA(lv_others_before) = lv_others.
-      IF ls_repo-step <> lv_first_step.
-        lv_others = abap_true.
-      ELSEIF lv_others = abap_true.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_WAITING' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name } waits: uninstalled last (the kit's findings table is in it)| ).
         CONTINUE.
       ENDIF.
       IF line_exists( lt_waiting[ table_line = ls_repo-name ] ).
@@ -7350,7 +7477,7 @@ CLASS lcl_kit IMPLEMENTATION.
             add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP_REF' i_object = 'UIAC'
                  i_name = CONV #( ls_lp_catalog-id )
                  i_info = |Used by business catalog(s) { lv_lp_refs }: they show nothing for these apps until | &&
-                          |ABAP-PRC is installed again (same app IDs, references work again)| ).
+                          |the project is installed again (same app IDs, references work again)| ).
           ENDIF.
         ENDLOOP.
         APPEND LINES OF ls_repo-depends TO lt_waiting.
@@ -7409,8 +7536,6 @@ CLASS lcl_kit IMPLEMENTATION.
                i_warn = abap_true
                i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_auth_kept sep = `, ` ) } stay, used by | &&
                         |{ lv_auth_users } - the rest of the repository is gone| ).
-          " counts as uninstalled: the repository of the kit's findings table need not wait for it
-          lv_others = lv_others_before.
           CONTINUE.
         ENDIF.
         CLEAR lv_kept_delflag.
@@ -7535,8 +7660,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " Otherwise a new installation within the same request keeps the flag on objects whose
     " handler does not reset it (AUTH, SUSO) - a transport would delete them in the follow-on system
     IF lv_left = lv_kept AND mv_critical = abap_true AND lr_tree IS NOT INITIAL.
-      DELETE FROM tadir WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_tree AND delflag = 'X'.
-      COMMIT WORK.
+      remove_flagged_tadir( lr_tree ).
     ENDIF.
     IF lv_left > 0 AND lv_left = lv_kept.
       " the delete passes tried the kept objects too: their refusal is expected, not an error
@@ -7578,11 +7702,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " objects deleted in an open request keep their TADIR entry with deletion flag until the request
     " is released (CTS) - a package with such entries cannot be deleted. On uninstall they go; the
     " request still records the deletion
-    DATA lr_tree TYPE RANGE OF devclass.
+    DATA lr_tree TYPE ty_devclass_range.
     lr_tree = VALUE #( FOR lv_tree IN lt_tree ( sign = 'I' option = 'EQ' low = lv_tree ) ).
     IF lr_tree IS NOT INITIAL.
-      DELETE FROM tadir WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_tree AND delflag = 'X'.
-      COMMIT WORK.
+      remove_flagged_tadir( lr_tree ).
     ENDIF.
 
     DATA(lv_pool)  = git_pool( ).
@@ -7951,6 +8074,28 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD remove_flagged_tadir.
+    " TADIR entries with deletion flag (objects deleted in an open request) block the deletion of
+    " their package. First the official API (TR_TADIR_INTERFACE); CTS refuses it while the request
+    " is open - only then, and only within a CRITICAL step with go, the entry is deleted directly
+    " (the request keeps the deletion)
+    SELECT object, obj_name FROM tadir
+      WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @it_tree AND delflag = 'X'
+      INTO TABLE @DATA(lt_flagged).
+    LOOP AT lt_flagged INTO DATA(ls_flagged).
+      delete_tadir( i_object = ls_flagged-object i_name = ls_flagged-obj_name i_test = abap_false ).
+      IF tadir_exists( i_object = ls_flagged-object i_name = ls_flagged-obj_name ) = abap_true AND mv_critical = abap_true.
+        DELETE FROM tadir WHERE pgmid = 'R3TR' AND object = @ls_flagged-object AND obj_name = @ls_flagged-obj_name
+                            AND delflag = 'X'.
+      ENDIF.
+      IF tadir_exists( i_object = ls_flagged-object i_name = ls_flagged-obj_name ) = abap_false.
+        r += 1.
+      ENDIF.
+    ENDLOOP.
+    COMMIT WORK.
+  ENDMETHOD.
+
+
   METHOD delete_object_tables.
     DATA lv_count TYPE i.
     DATA lv_total TYPE i.
@@ -8092,12 +8237,12 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD is_restart.
-    " a stop that is no error: nothing is broken, the user only starts the report again - the kit
-    " replaced itself with the GitHub version, or another run holds the lock. Yellow, counted as open.
+    " a stop that is no error: nothing is broken, the user only starts the report again - another
+    " run holds the lock. Yellow, counted as open.
     " Every other priority-0 row is a blocker: an error (red, counted)
     r = xsdbool( is_issue-prio = 0 AND is_issue-status <> c_failed AND is_issue-status <> c_done
              AND is_issue-status <> c_ok
-             AND ( is_issue-category = 'KIT_OUTDATED' OR is_issue-category = 'KIT_RUNNING' ) ).
+             AND is_issue-category = 'KIT_RUNNING' ).
   ENDMETHOD.
 
 
@@ -8455,7 +8600,7 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT lt_all INTO ls_step WHERE action IS NOT INITIAL AND status = c_done.
         IF |{ ls_step-category } { ls_step-obj_name }| = ls_count-key.
           lv_last = ls_step-info.
-          IF ls_step-category = 'REPO_PULL'.
+          IF ls_step-category = 'REPO_PULL' OR ls_step-category = 'REPO_TAKEOVER'.
             lv_pull = abap_true.
           ENDIF.
         ENDIF.
@@ -8551,6 +8696,22 @@ CLASS lcl_kit IMPLEMENTATION.
     ASSIGN mt_issues[ row ] TO FIELD-SYMBOL(<issue>).
     IF sy-subrc <> 0 OR <issue>-action IS INITIAL OR <issue>-status = c_done.
       RETURN.
+    ENDIF.
+
+    " a step clicked in a test-run list is a real change: it needs the request like a real run (NO_REQUEST)
+    IF p_trkorr IS INITIAL.
+      DATA lr_tree TYPE RANGE OF devclass.
+      lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
+                         ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+      IF lr_tree IS NOT INITIAL.
+        SELECT SINGLE devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true
+          INTO @DATA(lv_recording).
+        IF sy-subrc = 0.
+          MESSAGE |Package { lv_recording } records changes: enter a workbench request in "Record changes in | &&
+                  |request" and start the test run again| TYPE 'I'.
+          RETURN.
+        ENDIF.
+      ENDIF.
     ENDIF.
 
     " test run first, then confirm
