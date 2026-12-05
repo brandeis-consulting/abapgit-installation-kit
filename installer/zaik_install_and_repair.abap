@@ -75,8 +75,9 @@
 *&  ROOT_MISSING  root package P_ALL does not exist (the customer creates
 *&                it as ABAP for Cloud Development; new packages take its
 *&                software component and transport layer)
-*&  ROOT_LANG     root package is not ABAP for Cloud Development (hint:
-*&                the root belongs to the customer: set it in SE21/ADT)
+*&  ROOT_LANG     root package has another ABAP language version than
+*&                rootLanguageVersion of the descriptor (default abapCloud);
+*&                the root belongs to the customer: set it in SE21/ADT
 *&  ABAPGIT_ABSENT abapGit developer version not installed
 *&  NO_REQUEST    real run without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
@@ -108,7 +109,7 @@
 *&                IF_PACKAGE->SET_ALL_ATTRIBUTES (sign PACKKIND),
 *&                recorded in P_TRKORR. Packages not in the
 *&                descriptor take the language version of the nearest
-*&                parent that is; the root is ABAP for Cloud Development
+*&                parent that is; the root has rootLanguageVersion
 *&  FIORI_AUTH    Fiori and authorization content (service group, SU22
 *&                values, technical catalog, launchpad app, object types:
 *&                G4BA SUSH UIAC UIAD NONT RONT) elsewhere in the root
@@ -554,6 +555,7 @@ CLASS lcl_descriptor DEFINITION FINAL.
            BEGIN OF ty_descriptor,
              schema_version      TYPE i,
              root_package        TYPE string,
+             root_language_version TYPE string,  " abapCloud (default) / standardAbap
              templates           TYPE ty_pair,
              fiori_auth_content  TYPE ty_pair,   " packages for Fiori and authorization content
              manual_content      TYPE ty_pair,   " earlier name of fioriAuthContent (still read)
@@ -643,6 +645,14 @@ CLASS lcl_descriptor IMPLEMENTATION.
       gv_error = |Installation descriptor { gv_source }: schemaVersion { gs-schema_version } not supported (expected 1)|.
     ELSEIF gs-root_package IS INITIAL OR gs-repositories IS INITIAL.
       gv_error = |Installation descriptor { gv_source }: rootPackage or repositories missing|.
+    ELSEIF gs-root_language_version IS NOT INITIAL
+       AND to_lower( gs-root_language_version ) <> `abapcloud` AND to_lower( gs-root_language_version ) <> `standardabap`.
+      gv_error = |Installation descriptor { gv_source }: rootLanguageVersion '{ gs-root_language_version }' - | &&
+                 |expected abapCloud or standardAbap|.
+    ENDIF.
+    " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
+    IF gs-root_language_version IS INITIAL.
+      gs-root_language_version = `abapCloud`.
     ENDIF.
     IF gv_error IS NOT INITIAL.
       CLEAR gs.
@@ -1725,7 +1735,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Root package of the installation, defined by the installation descriptor (key rootPackage) - ` &&
                   `shown, not entered: the packages of the repositories hang below it. The packages of ` &&
                   `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
-                  `as ABAP for Cloud Development, together with the two template packages (software component ` &&
+                  `with the ABAP language version the descriptor names (rootLanguageVersion, default ABAP for Cloud ` &&
+                  `Development), together with the two template packages (software component ` &&
                   `and transport layer differ per system).`.
       WHEN 'P_TRKORR'.
         lv_what = `Request in which the kit records every change (packages, pulls, activation, launchpad, SU24), ` &&
@@ -2427,7 +2438,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF p_kitonl = abap_true.
       RETURN.
     ENDIF.
-    " Prio 0 - precondition: root package exists and is ABAP for Cloud Development (+ abapGit)
+    " Prio 0 - precondition: root package exists with rootLanguageVersion of the descriptor (+ abapGit)
     check_root( ).
 
     " Prio 1 - packages: structure and attributes (language version) before any object
@@ -2751,10 +2762,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `public ones). Only when there is no exit yet, or the kit's exit lacks a repository ` &&
                                  `(it is extended) or uses another destination - a foreign exit is never changed (hint). ` &&
                                  `Not transported; reversible: delete the class in SE24.`
-      WHEN 'ROOT_LANG'      THEN `Hint only: the root package must be ABAP for Cloud Development, otherwise new ` &&
-                                 `subpackages inherit Standard ABAP. The root package belongs to the customer, the kit ` &&
-                                 `does not change it: set its language version in SE21/ADT (package properties), ` &&
-                                 `or create it again as ABAP for Cloud Development while it is empty.`
+      WHEN 'ROOT_LANG'      THEN `Stop: the root package must have the ABAP language version of the installation ` &&
+                                 `descriptor (rootLanguageVersion, default abapCloud), otherwise new subpackages ` &&
+                                 `inherit the wrong one. The root package belongs to the customer, the kit does not ` &&
+                                 `change it: set its language version in SE21/ADT (package properties), or create it ` &&
+                                 `again while it is empty.`
       WHEN 'PKG_MISSING'    THEN `Creates the package via the package API with the language version of the installation ` &&
                                  `descriptor and component and transport layer of the template; recorded in ` &&
                                  `P_TRKORR. Long-term: the repositories are pulled into it. Reversible: delete the empty package.`
@@ -4392,15 +4404,19 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD check_root.
+    " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
+    DATA(lv_want) = lcl_descriptor=>package_kind( lcl_descriptor=>gs-root_language_version ).
+    DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
     DATA(lv_root_exists) = xsdbool( sy-subrc = 0 ).
     IF lv_root_exists = abap_false.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } does not exist: create it (ABAP for Cloud Development), then run the report again| ).
-    ELSEIF lv_kind <> '5'.
+           i_info = |Root package { p_all } does not exist: create it ({ lv_text }, rootLanguageVersion of the | &&
+                    |installation descriptor), then run the report again| ).
+    ELSEIF xsdbool( lv_kind = '5' ) <> xsdbool( lv_want = '5' ).
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } is not ABAP for Cloud Development ('{ lv_kind }'): new subpackages | &&
-                    |inherit it - create it again as ABAP for Cloud Development while it is empty| ).
+           i_info = |Root package { p_all } is not { lv_text } ('{ lv_kind }') as the installation descriptor wants | &&
+                    |(rootLanguageVersion): new subpackages inherit it - change it in SE21/ADT or create it again while it is empty| ).
     ENDIF.
     " a real run records every change: without a request the package API and abapGit fail later with
     " misleading messages ("already exists in the buffer") and abapGit creates missing packages itself
@@ -4627,15 +4643,19 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD language_of.
     " explicit in the installation descriptor: the package itself or the nearest parent listed there
     " (templates and packages for Fiori and authorization content by their kind); the root and everything without
-    " such a parent: ABAP for Cloud Development
+    " such a parent: rootLanguageVersion of the descriptor (default ABAP for Cloud Development)
     DATA lv_parent TYPE devclass.
-    r = '5'.
+    " the root's language version (descriptor rootLanguageVersion): for the root and as last resort
+    r = lcl_descriptor=>package_kind( lcl_descriptor=>gs-root_language_version ).
     DATA(lv_pack) = i_devclass.
     DO 30 TIMES.
       IF lv_pack = p_tplnac OR lv_pack = p_facnac.
         r = space.
         RETURN.
-      ELSEIF lv_pack = p_tplac OR lv_pack = p_fac OR lv_pack = p_all.
+      ELSEIF lv_pack = p_tplac OR lv_pack = p_fac.
+        r = '5'.
+        RETURN.
+      ELSEIF lv_pack = p_all.
         RETURN.
       ENDIF.
       READ TABLE lcl_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( lv_pack ).

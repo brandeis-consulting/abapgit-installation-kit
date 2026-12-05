@@ -300,6 +300,18 @@ class Repo {
     for (const p of Array.isArray(d?.packages) ? d.packages : []) {
       if (p?.name) this.descriptorPackages.set(String(p.name).toUpperCase(), { parent: p.parent ? String(p.parent).toUpperCase() : null, languageVersion: p.languageVersion, description: p.description });
     }
+    // the root package (also written as parent "ROOT"): rootLanguageVersion, default abapCloud as in the
+    // installer; ends a walk up the parents (kept apart from packages[]: it is no package of the repository)
+    this.descriptorRoot = d?.rootPackage
+      ? { name: String(d.rootPackage).toUpperCase(), languageVersion: d.rootLanguageVersion || 'abapCloud' } : null;
+  }
+
+  // languageVersion the descriptor gives a package: its packages[] entry, else the root's
+  descriptorLanguageVersion(p) {
+    const lv = this.descriptorPackages.get(p)?.languageVersion;
+    if (lv) return lv;
+    if (this.descriptorRoot && (p === this.descriptorRoot.name || p === 'ROOT')) return this.descriptorRoot.languageVersion;
+    return undefined;
   }
 
   // Parent package: descriptor entry first, else the folder structure.
@@ -388,9 +400,9 @@ class Repo {
     const seen = new Set();
     for (let p = pkg; p && !seen.has(p); p = this.parentPackage(p)) {
       seen.add(p);
-      const d = this.descriptorPackages.get(p);
-      if (d?.languageVersion) {
-        return { lv: d.languageVersion === 'abapCloud' ? 'cloud' : 'standard', source: `installation descriptor, package ${p}${p === pkg ? '' : ` (parent of ${pkg})`}` };
+      const dlv = this.descriptorLanguageVersion(p);
+      if (dlv) {
+        return { lv: dlv === 'abapCloud' ? 'cloud' : 'standard', source: `installation descriptor, package ${p}${p === pkg ? '' : ` (parent of ${pkg})`}` };
       }
     }
     let cloud = 0; let standard = 0;
@@ -1543,7 +1555,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       let lv; const seen = new Set();
       for (let p = name; p && !seen.has(p); p = p === name ? devcParent : repo.parentPackage(p)) {
         seen.add(p);
-        lv = repo.descriptorPackages.get(p)?.languageVersion;
+        lv = repo.descriptorLanguageVersion(p);
         if (lv) break;
       }
       if (lv === 'abapCloud') o = { ...o, xml: { ...(o.xml || {}), DEVC: { ...(o.xml?.DEVC || {}), PACKKIND: '5' } } };

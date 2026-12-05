@@ -13,8 +13,9 @@ Requirements: an on-premise or private cloud ABAP system with the
    (`$TMP`), paste the source of
    [`installer/zaik_install_and_repair.abap`](https://raw.githubusercontent.com/brandeis-consulting/abap-installation-kit/main/installer/zaik_install_and_repair.abap)
    (raw file, copy all), activate. It is not transported and never deleted by an uninstall; it updates itself.
-2. **Create the root package** of the product as ABAP for Cloud Development (ABAP Processing Center:
-   `ZABAP_PROCESSING_CENTER_ALL`) – the kit creates everything below it.
+2. **Create the root package** of the product with the ABAP language version its descriptor names (ABAP
+   Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development) – the kit creates everything
+   below it.
 3. **Start the report:** entry repository of the product (default: the ABAP Processing Center), **Load**, your
    transport request, F8. The test run changes nothing and shows every step.
 4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.
@@ -211,7 +212,8 @@ button is active" (same for `p_inst` / `p_uninst`).
 2. **Write the installation descriptor** `installer/installation-descriptor.json` in the entry repository, branch
    `main` – see [Installation descriptor](#installation-descriptor) and the
    [ABAP-PRC descriptor](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json):
-   - `rootPackage`; the kit creates the package of every repository and the packages for Fiori and authorization content below
+   - `rootPackage` and `rootLanguageVersion` (`abapCloud`, the default, or `standardAbap`): create the root package
+     with this language version before the first run (`ROOT_MISSING`, `ROOT_LANG`); the kit creates the package of every repository and the packages for Fiori and authorization content below
      it. `packages` (parent and `languageVersion` `abapCloud` / `standardAbap`) lists only packages whose ABAP
      language version differs from their parent – abapGit would create them with the parent's version (ABAP-PRC:
      the `_NAC` packages with Standard ABAP below ABAP Cloud). The kit creates them before the pull; it never lets
