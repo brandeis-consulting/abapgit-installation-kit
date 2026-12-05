@@ -25,16 +25,16 @@
 *& Modes: "Install / update / repair" (one engine: an installation is a
 *& repair of an empty system) or "Uninstall". A single app without Git:
 *& report ZAIK_APP_DEPLOYER (see below). Visible settings: entry
-*& repository, root package, repositories, request, test run, P_FORCE.
+*& repository, root package, repositories, request, execution mode.
 *& All other settings are not on the screen (SUBMIT only, values from the
 *& descriptor); F1 on every field explains what happens.
 *&
 *& Flow: the kit always checks everything (read only). Dialog: the
 *& repositories are check boxes (required ones always included), a real
-*& run executes the SAFE steps, CRITICAL ones only with P_FORCE or a
-*& click on the row. SUBMIT/background: S_REPO (repository names,
-*& empty = required ones; uninstall: all), P_SAFE (execute SAFE steps),
-*& S_GO (CRITICAL categories with an explicit go). Detection and repair
+*& run executes the SAFE steps (P_SAFE) or all steps (P_FULL); CRITICAL
+*& ones otherwise only with a click on the row. SUBMIT/background: S_REPO
+*& (repository names, empty = required ones; uninstall: all), P_SAFE or
+*& P_FULL, S_GO (CRITICAL categories with an explicit go). Detection and repair
 *& repeat in rounds (up to 16) while there is progress, so one run
 *& installs everything.
 *&
@@ -47,11 +47,13 @@
 *&    consists of SAFE steps only.
 *&  - CRITICAL repairs (column RISK) change tables directly where SAP
 *&    offers no API, delete data, or uninstall. They run only when they
-*&    have an explicit go (P_FORCE, click on the row, S_GO).
+*&    have an explicit go (P_FULL, click on the row, S_GO).
 *&    Without that they stay open with result "GO NEEDED". Column
 *&    EXPLAIN states for every category what is done, how it reaches a
 *&    transport system, the long-term effect and whether it is
 *&    reversible - read it in the test run before giving the go.
+*&  - Execution mode (radio buttons): P_TEST test run (default), P_SAFE
+*&    SAFE steps, P_FULL all steps incl. CRITICAL ones.
 *&  - Every run starts as test run (P_TEST = X): nothing is changed; the
 *&    list shows what every step would do (status TESTED).
 *&
@@ -300,7 +302,7 @@
 *& Dialog: the repositories are check boxes on the screen (from the
 *& descriptor of P_URL; in uninstall mode with their state - installed,
 *& number of objects - read from their packages), a real run executes the
-*& SAFE steps; P_FORCE ("do everything needed") is the go for all CRITICAL
+*& SAFE steps (P_SAFE); P_FULL ("run all steps") is the go for all CRITICAL
 *& steps, otherwise they stay open (GO NEEDED, click on the row). The only
 *& popup: a real uninstall asks for confirmation (dialog only, not in jobs
 *& or SUBMIT). Uninstall removes the Fiori content up to the last step
@@ -385,12 +387,16 @@ SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b02.
     PARAMETERS p_trkorr TYPE trkorr.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_test AS CHECKBOX DEFAULT abap_true.
-    SELECTION-SCREEN COMMENT 3(60) t_test FOR FIELD p_test.
+    PARAMETERS p_test RADIOBUTTON GROUP exe DEFAULT 'X'.
+    SELECTION-SCREEN COMMENT 3(70) t_test FOR FIELD p_test.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_force AS CHECKBOX DEFAULT abap_false.
-    SELECTION-SCREEN COMMENT 3(70) t_force FOR FIELD p_force.
+    PARAMETERS p_safe RADIOBUTTON GROUP exe.
+    SELECTION-SCREEN COMMENT 3(70) t_safe FOR FIELD p_safe.
+  SELECTION-SCREEN END OF LINE.
+  SELECTION-SCREEN BEGIN OF LINE.
+    PARAMETERS p_full RADIOBUTTON GROUP exe.
+    SELECTION-SCREEN COMMENT 3(70) t_full FOR FIELD p_full.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK b2.
 
@@ -420,11 +426,9 @@ SELECTION-SCREEN BEGIN OF BLOCK b4 WITH FRAME TITLE t_b04.
 SELECTION-SCREEN END OF BLOCK b4.
 
 " Not on the screen - SUBMIT and jobs only (the dialog takes the values of the installation
-" descriptor; P_FORCE is the go for critical steps). F1 texts: method SHOW_HELP and the header.
-" repositories by name (dialog: check boxes); SAFE steps without asking; go for CRITICAL categories;
-" no list and no popups
+" descriptor; P_FULL is the go for critical steps). F1 texts: method SHOW_HELP and the header.
+" repositories by name (dialog: check boxes); go for single CRITICAL categories; no list and no popups
 SELECT-OPTIONS s_repo FOR gv_repo NO INTERVALS LOWER CASE NO-DISPLAY.
-PARAMETERS p_safe TYPE abap_bool NO-DISPLAY.
 SELECT-OPTIONS s_go FOR gv_category NO INTERVALS NO-DISPLAY.
 PARAMETERS p_nodisp TYPE abap_bool NO-DISPLAY.
 " packages and object set (defaults from the installation descriptor)
@@ -1072,8 +1076,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_desc_read      TYPE abap_bool.
     " selected repositories (names in upper case)
     DATA mt_repo_sel TYPE string_table.
-    " execution: SAFE steps (dialog, P_SAFE, P_FORCE), explicit go for CRITICAL categories (S_GO,
-    " P_FORCE, click on the row)
+    " execution: SAFE steps (P_SAFE, P_FULL), explicit go for CRITICAL categories (S_GO,
+    " P_FULL, click on the row)
     DATA mv_safe     TYPE abap_bool.
     DATA mr_go       TYPE RANGE OF ty_category.
     DATA mv_executed TYPE abap_bool.
@@ -1397,8 +1401,9 @@ CLASS lcl_kit IMPLEMENTATION.
     t_uninst = 'Uninstall (deletes objects and data)'.
     t_b02    = 'Execution'.
     t_trkorr = 'Record changes in request'.
-    t_test   = 'Test run only (nothing is changed)'.
-    t_force  = 'Do everything needed, incl. CRITICAL steps (no questions)'.
+    t_test   = 'Test run - change nothing'.
+    t_safe   = 'Run safe steps - critical ones wait for your click'.
+    t_full   = 'Run all steps - including critical ones'.
     t_b03    = 'Fiori apps: deploy up to step (app deployer, all apps)'.
     t_lpdev  = 'Developer: catalog, launchpad app, SU24 values'.
     t_lpbas  = '... and Basis: role with the catalogs, business catalog'.
@@ -1470,6 +1475,12 @@ CLASS lcl_kit IMPLEMENTATION.
       p_lpdev = xsdbool( p_uninst = abap_false ).
       p_lpbas = abap_false.
       p_lpusr = p_uninst.
+      " uninstall deletes data: always start it as test run
+      IF p_uninst = abap_true.
+        p_test = abap_true.
+        p_safe = abap_false.
+        p_full = abap_false.
+      ENDIF.
     ENDIF.
     " repositories of the descriptor as check boxes: defaults once per mode and URL (install: the
     " required ones; uninstall: the installed ones), the labels every time - in uninstall mode with
@@ -1620,8 +1631,8 @@ CLASS lcl_kit IMPLEMENTATION.
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
-                        COND string( WHEN p_force = abap_false
-                                     THEN ` Without "Do everything needed" each CRITICAL step waits for a click.` ).
+                        COND string( WHEN p_full = abap_false
+                                     THEN ` With "Run safe steps" each CRITICAL step waits for a click in the result list.` ).
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
         titlebar              = 'Uninstall'
@@ -1655,7 +1666,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `behind. An installation is a repair of an empty system. The repositories are the check ` &&
                   `boxes above (after Load); a real run executes the SAFE steps. Package ZAIK of earlier kit ` &&
                   `versions (former BAdI contract) is deleted when nothing outside it uses it (UNINST_AIK, CRITICAL).`.
-        lv_critical = `The mode itself no. CRITICAL steps (column RISK) run only with P_FORCE or a click on the row.`.
+        lv_critical = `The mode itself no. CRITICAL steps (column RISK) run only with "Run all steps" (P_FULL) or a click on the row.`.
         lv_reversible = `Per step - column EXPLAIN of the result list.`.
         lv_transport = `Every change is recorded in the request (field "Record changes in request").`.
       WHEN 'P_UNINST'.
@@ -1666,7 +1677,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
                   `shows per repository whether it is installed (objects in its package tree); the installed ones ` &&
                   `are selected. A real uninstall in the dialog asks for confirmation once.`.
-        lv_critical = `Yes: every uninstall step is CRITICAL and runs only with P_FORCE or a click on the row.`.
+        lv_critical = `Yes: every uninstall step is CRITICAL and runs only with "Run all steps" (P_FULL) or a click on the row.`.
         lv_reversible = `Only by a new installation (table data is lost).`.
         lv_transport = `The deletions are recorded in the request - a transport deletes them in the follow-on ` &&
                        `systems as well. The abapGit registration is local.`.
@@ -1688,24 +1699,24 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_transport = `Yes - this is the request that is transported.`.
       WHEN 'P_TEST'.
         lv_what = `Test run: the kit checks everything and shows for every step what it would do (status ` &&
-                  `TESTED). Nothing is changed. Without the check mark the real run executes the SAFE steps; ` &&
-                  `CRITICAL ones need P_FORCE or a click on the row.`.
+                  `TESTED). Nothing is changed. Default of the execution mode. Afterwards: run again with "Run ` &&
+                  `safe steps" or "Run all steps", or click single steps (column ACTION) in the result list.`.
       WHEN 'S_REPO'.
         lv_what = `Repositories (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
                   `background). Empty: install = the required repositories, uninstall = all. Required ` &&
                   `repositories and the repositories a selected one depends on are always included. In dialog ` &&
                   `the check boxes instead.`.
       WHEN 'P_SAFE'.
-        lv_what = `Runs without dialog: executes all SAFE steps (official APIs, recorded in the request) in ` &&
-                  `rounds until nothing is left - one run installs everything. Without it the kit only checks. ` &&
-                  `In dialog the SAFE steps always run.`.
+        lv_what = `Real run of the SAFE steps (official APIs, recorded in the request) in rounds until nothing ` &&
+                  `is left - one run installs everything. CRITICAL steps (column RISK) stay open with GO NEEDED ` &&
+                  `and run with a click on the row (dialog) or S_GO (without dialog).`.
         lv_reversible = `Per step - column EXPLAIN.`.
         lv_transport = `Yes, in the request.`.
       WHEN 'S_GO'.
         lv_what = `Runs without dialog: CRITICAL categories (column RISK, e.g. UNINST_OBJ, LANG_DASH; patterns ` &&
                   `like UNINST_* allowed) that may run. Critical steps change tables directly where SAP has no ` &&
                   `API, delete data or uninstall; without a go they stay open with GO NEEDED. Read column ` &&
-                  `EXPLAIN in a test run first. In dialog: P_FORCE (all) or a click on the row.`.
+                  `EXPLAIN in a test run first. In dialog: "Run all steps" (P_FULL) or a click on the row.`.
         lv_critical = `Yes - this field is the go.`.
         lv_reversible = `Per category - column EXPLAIN.`.
         lv_transport = `Per category - column EXPLAIN.`.
@@ -1792,8 +1803,8 @@ CLASS lcl_kit IMPLEMENTATION.
                       `requests for the listed repositories go through the destination.`.
         lv_reversible = `Yes: delete the class ZCL_ABAPGIT_USER_EXIT (SE24) and the destination (SM59).`.
         lv_transport = `Not transported: the exit is local ($TMP), destinations are maintained per system.`.
-      WHEN 'P_FORCE'.
-        lv_what = `Do everything needed in one run, without questions: the SAFE steps and every CRITICAL ` &&
+      WHEN 'P_FULL'.
+        lv_what = `Run all steps in one run, without questions: the SAFE steps and every CRITICAL ` &&
                   `category of the chosen mode (a go for all, like S_GO = *). Uninstall: deletes the selected ` &&
                   `repositories with their data in one go. Start a test run first to see what will happen.`.
         lv_critical = `Yes - this is the explicit go for all CRITICAL steps (column RISK, EXPLAIN).`.
@@ -1866,11 +1877,11 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    " a real run from the screen executes the SAFE steps (no step popup); P_FORCE is the go for
-    " every CRITICAL category as well - "do everything needed"
-    mv_safe = xsdbool( p_safe = abap_true OR p_force = abap_true OR lv_dialog = abap_true ).
+    " execution mode: P_SAFE runs the SAFE steps (no step popup), P_FULL is the go for every
+    " CRITICAL category as well - "run all steps"; P_TEST changes nothing
+    mv_safe = xsdbool( p_safe = abap_true OR p_full = abap_true ).
     mr_go = CORRESPONDING #( s_go[] ).
-    IF p_force = abap_true.
+    IF p_full = abap_true.
       APPEND VALUE #( sign = 'I' option = 'CP' low = '*' ) TO mr_go.
     ENDIF.
 
@@ -2048,7 +2059,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " no popups: the repositories come from the check boxes of the screen, the Basis steps (role)
-    " from P_LPBAS/P_LPUSR, the go for CRITICAL steps from P_FORCE / S_GO
+    " from P_LPBAS/P_LPUSR, the go for CRITICAL steps from P_FULL / S_GO
     IF s_repo[] IS INITIAL.
       DO lines( lcl_descriptor=>gs-repositories ) TIMES.
         CHECK sy-index <= 8.
@@ -2166,8 +2177,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD may_execute.
-    " explicit go (S_GO, P_FORCE, click on the row) for any category; otherwise SAFE steps only
-    " (dialog, P_SAFE, P_FORCE)
+    " explicit go (S_GO, P_FULL, click on the row) for any category; otherwise SAFE steps only
+    " (P_SAFE, P_FULL)
     IF mr_go IS NOT INITIAL AND i_category IN mr_go.
       r = abap_true.
       RETURN.
@@ -2185,6 +2196,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_hint)  = 0.
     DATA(lv_ok)    = 0.
     DATA(lv_warn)  = 0.
+    DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
+    DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
                                             AND category NP 'PLAN_*'.
       IF ls_issue-result CS 'GO NEEDED'.
@@ -2201,6 +2214,12 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_hint += 1.
       ELSE.
         lv_open += 1.
+        IF ls_issue-action IS NOT INITIAL.
+          lv_steps += 1.
+          IF is_critical( ls_issue-category ) = abap_true.
+            lv_crit += 1.
+          ENDIF.
+        ENDIF.
       ENDIF.
     ENDLOOP.
     " traffic light and verdict for the list header: all fine is visible at a glance
@@ -2215,8 +2234,17 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }: | &&
                  COND string( WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
                               WHEN lv_blocked = abap_true THEN `blocked - see the red rows`
-                              WHEN lv_open > 0 OR lv_go > 0
-                                THEN |{ lv_open + lv_go } step(s) open - see the yellow rows|
+                              WHEN p_test = abap_true AND lv_steps > 0
+                                THEN |{ lv_steps } step(s) would run| &&
+                                     COND string( WHEN lv_crit > 0 THEN |, { lv_crit } of them CRITICAL| ) &&
+                                     | - next: choose "{ COND string( WHEN lv_crit > 0 THEN `Run all steps` ELSE `Run safe steps` ) }" | &&
+                                     |and run again, or click single rows (column ACTION)|
+                              WHEN lv_go > 0
+                                THEN |{ lv_go } CRITICAL step(s) wait for your go - click the row (column ACTION) | &&
+                                     |or run again with "Run all steps"| &&
+                                     COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the yellow rows| )
+                              WHEN lv_open > 0
+                                THEN |{ lv_open } step(s) open - see the yellow rows|
                               WHEN p_test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
@@ -6874,13 +6902,13 @@ CLASS lcl_kit IMPLEMENTATION.
     IF cs_issue-action IS INITIAL OR cs_issue-status = c_done.
       RETURN.
     ENDIF.
-    " only chosen steps run: critical ones with an explicit go (P_FORCE, click, S_GO), safe ones in
-    " dialog or with P_SAFE. The test run still shows what they would do, so the go can be given on
+    " only chosen steps run: critical ones with an explicit go (P_FULL, click, S_GO), safe ones with
+    " P_SAFE or P_FULL. The test run still shows what they would do, so the go can be given on
     " the basis of the test run and EXPLAIN
     IF i_test = abap_false AND may_execute( cs_issue-category ) = abap_false.
       cs_issue-result = COND #( WHEN is_critical( cs_issue-category ) = abap_true
-                                THEN |GO NEEDED: critical - read EXPLAIN, then click the row, run with P_FORCE or set S_GO { cs_issue-category }|
-                                ELSE |NOT SELECTED: run with P_SAFE or P_FORCE| ).
+                                THEN |GO NEEDED: critical - read EXPLAIN, then click the row, choose "Run all steps" (P_FULL) or set S_GO { cs_issue-category }|
+                                ELSE |NOT SELECTED: choose "Run safe steps" or "Run all steps", or click the row| ).
       cs_issue-status = c_open.
       RETURN.
     ENDIF.
@@ -8195,8 +8223,10 @@ AT SELECTION-SCREEN ON HELP-REQUEST FOR p_trkorr.
   lcl_kit=>show_help( 'P_TRKORR' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_test.
   lcl_kit=>show_help( 'P_TEST' ).
-AT SELECTION-SCREEN ON HELP-REQUEST FOR p_force.
-  lcl_kit=>show_help( 'P_FORCE' ).
+AT SELECTION-SCREEN ON HELP-REQUEST FOR p_safe.
+  lcl_kit=>show_help( 'P_SAFE' ).
+AT SELECTION-SCREEN ON HELP-REQUEST FOR p_full.
+  lcl_kit=>show_help( 'P_FULL' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_gitdst.
   lcl_kit=>show_help( 'P_GITDST' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_lpdev.
