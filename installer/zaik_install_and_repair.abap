@@ -1391,6 +1391,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS status_text IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     " the row reports an error that is still there (not one a later round resolved)
     METHODS is_error IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
+    CLASS-METHODS is_restart IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
     METHODS fail IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS save.
 
@@ -2228,16 +2229,21 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_ok)    = 0.
     DATA(lv_warn)  = 0.
     DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
-    DATA(lv_block) = 0.    " blockers (priority 0) that are no error
+    DATA(lv_blocked) = abap_false.    " a blocker (priority 0) stopped the run
+    DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
                                             AND category NP 'PLAN_*'.
-      " a blocker (priority 0, e.g. KIT_OUTDATED "start it again") turns the run red: counted as such,
-      " not as a hint, so the numbers match the traffic light
-      IF ls_issue-prio = 0 AND is_error( ls_issue ) = abap_false.
-        lv_block += 1.
+      " traffic light and numbers from the same rows: red = at least one error, yellow = something open.
+      " A blocker (priority 0) is an error; a restart (kit replaced itself, another run busy) is open
+      IF is_restart( ls_issue ) = abap_true.
+        lv_open += 1.
+        lv_restart = ls_issue-info.
+      ELSEIF ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok.
+        lv_error += 1.
+        lv_blocked = abap_true.
       ELSEIF ls_issue-result CS 'GO NEEDED'.
         lv_go += 1.
       ELSEIF is_error( ls_issue ) = abap_true.
@@ -2264,8 +2270,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " traffic light and verdict for the list header: all fine is visible at a glance
-    DATA(lv_blocked) = xsdbool( line_exists( mt_issues[ prio = 0 ] ) ).
-    DATA(lv_light) = COND #( WHEN lv_error > 0 OR lv_blocked = abap_true THEN c_red
+    DATA(lv_light) = COND #( WHEN lv_error > 0                              THEN c_red
                              WHEN lv_open > 0 OR lv_go > 0              THEN c_yellow
                              ELSE c_green ).
     mv_light    = COND #( WHEN lv_light = c_red THEN 'R' WHEN lv_light = c_yellow THEN 'Y' ELSE 'G' ).
@@ -2276,8 +2281,10 @@ CLASS lcl_kit IMPLEMENTATION.
                  COND string( WHEN lv_unfinished = abap_true
                                 THEN `not complete - the red row NOT_FINISHED says why` &&
                                      COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s) in the red rows| )
+                              WHEN lv_blocked = abap_true
+                                THEN |blocked, { lv_error } error(s) - the red row says what to do first|
                               WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
-                              WHEN lv_blocked = abap_true THEN `blocked - see the red rows`
+                              WHEN lv_restart IS NOT INITIAL THEN lv_restart
                               WHEN p_test = abap_true AND lv_steps > 0
                                 THEN |{ lv_steps } step(s) would run| &&
                                      COND string( WHEN lv_crit > 0 THEN |, { lv_crit } of them CRITICAL| ) &&
@@ -2296,9 +2303,7 @@ CLASS lcl_kit IMPLEMENTATION.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
                     info = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }| &&
                            |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
-                           |{ lv_done } done, { lv_open } open, | &&
-                           |{ COND string( WHEN lv_block > 0 THEN |{ lv_block } blocking, | ) }| &&
-                           |{ lv_go } need an explicit go, | &&
+                           |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
                            |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
                            |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
                            |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }{ lv_obj_end - mv_obj_start }); request | &&
@@ -7948,6 +7953,16 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD is_restart.
+    " a stop that is no error: nothing is broken, the user only starts the report again - the kit
+    " replaced itself with the GitHub version, or another run holds the lock. Yellow, counted as open.
+    " Every other priority-0 row is a blocker: an error (red, counted)
+    r = xsdbool( is_issue-prio = 0 AND is_issue-status <> c_failed AND is_issue-status <> c_done
+             AND is_issue-status <> c_ok
+             AND ( is_issue-category = 'KIT_OUTDATED' OR is_issue-category = 'KIT_RUNNING' ) ).
+  ENDMETHOD.
+
+
   METHOD fail.
     " a repair failed: FIX( ) reads MV_FAILED, never the result text (a repository or object name
     " may contain "error", e.g. error-center); the text keeps its ERROR prefix for the reader
@@ -8069,8 +8084,15 @@ CLASS lcl_kit IMPLEMENTATION.
                                                             WHEN c_yellow THEN col_total
                                                             ELSE col_positive )
                             int = 1 ).
-      ELSEIF is_error( ls_issue ) = abap_true OR ls_issue-prio = 0.
+      ELSEIF is_restart( ls_issue ) = abap_true.
+        " nothing broken, start again: yellow like an open step
+        ls_color = VALUE #( col = col_total ).
+        <ls_row>-status = c_open.
+      ELSEIF is_error( ls_issue ) = abap_true
+          OR ( ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok ).
+        " a blocker is an error: red with the error icon, as counted in the summary
         ls_color = VALUE #( col = col_negative ).
+        <ls_row>-status = c_failed.
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
       ELSEIF ls_issue-status = c_done OR ls_issue-status = c_ok.
