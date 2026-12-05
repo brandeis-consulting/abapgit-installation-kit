@@ -382,7 +382,7 @@ class Repo {
     const devc = pkg && this.get('DEVC', pkg);
     if (devc) {
       let raw;
-      try { const d = this.values(devc)?.values?.DEVC; raw = d?.ABAP_LANGU_VERSION ?? d?.ABAP_LANGUAGE_VERSION; } catch { /* unreadable: ignore */ }
+      try { const d = this.values(devc)?.values?.DEVC; raw = d?.PACKKIND ?? d?.ABAP_LANGU_VERSION ?? d?.ABAP_LANGUAGE_VERSION; } catch { /* unreadable: ignore */ }
       if (raw) return { lv: raw === '5' ? 'cloud' : 'standard', source: `package.devc.xml of ${pkg}` };
     }
     const seen = new Set();
@@ -1510,6 +1510,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
   // Target folder
   let dir; let prefix;
   if (type === 'DEVC') {
+    let devcParent = repo.descriptorPackages.get(name)?.parent || null;
     // The short text must equal the descriptor's: the installer creates the package with the
     // descriptor text, and abapGit re-deserializes a package.devc.xml that differs - which
     // resets parent, software component and language version of the package in the system.
@@ -1531,8 +1532,22 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       if (fromDescr && fromDescr !== parent) res.warnings.push(`parent package ${parent} differs from the installation descriptor (${fromDescr})`);
       const pdir = repo.pkgDirs.get(parent) || fail(`DEVC ${name}: parent package ${parent} not found in repo`);
       dir = path.join(pdir, repo.folderFor(name, parent));
+      devcParent = parent;
     }
     prefix = path.join(dir, 'package.devc.');
+    // ABAP language version of a new package: abapGit writes PACKKIND 5 for ABAP Cloud (nothing
+    // for Standard ABAP). Without it every pull leaves the package different from GitHub (the
+    // installer pulls again and again). From the descriptor: the package or its nearest listed
+    // ancestor; unknown = left out
+    if (!existing && o.xml?.DEVC?.PACKKIND === undefined) {
+      let lv; const seen = new Set();
+      for (let p = name; p && !seen.has(p); p = p === name ? devcParent : repo.parentPackage(p)) {
+        seen.add(p);
+        lv = repo.descriptorPackages.get(p)?.languageVersion;
+        if (lv) break;
+      }
+      if (lv === 'abapCloud') o = { ...o, xml: { ...(o.xml || {}), DEVC: { ...(o.xml?.DEVC || {}), PACKKIND: '5' } } };
+    }
   } else {
     if (existing) {
       dir = existing.dir;

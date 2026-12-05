@@ -168,7 +168,7 @@ A bare array or a single object is accepted as well. Rules:
 | DTEL | - | `description`, `domain` or `dataType` + `length` [+ `decimals`], `labels` (`short`, `medium`, `long`, `heading`) | label lengths 10/20/40/55 |
 | DOMA | - | `description`, `dataType`, `length`, `decimals`, `outputLength`, `lowercase`, `values` (`[["ST","Started"], ...]`) | |
 | MSAG | - | `description`, `messages` (`{"001": "Text &1"}`) | |
-| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor) | folder per folder logic |
+| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives ABAP Cloud for the package or its nearest listed ancestor | folder per folder logic |
 | TABL | - | `description`, `fields`, `tableCategory`, `deliveryClass`, `dataMaintenance`, `enhancementCategory`, `dataClass`, `authorizationGroup` | see [TABL](#tabl) |
 | SRVB | - | `description`, `serviceDefinition`, `bindingType`, `serviceVersion`, `published` | see [SRVB](#srvb) |
 | any other | - | `xml`, `files`; `description` for SUSO | nothing - give the full `xml` |
