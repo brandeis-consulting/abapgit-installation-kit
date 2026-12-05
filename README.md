@@ -80,8 +80,13 @@ settings come from the installation descriptor (and can be passed with `SUBMIT`,
    the row. In a system that is not on the state of the repositories
    (e.g. changed by hand), a real run executes every safe step at once: run single steps instead with a click in
    the action column of the test run's list.
-7. The summary row at the top shows the verdict: green = nothing open, yellow = steps open or a warning, red =
-   errors. After a real installation the kit runs the unit tests (risk level harmless) and ATC with the system
+7. The title and the summary row show the verdict: green = nothing open, yellow = steps open or the run did
+   not complete, red = errors. The list above shows per row what it is about (status, category, object, finding,
+   action, result); a click on the category or the finding (or a double-click on the row) shows all details
+   below: the step and its risk, the result, what the step does, the object and the abapGit messages. Success
+   is one green, whether a step was executed or found fine. A real run that stops before its last check finds
+   nothing open, or runs the same step in three or more rounds, adds the warning `NOT_FINISHED` (summary
+   yellow): the installation is not complete although the rows of the steps are green. After a real installation the kit runs the unit tests (risk level harmless) and ATC with the system
    default check variant for every repository (rows `VERIFY_UNIT`, `VERIFY_ATC`; switch off with `p_verify`).
    If the default variant does not exist, ATC is left out with a warning.
 
@@ -101,8 +106,8 @@ packages need a local request, packages with a transport layer a request with th
 and the rest of the root package go only when no repository stays.
 
 abapGit messages of a pull or purge appear as one row (`PULL_LOG`, `UNINST_LOG`): how many objects failed,
-three examples and the cause. The single messages are not in the result list: double-click the row to see them
-in a popup. They are saved with the run as rows `LOG_DETAIL` (table `ZAIK_RUN_ITEM`).
+three examples and the cause. The single messages are not in the result list: click the row to see them in
+the details below. They are saved with the run as rows `LOG_DETAIL` (table `ZAIK_RUN_ITEM`).
 
 Before the objects of a repository, the uninstall deletes the data that would otherwise be left behind:
 scheduled jobs that run its code (`UNINST_JOB` – application jobs of its job catalogs, other jobs with a step
