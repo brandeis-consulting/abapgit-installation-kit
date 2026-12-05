@@ -73,7 +73,7 @@ Registration in a project `.mcp.json`:
   "mcpServers": {
     "abapgit-files": {
       "command": "node",
-      "args": ["C:/path/to/abap-installation-kit/tools/abapgit-files/mcp-server.mjs"]
+      "args": ["C:/path/to/abapgit-installation-kit/tools/abapgit-files/mcp-server.mjs"]
     }
   }
 }

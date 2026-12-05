@@ -1,7 +1,7 @@
 REPORT zaik_app_deployer.
 *&---------------------------------------------------------------------*
 *& ABAP Installation Kit - app deployer
-*& https://github.com/brandeis-consulting/abap-installation-kit
+*& https://github.com/brandeis-consulting/abapgit-installation-kit
 *&
 *& Deploys one Fiori app (OData V4 service binding) or application job
 *& catalog to the launchpad of an ABAP system with SAP's own APIs: what

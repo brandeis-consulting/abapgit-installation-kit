@@ -2,7 +2,7 @@
 *& Report ZAIK_INSTALL_AND_REPAIR
 *&---------------------------------------------------------------------*
 *& ABAP Installation Kit (github.com/brandeis-consulting/
-*& abap-installation-kit)
+*& abapgit-installation-kit)
 *&
 *& Installs, updates, repairs and uninstalls a set of abapGit
 *& repositories via the abapGit API (no popups) and repairs what partial
@@ -1228,9 +1228,9 @@ CLASS lcl_kit DEFINITION FINAL.
            tt_d_line TYPE STANDARD TABLE OF ty_d_line WITH EMPTY KEY.
     CONSTANTS: c_deployer TYPE c LENGTH 17 VALUE 'ZAIK_APP_DEPLOYER',
                c_kit      TYPE c LENGTH 23 VALUE 'ZAIK_INSTALL_AND_REPAIR',
-               c_kit_repo TYPE string VALUE `https://github.com/brandeis-consulting/abap-installation-kit`,
+               c_kit_repo TYPE string VALUE `https://github.com/brandeis-consulting/abapgit-installation-kit`,
                c_kit_url  TYPE string
-                 VALUE `https://raw.githubusercontent.com/brandeis-consulting/abap-installation-kit/main/installer/zaik_install_and_repair.abap`,
+                 VALUE `https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/installer/zaik_install_and_repair.abap`,
                c_run_tab  TYPE tabname VALUE 'ZAIK_RUN',
                c_item_tab TYPE tabname VALUE 'ZAIK_RUN_ITEM',
                " abapGit calls exactly this class as its user exit (one per system)
@@ -2950,7 +2950,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `directly) and of the abapGit registration (local). The deletions are recorded in ` &&
                                  `P_TRKORR - a transport deletes ZAIK in the follow-on systems too. Long-term: the ` &&
                                  `projects no longer depend on any object of the kit. Not reversible ` &&
-                                 `except by a new installation from the Git history of abap-installation-kit.`
+                                 `except by a new installation from the Git history of abapgit-installation-kit.`
       WHEN 'UNINST_LP'      THEN `CRITICAL (uninstall): deletes the launchpad apps that the installation descriptor ` &&
                                  `defines for the repository and the catalogs only they use (SAP launchpad API, recorded in ` &&
                                  `P_TRKORR) and the SU24 values of its applications (SU24 API CL_SU2X_API, recorded ` &&
