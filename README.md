@@ -20,7 +20,8 @@ Requirements: an on-premise or private cloud ABAP system with the
    transport request, F8. The test run changes nothing and shows every step.
 4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.
 
-Details: [Install a product](docs/install-a-product.md).
+Details, updates and uninstall: [Install a product](docs/install-a-product.md). Want your own product installed
+like this? [Make your product installable](docs/make-your-product-installable.md).
 
 ## Why
 
@@ -42,14 +43,6 @@ The kit turns this into one run:
 - **Says what happened:** every run ends with a verdict and a log, for a human and for an AI.
 
 It uses abapGit and does not replace it; the descriptor names the repositories, there is no dependency resolver.
-
-## Where do you start?
-
-- **I want to install a product** (e.g. the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc))
-  → [Install a product](docs/install-a-product.md)
-- **I want to make my product installable** → [Make your product installable](docs/make-your-product-installable.md)
-- **I only want to bring my own Fiori app to the launchpad** (in-house development, no abapGit product)
-  → [App deployer](#app-deployer)
 
 ## Contents
 
