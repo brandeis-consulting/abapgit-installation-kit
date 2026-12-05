@@ -143,6 +143,9 @@
 *&  UNINST_LOCKED objects of the repository are locked in another open
 *&                request: nothing of it is deleted, the row says which
 *&                request to release (SE09); the repositories it uses wait
+*&  NOT_FINISHED  a real run stopped without reaching its goal (no progress,
+*&                round limit) or ran the same step in 3+ rounds: warning,
+*&                summary yellow
 *&  UNINST_ROUTE  packages of the repository record into another route
 *&                than P_TRKORR (local vs. transportable): nothing of it is
 *&                deleted, the row says which request fits
@@ -468,6 +471,13 @@ PARAMETERS p_kiturl TYPE string NO-DISPLAY.
 PARAMETERS p_kitpkg TYPE devclass DEFAULT '$ZAIK' NO-DISPLAY.
 PARAMETERS p_kitsrc TYPE string NO-DISPLAY.
 PARAMETERS p_parent TYPE sysuuid_x16 NO-DISPLAY.
+
+" result list in the dialog: the list above (one row per finding, what it is about), the details of
+" the chosen row below. A selection screen is only the frame for the two controls - the kit is one
+" report without own dynpros
+SELECTION-SCREEN BEGIN OF SCREEN 2000 TITLE t_list.
+  SELECTION-SCREEN COMMENT /1(1) t_dummy.
+SELECTION-SCREEN END OF SCREEN 2000.
 
 
 " Installation descriptor (installer/installation-descriptor.json of the entry repository): the contract with
@@ -871,6 +881,9 @@ CLASS lcl_kit DEFINITION FINAL.
                                               e_objects TYPE i.
     CLASS-METHODS confirm_uninstall.
     CLASS-METHODS show_help IMPORTING i_field TYPE csequence.
+    " result list (selection screen 2000): controls at PBO, control events at PAI
+    CLASS-METHODS list_output.
+    CLASS-METHODS list_input.
     METHODS run.
     " one run per system: lock E_TABLE on the report name (empty = locked, else the holder)
     METHODS lock_run RETURNING VALUE(r) TYPE string.
@@ -1384,6 +1397,12 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS on_link_click FOR EVENT link_click OF cl_salv_events_table IMPORTING row column.
     METHODS on_double_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row column.
     METHODS move_log_details.
+    METHODS build_list IMPORTING io_parent TYPE REF TO cl_gui_container OPTIONAL.
+    METHODS show_detail IMPORTING i_row TYPE i.
+    CLASS-DATA go_list TYPE REF TO lcl_kit.    " the run whose result list is on screen 2000
+    DATA mo_dock TYPE REF TO cl_gui_docking_container.
+    DATA mo_html TYPE REF TO cl_gui_html_viewer.
+    METHODS not_finished IMPORTING i_finished TYPE abap_bool i_rounds TYPE i it_history TYPE tt_issue.
 ENDCLASS.
 
 
@@ -1949,6 +1968,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_rounds) = COND i( WHEN p_test = abap_true THEN 1 ELSE 16 ).
     DATA(lv_derive_names) = xsdbool( s_pref[] IS INITIAL ).
     DATA(lv_round) = 0.
+    DATA(lv_finished) = abap_false.    " the last detection found nothing open: the run reached its goal
 
     resolve_packages( ).
     WHILE lv_round < lv_rounds.
@@ -1974,6 +1994,7 @@ CLASS lcl_kit IMPLEMENTATION.
         detect( ).
       ENDIF.
       IF count_status( i_status = c_open i_open_only = abap_true ) = 0.
+        lv_finished = abap_true.
         EXIT.
       ENDIF.
       IF p_test = abap_true.
@@ -1997,6 +2018,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       lv_last_signature = lv_signature.
     ENDWHILE.
+    " a real run that stopped before the detection found nothing open (no progress, round limit) or
+    " repeated the same step without lasting effect is not complete - say so instead of green
+    IF mv_executed = abap_true.
+      not_finished( i_finished = lv_finished i_rounds = lv_round it_history = lt_history ).
+    ENDIF.
     " after a pull or purge: the gateway hub still has the old service groups in its cache (apps
     " fail with "Failed to load UI5 component", gateway log: service alias cache outdated)
     IF mv_gw_cache = abap_true.
@@ -2196,6 +2222,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_hint)  = 0.
     DATA(lv_ok)    = 0.
     DATA(lv_warn)  = 0.
+    DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
@@ -2208,6 +2235,9 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_done += 1.
       ELSEIF ls_issue-status = c_ok.
         lv_ok += 1.
+      ELSEIF ls_issue-category = 'NOT_FINISHED'.
+        lv_open += 1.
+        lv_unfinished = abap_true.
       ELSEIF ls_issue-status = c_warn.
         lv_warn += 1.
       ELSEIF ls_issue-status = c_hint.
@@ -2234,6 +2264,8 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }: | &&
                  COND string( WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
                               WHEN lv_blocked = abap_true THEN `blocked - see the red rows`
+                              WHEN lv_unfinished = abap_true
+                                THEN `not complete - see the yellow row NOT_FINISHED`
                               WHEN p_test = abap_true AND lv_steps > 0
                                 THEN |{ lv_steps } step(s) would run| &&
                                      COND string( WHEN lv_crit > 0 THEN |, { lv_crit } of them CRITICAL| ) &&
@@ -2744,6 +2776,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `request, packages with a transport layer a request with that target). CTS would ` &&
                                  `refuse every deletion. Enter a fitting request and start the uninstall again. ` &&
                                  `The repositories it uses wait for it. Changes nothing.`
+      WHEN 'NOT_FINISHED'   THEN `Warning of the run itself: it stopped before its last check found nothing open (no ` &&
+                                 `progress, round limit), or the same step ran in 3 or more rounds because every ` &&
+                                 `round found the same difference again. The installation is not complete although ` &&
+                                 `the rows of the steps are green. Changes nothing; check the named step and start again.`
       WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG). Saved with the ` &&
                                  `run (ZAIK_RUN_ITEM), not shown in the result list: double-click the summary row. ` &&
                                  `Changes nothing.`
@@ -7998,7 +8034,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD fill_rows.
     " same order as MT_ISSUES (the click event addresses MT_ISSUES by row index);
-    " colors: summary by its traffic light, errors red, open steps yellow, executed steps green
+    " colors: summary by its traffic light, errors red, open steps yellow, success green
     CLEAR mt_rows.
     LOOP AT mt_issues INTO DATA(ls_issue).
       APPEND INITIAL LINE TO mt_rows ASSIGNING FIELD-SYMBOL(<ls_row>).
@@ -8013,8 +8049,10 @@ CLASS lcl_kit IMPLEMENTATION.
         ls_color = VALUE #( col = col_negative ).
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
-      ELSEIF ls_issue-status = c_done.
+      ELSEIF ls_issue-status = c_done OR ls_issue-status = c_ok.
+        " success is success: executed or found fine look the same (the run log keeps DONE / OK)
         ls_color = VALUE #( col = col_positive ).
+        <ls_row>-status = c_done.
       ENDIF.
       IF ls_color IS NOT INITIAL.
         <ls_row>-t_color = VALUE #( ( color = ls_color ) ).
@@ -8028,9 +8066,32 @@ CLASS lcl_kit IMPLEMENTATION.
     unlock_run( ).
     move_log_details( ).
     fill_rows( ).
+    IF sy-batch = abap_true.
+      build_list( ).    " background: the list alone (spool)
+      RETURN.
+    ENDIF.
+    " dialog: the list above, the details of the chosen row below (screen 2000, see LIST_OUTPUT)
+    go_list = me.
+    t_list = |ABAP Installation Kit - { mv_verdict }|.
+    CALL SELECTION-SCREEN 2000.
+    IF mo_dock IS BOUND.
+      mo_dock->free( EXCEPTIONS OTHERS = 1 ).
+    ENDIF.
+    CLEAR: mo_dock, mo_html, mo_alv, go_list.
+  ENDMETHOD.
+
+
+  METHOD build_list.
+    " the list: full screen without parent (background), else in the upper part of screen 2000
     TRY.
-        cl_salv_table=>factory( IMPORTING r_salv_table = mo_alv
-                                CHANGING  t_table      = mt_rows ).
+        IF io_parent IS BOUND.
+          cl_salv_table=>factory( EXPORTING r_container  = io_parent
+                                  IMPORTING r_salv_table = mo_alv
+                                  CHANGING  t_table      = mt_rows ).
+        ELSE.
+          cl_salv_table=>factory( IMPORTING r_salv_table = mo_alv
+                                  CHANGING  t_table      = mt_rows ).
+        ENDIF.
       CATCH cx_salv_msg.
         RETURN.
     ENDTRY.
@@ -8055,11 +8116,22 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_status->set_long_text( 'Status' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'PRIO' ) )->set_long_text( 'Prio' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'KIND' ) )->set_long_text( 'Kind' ).
-        CAST cl_salv_column_table( lo_columns->get_column( 'CATEGORY' ) )->set_long_text( 'Category' ).
-        CAST cl_salv_column_table( lo_columns->get_column( 'INFO' ) )->set_long_text( 'Finding' ).
+        DATA(lo_category) = CAST cl_salv_column_table( lo_columns->get_column( 'CATEGORY' ) ).
+        lo_category->set_long_text( 'Category' ).
+        DATA(lo_info) = CAST cl_salv_column_table( lo_columns->get_column( 'INFO' ) ).
+        lo_info->set_long_text( 'Finding' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RESULT' ) )->set_long_text( 'Result' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RISK' ) )->set_long_text( 'Risk' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'EXPLAIN' ) )->set_long_text( 'Explanation (effect, transport)' ).
+        " the list says what each row is about; the rest is in the details below (columns can be
+        " shown again with the layout). In the background (no details) all columns stay
+        IF io_parent IS BOUND.
+          lo_category->set_cell_type( if_salv_c_cell_type=>hotspot ).
+          lo_info->set_cell_type( if_salv_c_cell_type=>hotspot ).
+          LOOP AT VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` ) ) INTO DATA(lv_hide).
+            lo_columns->get_column( CONV #( lv_hide ) )->set_visible( abap_false ).
+          ENDLOOP.
+        ENDIF.
         DATA(lo_action) = CAST cl_salv_column_table( lo_columns->get_column( 'ACTION' ) ).
         lo_action->set_long_text( 'Action (click)' ).
         lo_action->set_cell_type( if_salv_c_cell_type=>hotspot ).
@@ -8078,6 +8150,138 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD list_output.
+    " screen 2000 is only a frame: no execute or variant functions, the controls once per list
+    DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
+    lt_exclude = VALUE #( ( 'ONLI' ) ( 'PRIN' ) ( 'SPOS' ) ( 'SJOB' ) ( 'GET' ) ( 'VDEL' ) ( 'VSHO' ) ( 'LVUV' ) ).
+    CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
+      EXPORTING
+        p_status  = sy-pfkey
+      TABLES
+        p_exclude = lt_exclude.
+    IF go_list IS NOT BOUND OR go_list->mo_dock IS BOUND.
+      RETURN.
+    ENDIF.
+    go_list->mo_dock = NEW #( repid = sy-repid dynnr = '2000'
+                              side  = cl_gui_docking_container=>dock_at_top ratio = 95 ).
+    DATA(lo_split) = NEW cl_gui_splitter_container( parent = go_list->mo_dock rows = 2 columns = 1 ).
+    lo_split->set_row_height( EXPORTING id = 1 height = 60 EXCEPTIONS OTHERS = 1 ).
+    go_list->build_list( lo_split->get_container( row = 1 column = 1 ) ).
+    go_list->mo_html = NEW #( parent = lo_split->get_container( row = 2 column = 1 ) ).
+    go_list->show_detail( line_index( go_list->mt_issues[ category = 'SUMMARY' ] ) ).
+  ENDMETHOD.
+
+
+  METHOD list_input.
+    " clicks in the list (hotspot, double-click) reach the event handlers
+    cl_gui_cfw=>dispatch( ).
+  ENDMETHOD.
+
+
+  METHOD show_detail.
+    " lower part of screen 2000: everything about one row - what it is about first, then the step,
+    " its result and risk, what it does (EXPLAIN), the object, and the abapGit messages behind it
+    TYPES ty_raw TYPE x LENGTH 255.
+    DATA lt_raw TYPE STANDARD TABLE OF ty_raw WITH EMPTY KEY.
+    DATA lv_url TYPE c LENGTH 250.
+    DATA lv_body TYPE string.
+    IF mo_html IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    IF i_row < 1 OR i_row > lines( mt_issues ).
+      lv_body = |<p>Click a category or finding (or double-click a row) to see its details here.</p>|.
+    ELSE.
+      DATA(ls_issue) = mt_issues[ i_row ].
+      DATA(lv_state) = SWITCH string( ls_issue-status
+                         WHEN c_done OR c_ok THEN `Success`
+                         WHEN c_open        THEN `Open - click the action to run this step`
+                         WHEN c_tested      THEN `Test run - this step would run`
+                         WHEN c_failed      THEN `Error`
+                         WHEN c_warn        THEN `Warning`
+                         WHEN c_hint        THEN `Information`
+                         ELSE                    `Summary of the run` ).
+      DATA(lv_messages) = ``.
+      IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG'.
+        LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
+          lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
+        ENDLOOP.
+      ENDIF.
+      lv_body = |<h3>{ escape( val = |{ ls_issue-category } - { ls_issue-obj_name }| format = cl_abap_format=>e_html_text ) }</h3>| &&
+                |<p style="font-size:11pt"><b>{ escape( val = CONV string( ls_issue-info ) format = cl_abap_format=>e_html_text ) }</b></p>| &&
+                |<table cellpadding="3">| &&
+                |<tr><td valign="top"><b>Status</b></td><td>{ lv_state }</td></tr>| &&
+                COND string( WHEN ls_issue-action IS NOT INITIAL
+                  THEN |<tr><td valign="top"><b>Step</b></td><td>{ escape( val = CONV string( ls_issue-action ) format = cl_abap_format=>e_html_text ) }| &&
+                       | ({ ls_issue-risk })</td></tr>| ) &&
+                COND string( WHEN ls_issue-result IS NOT INITIAL
+                  THEN |<tr><td valign="top"><b>Result</b></td><td>{ escape( val = CONV string( ls_issue-result ) format = cl_abap_format=>e_html_text ) }</td></tr>| ) &&
+                COND string( WHEN ls_issue-explain IS NOT INITIAL
+                  THEN |<tr><td valign="top"><b>What it does</b></td><td>{ escape( val = ls_issue-explain format = cl_abap_format=>e_html_text ) }</td></tr>| ) &&
+                |<tr><td valign="top"><b>Object</b></td><td>{ ls_issue-object } { escape( val = CONV string( ls_issue-obj_name ) format = cl_abap_format=>e_html_text ) }| &&
+                COND string( WHEN ls_issue-devclass IS NOT INITIAL THEN |, package { ls_issue-devclass }| ) &&
+                COND string( WHEN ls_issue-kind IS NOT INITIAL THEN |, area { ls_issue-kind }| ) &&
+                |, priority { ls_issue-prio }</td></tr>| &&
+                COND string( WHEN lv_messages IS NOT INITIAL
+                  THEN |<tr><td valign="top"><b>abapGit messages</b></td><td><ul>{ lv_messages }</ul></td></tr>| ) &&
+                |</table>|.
+    ENDIF.
+    DATA(lv_html) = cl_abap_codepage=>convert_to(
+      |<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:10pt">{ lv_body }</body></html>| ).
+    DATA(lv_size) = xstrlen( lv_html ).
+    DATA(lv_off) = 0.
+    WHILE lv_off < lv_size.
+      DATA(lv_len) = nmin( val1 = 255 val2 = lv_size - lv_off ).
+      APPEND lv_html+lv_off(lv_len) TO lt_raw.
+      lv_off += 255.
+    ENDWHILE.
+    mo_html->load_data( EXPORTING type = 'text' subtype = 'html' size = lv_size
+                        IMPORTING assigned_url = lv_url
+                        CHANGING  data_table   = lt_raw
+                        EXCEPTIONS OTHERS      = 1 ).
+    IF sy-subrc = 0.
+      mo_html->show_url( EXPORTING url = lv_url EXCEPTIONS OTHERS = 1 ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD not_finished.
+    " the same step executed in 3 or more rounds: each round found the same difference again, so the
+    " step has no lasting effect (e.g. a file on GitHub that differs from what the system writes back)
+    TYPES: BEGIN OF ty_count,
+             key   TYPE string,
+             count TYPE i,
+           END OF ty_count.
+    DATA lt_count TYPE SORTED TABLE OF ty_count WITH UNIQUE KEY key.
+    DATA lt_steps TYPE string_table.
+    DATA(lt_all) = it_history.
+    APPEND LINES OF mt_issues TO lt_all.
+    LOOP AT lt_all INTO DATA(ls_step) WHERE action IS NOT INITIAL AND status = c_done.
+      DATA(lv_key) = |{ ls_step-category } { ls_step-obj_name }|.
+      READ TABLE lt_count ASSIGNING FIELD-SYMBOL(<ls_count>) WITH TABLE KEY key = lv_key.
+      IF sy-subrc = 0.
+        <ls_count>-count += 1.
+      ELSE.
+        INSERT VALUE #( key = lv_key count = 1 ) INTO TABLE lt_count.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3.
+      APPEND |{ ls_count-key } ({ ls_count-count } times)| TO lt_steps.
+    ENDLOOP.
+    IF i_finished = abap_true AND lt_steps IS INITIAL.
+      RETURN.
+    ENDIF.
+    add( i_prio = 1 i_kind = c_install i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
+         i_warn = abap_true
+         i_info = COND string(
+           WHEN lt_steps IS NOT INITIAL
+           THEN |Not complete: { concat_lines_of( table = lt_steps sep = `, ` ) } - every round found the same | &&
+                |difference again, so the step has no lasting effect. Check that step (double-click the row) and | &&
+                |the files on GitHub; the run stopped after { i_rounds } round(s)|
+           ELSE |Not complete: the run stopped after { i_rounds } round(s) without further progress while steps | &&
+                |were still open - see the yellow rows, then start again| ) ).
+  ENDMETHOD.
+
+
   METHOD move_log_details.
     " single abapGit messages leave the list (saved with the run, shown by a double-click on the
     " summary row); the list addresses MT_ISSUES by row index, so this runs before FILL_ROWS
@@ -8089,41 +8293,21 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD on_double_click.
-    " summary row of abapGit messages (PULL_LOG, UNINST_LOG): the single messages in a popup
-    TYPES: BEGIN OF ty_msg,
-             message TYPE c LENGTH 255,
-           END OF ty_msg.
-    DATA lt_msg TYPE STANDARD TABLE OF ty_msg WITH EMPTY KEY.
-    DATA lo_popup TYPE REF TO cl_salv_table.
-    ASSIGN mt_issues[ row ] TO FIELD-SYMBOL(<ls_issue>).
-    IF sy-subrc <> 0 OR ( <ls_issue>-category <> 'PULL_LOG' AND <ls_issue>-category <> 'UNINST_LOG' ).
-      RETURN.
-    ENDIF.
-    LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = <ls_issue>-obj_name.
-      APPEND VALUE #( message = ls_detail-info ) TO lt_msg.
-    ENDLOOP.
-    IF lt_msg IS INITIAL.
-      MESSAGE 'No single abapGit messages for this row' TYPE 'S'.
-      RETURN.
-    ENDIF.
-    TRY.
-        cl_salv_table=>factory( IMPORTING r_salv_table = lo_popup
-                                CHANGING  t_table      = lt_msg ).
-        lo_popup->set_screen_popup( start_column = 5 end_column = 170 start_line = 3 end_line = 25 ).
-        lo_popup->get_display_settings( )->set_list_header( |abapGit messages - { <ls_issue>-obj_name }| ).
-        lo_popup->get_columns( )->set_optimize( abap_true ).
-        lo_popup->display( ).
-      CATCH cx_salv_msg.
-        RETURN.
-    ENDTRY.
+    " any row: its details in the lower part (with the abapGit messages of a summary row)
+    show_detail( row ).
   ENDMETHOD.
 
 
   METHOD on_link_click.
     DATA lv_answer TYPE c LENGTH 1.
 
+    " category or finding: show the details; action: run the step
+    IF column <> 'ACTION'.
+      show_detail( row ).
+      RETURN.
+    ENDIF.
     ASSIGN mt_issues[ row ] TO FIELD-SYMBOL(<issue>).
-    IF sy-subrc <> 0 OR column <> 'ACTION' OR <issue>-action IS INITIAL OR <issue>-status = c_done.
+    IF sy-subrc <> 0 OR <issue>-action IS INITIAL OR <issue>-status = c_done.
       RETURN.
     ENDIF.
 
@@ -8166,6 +8350,7 @@ CLASS lcl_kit IMPLEMENTATION.
     unlock_run( ).
     fill_rows( ).
     mo_alv->refresh( ).
+    show_detail( row ).
   ENDMETHOD.
 
 
@@ -8204,11 +8389,19 @@ INITIALIZATION.
   lcl_kit=>set_texts( ).
 
 AT SELECTION-SCREEN OUTPUT.
-  " defaults from the installation descriptor, only the fields of the chosen mode
-  lcl_kit=>screen_output( ).
+  IF sy-dynnr = '2000'.
+    lcl_kit=>list_output( ).    " result list with details
+  ELSE.
+    " defaults from the installation descriptor, only the fields of the chosen mode
+    lcl_kit=>screen_output( ).
+  ENDIF.
 
 AT SELECTION-SCREEN.
-  lcl_kit=>screen_check( ).
+  IF sy-dynnr = '2000'.
+    lcl_kit=>list_input( ).
+  ELSE.
+    lcl_kit=>screen_check( ).
+  ENDIF.
 
 " F1: what happens, critical, reversible, transported
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_inst.
