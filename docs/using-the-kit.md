@@ -1,0 +1,99 @@
+# Using the kit
+
+Everything beyond the [quickstart](../README.md#quickstart-install-a-product), for developers and administrators who
+install, update or remove a product that ships an installation descriptor – for example the
+[ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc).
+One run of the kit brings your development system to the state the product describes, whatever state it is in
+now: empty, half installed, an older version, or broken by an earlier attempt.
+
+## Before you start
+
+- An on-premise or private cloud ABAP system (tested on S/4HANA 2023 and 2025).
+- The [abapGit developer version](abapgit-developer-version.md), once per system.
+- The installer: report `ZAIK_INSTALL_AND_REPAIR` in `$TMP` with the source of
+  [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) – see the
+  [quickstart](../README.md#quickstart-install-a-product). Nothing else: before every run the kit pulls its tools
+  into the local package `$ZAIK` (below `$TMP`, never transported). The installed products do not depend on them.
+- The root package of the product, with the ABAP language version its descriptor names.
+- Private repositories only: [one-time setup](private-repositories.md).
+
+## Install, update or repair
+
+The screen has the blocks **Project**, **Mode**, **Execution**, **Fiori apps** and, for private repositories,
+**GitHub login**. Every field has F1 help: what happens, whether it
+is critical, reversible and transported.
+
+1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (the default),
+   then **Load** (or Enter). The kit reads the installation descriptor and shows one check box per repository:
+   required ones are always installed, check the optional ones you want (e.g. demos).
+2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
+   of an older version – it is always the same run.
+3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content
+   and SU24 values all go into it, so a transport landscape gets the same state.
+4. **Fiori apps – deploy up to step:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
+   (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you).
+5. **Test run – change nothing** (default), F8. The list starts with a plan (repositories, catalogs, apps, job
+   catalogs) and shows every step: what it would do, whether it is critical, reversible and transported.
+6. **Run it:** choose one and press F8 again.
+   - **Run all steps – including critical ones:** no popups, all steps run.
+   - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click on
+     their row.
+   - In a system that was changed by hand, you can also run single steps with a click in the action column of
+     the test run's list.
+
+Update or repair later: the same run again.
+
+## Reading the result
+
+- **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
+  stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
+  step waiting for your go, or "start it again" after the kit updated itself), **green** = nothing open. Light and
+  numbers come from the same rows.
+- **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
+  and its risk, the result, what the step does, the object and the abapGit messages.
+- **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
+  red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
+- **Objects:** the summary row counts the objects of the product before and after the run
+  (`objects in ZROOT: 0 at start, 25 at end (+25)`).
+- **Checks:** after a real installation the kit runs the unit tests and ATC (system default check variant) of
+  every repository.
+
+## Uninstall
+
+The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
+ones are checked. A real uninstall asks for confirmation first.
+
+- Removes the repositories in reverse order, and before them what would be left behind: scheduled jobs that run
+  their code and their application logs in this client, and the launchpad content the kit created (role and
+  assignment too, unless you choose a lower Fiori step).
+- Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`). The kit itself stays.
+- **Objects locked in another request** (`UNINST_LOCKED`) or packages on another transport route
+  (`UNINST_ROUTE`): the kit deletes nothing of that repository – release the request in SE09 or use a request
+  with the right target, then start again.
+- **A job of the product is running** (`UNINST_JOB_RUN`): start again when SM37 shows it finished.
+- Jobs and logs of other clients and systems are not transported – uninstall there too.
+
+## Update the kit
+
+The kit compares itself with [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap)
+on GitHub. If they differ, it stops with `KIT_OUTDATED` (yellow); its step checks the GitHub version, writes it
+over the report and asks you to start the report again. Without the step: paste the new version over the old
+one, activate, start again.
+
+## Run log
+
+Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM` – for a
+look back, and for an AI that should explain a run.
+
+| `ZAIK_RUN` field | Content |
+| --- | --- |
+| `RUN_ID` | ID of the run |
+| `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori stage, test run |
+| `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
+| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` green, `Y` yellow, `R` red – as the summary row |
+| `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
+
+`ZAIK_RUN_ITEM` holds the rows of the result list (`PRIO`, `STATUS`, `CATEGORY`, object, `INFO`, `ACTION`,
+`RESULT_TEXT`, `RISK`); the single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
+
+What the kit takes care of on the way: [problems the kit solves](problems-it-solves.md).

@@ -40,8 +40,8 @@ Example: the descriptor of the
    per language) and the SU24 values of the service group, and the cleanup job catalog with its SU24 values. The
    kit creates them after the pull (once the service binding or job catalog exists below the root package) and
 5. **Test it** with a test run, then a real installation and an uninstall in a trial system; the
-   [run log](../README.md#run-log) shows every step.
-6. **Tell your users:** link to [Install a product](install-a-product.md) and name your entry repository. Private
+   [run log](using-the-kit.md#run-log) shows every step.
+6. **Tell your users:** link to [Using the kit](using-the-kit.md) and name your entry repository. Private
    repositories need a one-time setup per system: [Private repositories](private-repositories.md).
 
 ## Installation descriptor
