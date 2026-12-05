@@ -95,6 +95,9 @@ everything else of the repositories goes, the kit (the reports in `$TMP`) stays.
 If objects of a repository are locked in another open request, CTS cannot record their deletion in your
 request. The kit then deletes nothing of that repository (warning `UNINST_LOCKED`, naming the request) and the
 repositories it uses wait: release that request in SE09 (or enter it as request) and start the uninstall again.
+The same applies when the packages record into another route than your request (`UNINST_ROUTE`): local
+packages need a local request, packages with a transport layer a request with that target. Launchpad content
+and the rest of the root package go only when no repository stays.
 
 abapGit messages of a pull or purge appear as one row (`PULL_LOG`, `UNINST_LOG`): how many objects failed,
 three examples and the cause. The single messages are not in the result list: double-click the row to see them
