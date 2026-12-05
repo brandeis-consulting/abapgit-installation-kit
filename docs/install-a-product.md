@@ -15,5 +15,4 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 4. **Update or repair later:** the same run again. **Remove:** the same report in mode "Uninstall".
 
 What it takes care of on the way: [problems the kit solves](problems-it-solves.md). Private repositories:
-[Private repositories](../README.md#private-repositories). Running it in a job or from a test:
-[Without dialog](../README.md#without-dialog-job-tests).
+[Private repositories](../README.md#private-repositories).

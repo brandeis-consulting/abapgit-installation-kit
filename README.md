@@ -158,45 +158,6 @@ is running, the repository waits (`UNINST_JOB_RUN`) – start the uninstall agai
 Finished jobs stay for SAP's job reorganization; jobs and logs of other clients and systems stay as well
 (nothing is transported – uninstall there too).
 
-### Without dialog (job, tests)
-
-All parameters – including the ones not on the screen (`s_repo`, `s_go`, `p_nodisp`, `p_verify`,
-package and Basis settings) – work with `SUBMIT`. F1 texts: method `show_help` in the report.
-
-**One run at a time per system.** Two runs at once disturb each other (one pulls what the other purges). A run –
-test runs included, any user, dialog or job – holds the lock `E_TABLE` on `ZAIK_INSTALL_AND_REPAIR` (SM12); a
-second run stops at once with `KIT_RUNNING` and changes nothing. Start it again when the first has ended (SM37).
-The dialog releases the lock while the result list is open and takes it again for a click on a step. A caller
-that runs the kit several times in one session (e.g. uninstall, then install) is not blocked by itself.
-
-**Fiori apps: deploy up to step** (radio buttons `p_lpdev`, `p_lpbas`, `p_lpusr`, valid for all apps of the
-run): Developer (default) – catalog, launchpad apps, SU24 values; Basis – in addition role `p_role` with the
-technical catalogs (text `p_rolds`) and business catalog `p_bcat` (local in this client), the role recorded in
-`p_rltrk`; My user – in addition the role assigned to `p_user`. The kit hands the stage to the
-[app deployer](#app-deployer) for every app. Role, role text and business catalog default to the proposals of the
-installation descriptor (`launchpad.role`, `launchpad.roleDescription`, `launchpad.businessCatalog`). Uninstall
-reverses the chosen stage. Findings `ROLE_*`, `BCAT_*`, `USER_*`, `NO_AUTH`: see the app deployer.
-
-```abap
-SUBMIT zaik_install_and_repair
-  WITH p_inst   = abap_true      " or p_uninst
-  WITH p_trkorr = 'A4HK900123'
-  WITH p_test   = abap_false     " execution mode: exactly one of p_test, p_safe, p_full
-  WITH p_safe   = abap_false
-  WITH p_full   = abap_true      " run all steps (or: p_safe + s_go for chosen critical categories)
-  WITH s_repo   = ...            " optional repositories by name, e.g. DEMOS
-  WITH p_lpdev  = abap_true      " exactly one stage: p_lpdev, p_lpbas or p_lpusr
-  WITH p_lpbas  = abap_false
-  WITH p_lpusr  = abap_false
-  WITH p_nodisp = abap_true
-  AND RETURN.
-IMPORT issues = lt_issues FROM MEMORY ID 'ZAIK_INSTALL_AND_REPAIR'.
-```
-
-Radio buttons: pass all of a group. `SUBMIT` keeps the default of a button that is not passed, so
-`WITH p_lpusr = abap_true` alone leaves `p_lpdev` set too and the report stops with "More than one radio
-button is active" (same for `p_inst` / `p_uninst`).
-
 ## Use it for your own project
 
 1. **Split the project into repositories** below one root package, each repository with its own package
