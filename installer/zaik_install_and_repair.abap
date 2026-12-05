@@ -144,8 +144,9 @@
 *&                request: nothing of it is deleted, the row says which
 *&                request to release (SE09); the repositories it uses wait
 *&  NOT_FINISHED  a real run stopped without reaching its goal (no progress,
-*&                round limit) or ran the same step in 3+ rounds: warning,
-*&                summary yellow
+*&                round limit) or ran the same step in 3+ rounds: error,
+*&                summary red; names the step and what still differs (for a
+*&                pull: the files) or the steps still open
 *&  UNINST_ROUTE  packages of the repository record into another route
 *&                than P_TRKORR (local vs. transportable): nothing of it is
 *&                deleted, the row says which request fits
@@ -163,7 +164,7 @@
 *&                P_TRKORR: abapGit takes one request per pull, CTS would
 *&                ask with a popup (dump in background) - align the
 *&                transport layer of the templates first, no pull
-*&  REPO_PULL     objects differ from GitHub: pull without popups
+*&  REPO_PULL     files differ from GitHub (named): pull without popups
 *&                (overwrite yes, data loss no, request P_TRKORR)
 *&  REPO_WAITING  the step waits for an earlier step (hint)
 *&  REPO_ERROR    abapGit error, e.g. private repository (SM59 destination
@@ -1403,6 +1404,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mo_dock TYPE REF TO cl_gui_docking_container.
     DATA mo_html TYPE REF TO cl_gui_html_viewer.
     METHODS not_finished IMPORTING i_finished TYPE abap_bool i_rounds TYPE i it_history TYPE tt_issue.
+    CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
 ENDCLASS.
 
 
@@ -2231,13 +2233,13 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_go += 1.
       ELSEIF is_error( ls_issue ) = abap_true.
         lv_error += 1.
+        IF ls_issue-category = 'NOT_FINISHED'.
+          lv_unfinished = abap_true.
+        ENDIF.
       ELSEIF ls_issue-status = c_done.
         lv_done += 1.
       ELSEIF ls_issue-status = c_ok.
         lv_ok += 1.
-      ELSEIF ls_issue-category = 'NOT_FINISHED'.
-        lv_open += 1.
-        lv_unfinished = abap_true.
       ELSEIF ls_issue-status = c_warn.
         lv_warn += 1.
       ELSEIF ls_issue-status = c_hint.
@@ -2262,10 +2264,11 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
     mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }: | &&
-                 COND string( WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
+                 COND string( WHEN lv_unfinished = abap_true
+                                THEN `not complete - the red row NOT_FINISHED says why` &&
+                                     COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s) in the red rows| )
+                              WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
                               WHEN lv_blocked = abap_true THEN `blocked - see the red rows`
-                              WHEN lv_unfinished = abap_true
-                                THEN `not complete - see the yellow row NOT_FINISHED`
                               WHEN p_test = abap_true AND lv_steps > 0
                                 THEN |{ lv_steps } step(s) would run| &&
                                      COND string( WHEN lv_crit > 0 THEN |, { lv_crit } of them CRITICAL| ) &&
@@ -2776,10 +2779,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `request, packages with a transport layer a request with that target). CTS would ` &&
                                  `refuse every deletion. Enter a fitting request and start the uninstall again. ` &&
                                  `The repositories it uses wait for it. Changes nothing.`
-      WHEN 'NOT_FINISHED'   THEN `Warning of the run itself: it stopped before its last check found nothing open (no ` &&
+      WHEN 'NOT_FINISHED'   THEN `Error of the run itself: it stopped before its last check found nothing open (no ` &&
                                  `progress, round limit), or the same step ran in 3 or more rounds because every ` &&
                                  `round found the same difference again. The installation is not complete although ` &&
-                                 `the rows of the steps are green. Changes nothing; check the named step and start again.`
+                                 `the rows of the steps are green. The row names the repeated step with what was ` &&
+                                 `still different after its last run (for a pull: the files), or the steps still ` &&
+                                 `open. A CRITICAL step that waits for a go is no error (GO NEEDED, yellow). ` &&
+                                 `Changes nothing; fix the cause and start again.`
       WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG). Saved with the ` &&
                                  `run (ZAIK_RUN_ITEM), not shown in the result list: double-click the summary row. ` &&
                                  `Changes nothing.`
@@ -3973,12 +3979,13 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_i18n)  = 0.
     DATA(lv_error) = ``.
     DATA(lv_empty) = ``.
+    DATA lt_files TYPE string_table.
     PERFORM repo_changes IN PROGRAM (lv_pool) USING p_kitpkg lv_empty lv_empty
-                                              CHANGING lv_count lv_i18n lv_error.
+                                              CHANGING lv_count lv_i18n lv_error lt_files.
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { lv_error }| ).
     ELSEIF lv_count > 0.
-      r = |{ lv_count } object(s) differ from GitHub|.
+      r = |{ lv_count } file(s) differ from GitHub: { file_list( lt_files ) }|.
     ENDIF.
   ENDMETHOD.
 
@@ -5982,12 +5989,13 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
       ( `FORM repo_changes USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                 CHANGING cv_count TYPE i cv_i18n TYPE i cv_error TYPE string.` )
+      ( `                 CHANGING cv_count TYPE i cv_i18n TYPE i cv_error TYPE string ct_files TYPE string_table.` )
       ( `  DATA li_repo    TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA lt_results TYPE zif_abapgit_definitions=>ty_results_tt.` )
       ( `  DATA ls_result  TYPE zif_abapgit_definitions=>ty_result.` )
       ( `  DATA lx_error   TYPE REF TO zcx_abapgit_exception.` )
-      ( `  CLEAR: cv_count, cv_i18n.` )
+      ( `  DATA lv_file    TYPE string.` )
+      ( `  CLEAR: cv_count, cv_i18n, ct_files.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
       ( `  IF li_repo IS NOT BOUND.` )
       ( `    RETURN.` )
@@ -6002,6 +6010,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `          cv_i18n = cv_i18n + 1.` )
       ( `        ELSE.` )
       ( `          cv_count = cv_count + 1.` )
+      ( `          CONCATENATE ls_result-path ls_result-filename INTO lv_file.` )
+      ( `          APPEND lv_file TO ct_files.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
@@ -6370,8 +6380,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
       DATA(lv_count) = 0.
       DATA(lv_i18n)  = 0.
+      DATA lt_files TYPE string_table.
       PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
-                                                CHANGING lv_count lv_i18n lv_error.
+                                                CHANGING lv_count lv_i18n lv_error lt_files.
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL
@@ -6382,7 +6393,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF lv_count > 0.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_count } object(s) differ from GitHub ({ lv_branch })|
+             i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }): { file_list( lt_files ) }|
              i_action = 'Pull (yes to all)' ).
         APPEND ls_repo-name TO lt_open.
       ENDIF.
@@ -8264,21 +8275,57 @@ CLASS lcl_kit IMPLEMENTATION.
         INSERT VALUE #( key = lv_key count = 1 ) INTO TABLE lt_count.
       ENDIF.
     ENDLOOP.
+    " why: the finding of the last execution says what was still different (REPO_PULL names the files)
+    DATA(lv_pull) = abap_false.
     LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3.
-      APPEND |{ ls_count-key } ({ ls_count-count } times)| TO lt_steps.
+      DATA(lv_last) = ``.
+      LOOP AT lt_all INTO ls_step WHERE action IS NOT INITIAL AND status = c_done.
+        IF |{ ls_step-category } { ls_step-obj_name }| = ls_count-key.
+          lv_last = ls_step-info.
+          IF ls_step-category = 'REPO_PULL'.
+            lv_pull = abap_true.
+          ENDIF.
+        ENDIF.
+      ENDLOOP.
+      APPEND |{ ls_count-key } ran { ls_count-count } times without lasting effect - after the last run still: { lv_last }|
+        TO lt_steps.
     ENDLOOP.
-    IF i_finished = abap_true AND lt_steps IS INITIAL.
+    " abort without repetition: the steps still open (a CRITICAL step waiting for a go is no error, it
+    " stays yellow with GO NEEDED and the summary asks for the go)
+    DATA lt_open TYPE string_table.
+    LOOP AT mt_issues INTO DATA(ls_open) WHERE action IS NOT INITIAL AND status <> c_done.
+      IF ls_open-result CS 'GO NEEDED'.
+        CONTINUE.
+      ENDIF.
+      APPEND |{ ls_open-category } { ls_open-obj_name }: { ls_open-info }| &&
+             COND string( WHEN ls_open-result IS NOT INITIAL THEN | - { ls_open-result }| ) TO lt_open.
+    ENDLOOP.
+    IF lt_steps IS INITIAL AND ( i_finished = abap_true OR lt_open IS INITIAL ).
       RETURN.
     ENDIF.
     add( i_prio = 1 i_kind = c_install i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
-         i_warn = abap_true
          i_info = COND string(
            WHEN lt_steps IS NOT INITIAL
-           THEN |Not complete: { concat_lines_of( table = lt_steps sep = `, ` ) } - every round found the same | &&
-                |difference again, so the step has no lasting effect. Check that step (double-click the row) and | &&
-                |the files on GitHub; the run stopped after { i_rounds } round(s)|
-           ELSE |Not complete: the run stopped after { i_rounds } round(s) without further progress while steps | &&
-                |were still open - see the yellow rows, then start again| ) ).
+           THEN |Not complete after { i_rounds } round(s): { concat_lines_of( table = lt_steps sep = `; ` ) }| &&
+                COND string( WHEN lv_pull = abap_true
+                             THEN |. Likely cause: these files on GitHub are not written the way abapGit writes them | &&
+                                  |back (line endings, byte order mark, missing fields such as PACKKIND) - serialize | &&
+                                  |them with abapGit and push again| )
+           ELSE |Not complete: the run stopped after { i_rounds } round(s) without further progress; still open: | &&
+                |{ concat_lines_of( table = lt_open sep = `; ` ) }| ) ).
+    " an error of the run: red row, red summary - the goal was not reached
+    mt_issues[ lines( mt_issues ) ]-status = c_failed.
+  ENDMETHOD.
+
+
+  METHOD file_list.
+    " the first files by name, the rest as a number: enough to find the cause, short enough for a row
+    LOOP AT it_files INTO DATA(lv_file) TO 5.
+      r = COND #( WHEN r IS INITIAL THEN lv_file ELSE |{ r }, { lv_file }| ).
+    ENDLOOP.
+    IF lines( it_files ) > 5.
+      r = |{ r } and { lines( it_files ) - 5 } more|.
+    ENDIF.
   ENDMETHOD.
 
 
