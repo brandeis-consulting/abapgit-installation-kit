@@ -1068,6 +1068,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_issues   TYPE tt_issue.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
+    DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
     DATA mv_light    TYPE c LENGTH 1.
     DATA mv_errors   TYPE i.
@@ -1404,6 +1405,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mo_dock TYPE REF TO cl_gui_docking_container.
     DATA mo_html TYPE REF TO cl_gui_html_viewer.
     METHODS not_finished IMPORTING i_finished TYPE abap_bool i_rounds TYPE i it_history TYPE tt_issue.
+    CLASS-METHODS count_objects RETURNING VALUE(r) TYPE i.
     CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
 ENDCLASS.
 
@@ -1973,6 +1975,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_finished) = abap_false.    " the last detection found nothing open: the run reached its goal
 
     resolve_packages( ).
+    mv_obj_start = count_objects( ).
     WHILE lv_round < lv_rounds.
       lv_round += 1.
       IF lv_round > 1.
@@ -2226,6 +2229,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_warn)  = 0.
     DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
     DATA(lv_block) = 0.    " blockers (priority 0) that are no error
+    DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
@@ -2295,7 +2299,9 @@ CLASS lcl_kit IMPLEMENTATION.
                            |{ lv_done } done, { lv_open } open, | &&
                            |{ COND string( WHEN lv_block > 0 THEN |{ lv_block } blocking, | ) }| &&
                            |{ lv_go } need an explicit go, | &&
-                           |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); request | &&
+                           |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
+                           |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
+                           |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }{ lv_obj_end - mv_obj_start }); request | &&
                            |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
                            |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
            TO mt_issues.
@@ -8322,6 +8328,28 @@ CLASS lcl_kit IMPLEMENTATION.
                 |{ concat_lines_of( table = lt_open sep = `; ` ) }| ) ).
     " an error of the run: red row, red summary - the goal was not reached
     mt_issues[ lines( mt_issues ) ]-status = c_failed.
+  ENDMETHOD.
+
+
+  METHOD count_objects.
+    " inventory: repository objects (TADIR, without packages) in the tree of the root package P_ALL -
+    " read fresh each time, a new installation creates the packages during the run
+    DATA lt_packages TYPE STANDARD TABLE OF devclass WITH EMPTY KEY.
+    SELECT devclass FROM tdevc WHERE devclass = @p_all INTO TABLE @lt_packages.
+    DATA(lv_index) = 1.
+    WHILE lv_index <= lines( lt_packages ).
+      DATA(lv_parent) = lt_packages[ lv_index ].
+      SELECT devclass FROM tdevc WHERE parentcl = @lv_parent APPENDING TABLE @lt_packages.
+      lv_index += 1.
+    ENDWHILE.
+    IF lt_packages IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA lr_packages TYPE RANGE OF devclass.
+    lr_packages = VALUE #( FOR p IN lt_packages ( sign = 'I' option = 'EQ' low = p ) ).
+    SELECT COUNT(*) FROM tadir
+      WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_packages AND delflag = @space
+      INTO @r.
   ENDMETHOD.
 
 
