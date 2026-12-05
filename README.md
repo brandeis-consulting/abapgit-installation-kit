@@ -1,11 +1,36 @@
 # ABAP Installation Kit
 
-Installs, updates, repairs and uninstalls a set of abapGit repositories – at the push of a button, with a test run
-first and every change recorded in your transport request. It also creates what abapGit cannot deliver: launchpad
-catalogs and apps, SU24 default values.
+**Install a product that consists of several abapGit repositories into an ABAP development system in one run –
+and remove it again – safely, repeatably and recorded in your transport request.**
 
-Used by the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc); usable for any project that
-follows the [installation descriptor](#installation-descriptor) below.
+## Why
+
+abapGit installs one repository at a time. A real product is more: several repositories that depend on each other,
+a package tree with ABAP Cloud and Standard ABAP side by side, different transport routes, differences between
+releases, and parts abapGit cannot deliver at all – launchpad catalogs and apps, SU24 default values. Installing
+or updating such a product by hand took hours: pulls in the right order, CDS views that stay inactive because the
+ABAP code they need comes later, packages created with the wrong language version, and after an interrupted run a
+half-installed system that only someone who knows the product could repair.
+
+The kit turns this into one run:
+
+- **One description, one run:** the product describes itself in an installation descriptor (JSON in its
+  repository); the kit brings the system from whatever state it is in to that state – or back to clean.
+- **Safe in a customer's development system:** test run first, official APIs, every change in your transport
+  request; critical steps only with an explicit go.
+- **Repairs instead of instructions:** known broken states are detected and fixed by the kit, not described in a
+  wiki – see [problems the kit solves](docs/problems-it-solves.md).
+- **Says what happened:** every run ends with a verdict and a log, for a human and for an AI.
+
+It uses abapGit and does not replace it; the descriptor names the repositories, there is no dependency resolver.
+
+## Where do you start?
+
+- **I want to install a product** (e.g. the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc))
+  → [Install a product](docs/install-a-product.md)
+- **I want to make my product installable** → [Make your product installable](docs/make-your-product-installable.md)
+- **I only want to bring my own Fiori app to the launchpad** (in-house development, no abapGit product)
+  → [App deployer](#app-deployer)
 
 ## Contents
 
