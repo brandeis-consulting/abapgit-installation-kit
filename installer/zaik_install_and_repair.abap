@@ -1481,6 +1481,10 @@ CLASS lcl_kit IMPLEMENTATION.
         MESSAGE lcl_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
       ENDIF.
     ENDIF.
+    " the root package is the descriptor's (read-only field below), also after an earlier screen
+    IF gv_desc_url IS NOT INITIAL AND lcl_descriptor=>gs-root_package IS NOT INITIAL.
+      p_all = lcl_descriptor=>gs-root_package.
+    ENDIF.
     " Fiori block: install deploys up to a step, uninstall removes up to a step - by default
     " everything (role and assignment too); set when the user switches the mode, not for SUBMIT
     IF p_uninst = abap_true.
@@ -1571,6 +1575,12 @@ CLASS lcl_kit IMPLEMENTATION.
         ELSEIF ls_screen-name(1) = 'P' AND p_inst = abap_true AND lt_repos[ lv_line ]-optional = abap_false.
           ls_screen-input = 0.
         ENDIF.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
+      " root package: defined by the installation descriptor (the repositories' packages hang below
+      " it) - shown, not entered; SUBMIT may still pass another one (warning KIT_CHECK)
+      IF ls_screen-name = 'P_ALL'.
+        ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
     ENDLOOP.
@@ -1712,7 +1722,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
                   `Reading changes nothing. A single app without Git: report ZAIK_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
-        lv_what = `Root package of the installation (default from the installation descriptor). The packages of ` &&
+        lv_what = `Root package of the installation, defined by the installation descriptor (key rootPackage) - ` &&
+                  `shown, not entered: the packages of the repositories hang below it. The packages of ` &&
                   `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
                   `as ABAP for Cloud Development, together with the two template packages (software component ` &&
                   `and transport layer differ per system).`.
