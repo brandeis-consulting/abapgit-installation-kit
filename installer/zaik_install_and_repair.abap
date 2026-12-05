@@ -6639,7 +6639,10 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
-      IF to_lower( lv_url ) NS to_lower( ls_repo-url ).
+      " same repository, not just a matching prefix (abap-prc-demo contains abap-prc)
+      DATA(lv_url_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
+      DATA(lv_url_want) = replace( val = to_lower( ls_repo-url ) pcre = `(\.git)?/?$` with = `` ).
+      IF lv_url_have <> lv_url_want.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_URL' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is connected to { lv_url } ({ lv_branch }), expected { ls_repo-url }| ).
       ENDIF.
