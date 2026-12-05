@@ -52,13 +52,6 @@ It uses abapGit and does not replace it; the descriptor names the repositories, 
 
 F1 on every field explains what happens, whether it is critical, reversible and transported.
 
-## Contents
-
-| Path | What |
-| --- | --- |
-| [`installer/zaik_install_and_repair.abap`](installer/zaik_install_and_repair.abap) | The installer: one report, no DDIC objects, no text pool. Paste it into `$TMP` and run it. Not an abapGit object, so an uninstall never deletes it. |
-| [`src/`](src/) | The kit's tools in abapGit format. The installer pulls them into the local package `$ZAIK` (below `$TMP`, not transported) before every run (step `KIT_UPDATE`). |
-
 ## Install the kit
 
 Requirements: an on-premise or private cloud ABAP system (tested on S/4HANA 2023 and 2025) with the [abapGit developer version](https://docs.abapgit.org/user-guide/getting-started/install.html)
