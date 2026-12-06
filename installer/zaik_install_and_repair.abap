@@ -7526,8 +7526,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_used IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_USED' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
-             i_info = |{ ls_repo-name }: nothing deleted - used outside the project: { lv_used }. Uninstall | &&
-                      |the product of these packages first and install it again after { ls_repo-name }| ).
+             i_info = |{ ls_repo-name }: nothing deleted - { lv_used }. Uninstall their product first (EXPLAIN)| ).
         APPEND LINES OF ls_repo-depends TO lt_waiting.
         CONTINUE.
       ENDIF.
@@ -8019,7 +8018,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " from, associations (DDCDS_FROMCLAUSE, DDCDS_ASSOC_DEF, read dynamically: not on every release)
     " and value helps by annotation (DDFIELDANNO) - and the where-used index of ABAP types
     " (WBCROSSGT). Not covered: dynamic calls, function group includes, namespaces /XYZ/.
-    " Result: "N object(s): DDLS ZC_X (package Z_P) uses ZI_Y, ..." (first 5)
+    " Result: "N object(s) outside the project use it: DDLS ZC_X (Z_P), ... and M more" - CDS users first
     TYPES: BEGIN OF ty_ref,
              entity TYPE c LENGTH 30,
              target TYPE c LENGTH 30,
@@ -8091,7 +8090,8 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK sy-subrc = 0.
       READ TABLE lt_cds INTO DATA(ls_cds) WITH KEY obj_name = ls_cds_entity-ddlname.
       CHECK sy-subrc = 0.
-      INSERT |DDLS { ls_cds-obj_name } (package { ls_cds-devclass }) uses { lv_target }| INTO TABLE lt_used.
+      " CDS users first ("1"): they break the next installation; the row has room for few names
+      INSERT |1DDLS { ls_cds-obj_name } ({ ls_cds-devclass })| INTO TABLE lt_used.
     ENDLOOP.
 
     " ABAP: where-used index of types; the include leads to its main object (class pool ZCL_X====CCAU)
@@ -8111,14 +8111,16 @@ CLASS lcl_kit IMPLEMENTATION.
           AND delflag = @space AND devclass NOT IN @lr_root
         INTO @DATA(ls_user).
       CHECK sy-subrc = 0.
-      INSERT |{ ls_user-object } { ls_user-obj_name } (package { ls_user-devclass }) uses { ls_xref-name }| INTO TABLE lt_used.
+      INSERT |2{ ls_user-object } { ls_user-obj_name } ({ ls_user-devclass })| INTO TABLE lt_used.
     ENDLOOP.
 
     CHECK lt_used IS NOT INITIAL.
-    LOOP AT lt_used INTO DATA(lv_used) TO 5.
+    LOOP AT lt_used INTO DATA(lv_used) TO 2.
+      lv_used = substring( val = lv_used off = 1 ).
       r = COND #( WHEN r IS INITIAL THEN lv_used ELSE |{ r }, { lv_used }| ).
     ENDLOOP.
-    r = |{ lines( lt_used ) } object(s): { r }{ COND string( WHEN lines( lt_used ) > 5 THEN `, ...` ) }|.
+    r = |{ lines( lt_used ) } object(s) outside the project use it: { r }| &&
+        |{ COND string( WHEN lines( lt_used ) > 2 THEN | and { lines( lt_used ) - 2 } more| ) }|.
   ENDMETHOD.
 
 
