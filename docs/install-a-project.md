@@ -74,7 +74,14 @@ ones are checked. A real uninstall asks for confirmation first.
 - Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`). The kit itself stays.
 - **Objects locked in another request** (`UNINST_LOCKED`) or packages on another transport route
   (`UNINST_ROUTE`): the kit deletes nothing of that repository – release the request in SE09 or use a request
-  with the right target, then start again.
+  with the right target, then start again. Your own other requests block too (CTS records an object in one
+  request only): merge them into your request (SE09, Request/Task > Merge); sort and compress a request with
+  duplicate entries first.
+- **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
+  types): the kit deletes nothing of that repository. Uninstall the other product first, then this project;
+  install them again in the reverse order. A deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job).
+- During an installation, an object outside the project that cannot be activated because it uses a missing
+  object of the project gets its own warning row `ACT_FOREIGN` (object, package, missing entities).
 - **A job of the project is running** (`UNINST_JOB_RUN`): start again when SM37 shows it finished.
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
 

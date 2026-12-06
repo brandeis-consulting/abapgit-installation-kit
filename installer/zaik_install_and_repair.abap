@@ -145,8 +145,15 @@
 *&                repositories also the root tree (the empty root package
 *&                stays)
 *&  UNINST_LOCKED objects of the repository are locked in another open
-*&                request: nothing of it is deleted, the row says which
-*&                request to release (SE09); the repositories it uses wait
+*&                request (your own ones too): nothing of it is deleted,
+*&                the row says which request to release or merge (SE09)
+*&                and names duplicate entries; the repositories it uses wait
+*&  UNINST_USED   objects outside the project use the repository (CDS,
+*&                ABAP types): nothing of it is deleted - uninstall the
+*&                other product first (go only by S_GO = UNINST_USED)
+*&  ACT_FOREIGN   a pull could not activate an object outside the project
+*&                that uses a missing object of it: names the object, its
+*&                package and the missing entities (warning)
 *&  NOT_FINISHED  a real run stopped without reaching its goal (no progress,
 *&                round limit) or ran the same step in 3+ rounds: error,
 *&                summary red; names the step and what still differs (for a
@@ -1521,6 +1528,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_deletion_flag.
     METHODS find_foreign_locks.
     METHODS tree_locks IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
+    METHODS used_outside IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
+    METHODS foreign_blockers IMPORTING it_messages TYPE string_table
+                                       i_repo      TYPE string
+                                       i_name      TYPE sobj_name.
     METHODS add_log IMPORTING i_prio     TYPE i
                               i_kind     TYPE string
                               i_category TYPE csequence
@@ -2846,6 +2857,8 @@ CLASS lcl_kit IMPLEMENTATION.
                     status   = COND #( WHEN i_action IS NOT INITIAL THEN c_open
                                        WHEN i_warn = abap_true     THEN c_warn
                                        WHEN i_ok = abap_true       THEN c_ok
+                                       " a stop (priority 0) without repair is an error - except another run holding the lock
+                                       WHEN i_prio = 0 AND i_category <> 'KIT_RUNNING' THEN c_failed
                                        ELSE c_hint )
                     kind     = i_kind
                     category = i_category
@@ -2889,10 +2902,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(SM12) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
                                  `ended session disappears with it.`
-      WHEN 'NO_DESCRIPTOR'  THEN `Hint only: the installation descriptor (installer/installation-descriptor.json of the entry ` &&
+      WHEN 'NO_DESCRIPTOR'  THEN `Stop: the installation descriptor (installer/installation-descriptor.json of the entry ` &&
                                  `repository, branch main) could not be read or is invalid - nothing was checked. ` &&
                                  `Check the repository URL, the SSL setup (STRUST, as for abapGit) or pass P_DESC.`
-      WHEN 'GIT_DEST'       THEN `Hint only: private repositories go through the SM59 destination P_GITDST - type G, host ` &&
+      WHEN 'GIT_DEST'       THEN `Stop: private repositories go through the SM59 destination P_GITDST - type G, host ` &&
                                  `github.com, port 443, SSL active (certificate ANONYM), basic authentication with the ` &&
                                  `GitHub user and a token with read access (fine-grained, read-only, expiry date) as ` &&
                                  `password. The kit tests it with a read of the entry repository; fix the destination ` &&
@@ -2962,8 +2975,22 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `object finds no task. Not recorded (nothing to transport). Reversible: not needed.`
       WHEN 'UNINST_LOCKED'  THEN `Uninstall stopped for this repository before anything was deleted: objects of it are ` &&
                                  `locked in another open request than P_TRKORR, and CTS would refuse to record their ` &&
-                                 `deletion in P_TRKORR. Release that request in SE09 (or enter it as P_TRKORR) and start ` &&
-                                 `the uninstall again. The repositories it uses wait for it. Changes nothing.`
+                                 `deletion in P_TRKORR - your own other requests too: CTS records an object in one ` &&
+                                 `request only. Release that request in SE09, merge your own request into P_TRKORR ` &&
+                                 `(SE09, Request/Task > Merge) or enter it as P_TRKORR, then start the uninstall again. ` &&
+                                 `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
+                                 `Utilities). The repositories it uses wait for it. Changes nothing.`
+      WHEN 'UNINST_USED'    THEN `Uninstall stopped for this repository before anything was deleted: objects outside ` &&
+                                 `the project use it (CDS select from, association or value help; ABAP types). After ` &&
+                                 `the uninstall they could not be activated, and a new installation of the project ` &&
+                                 `would fail on them. Uninstall the product they belong to first, then this project; ` &&
+                                 `install them again in the reverse order. Deliberate go (SUBMIT, job): S_GO = ` &&
+                                 `UNINST_USED - "Run all steps" is no go for it. Changes nothing.`
+      WHEN 'ACT_FOREIGN'    THEN `Warning: an object outside the project could not be activated during the pull. It uses ` &&
+                                 `an object of the project that is not there (yet) - typically another product built on ` &&
+                                 `this one, while the repository with the used object is not installed yet. Its ` &&
+                                 `activation error stops the activation of the pulled repository. Uninstall the other ` &&
+                                 `product first and install it again after this project. Changes nothing.`
       WHEN 'UNINST_ROUTE'   THEN `Uninstall stopped for this repository before anything was deleted: its packages ` &&
                                  `record changes into another route than P_TRKORR (local packages need a local ` &&
                                  `request, packages with a transport layer a request with that target). CTS would ` &&
@@ -5652,6 +5679,16 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_inst = abap_true AND p_test = abap_false AND p_verify = abap_true.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK package_exists( ls_repo-package ) = abap_true.
+      " a repository that waits for another one or whose pull failed has nothing complete to check -
+      " its own row (REPO_WAITING, REPO_PULL) is the finding, not an empty or broken ATC object set
+      CHECK NOT line_exists( mt_issues[ category = 'REPO_WAITING' obj_name = CONV sobj_name( ls_repo-package ) ] ).
+      LOOP AT mt_issues TRANSPORTING NO FIELDS
+           WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' )
+             AND obj_name = CONV sobj_name( ls_repo-package ) AND status <> c_done.
+        EXIT.
+      ENDLOOP.
+      CHECK sy-subrc <> 0.
+      CHECK release_content( ls_repo-package ) IS NOT INITIAL.
       verify_unit( ls_repo ).
       verify_atc( ls_repo ).
     ENDLOOP.
@@ -6935,6 +6972,7 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Package { ls_rec-package } records no changes: { ls_rec-count } object(s) not imported - | &&
                     |the kit sets the recording (PKG_RECORD) and pulls again| ).
     ENDLOOP.
+    foreign_blockers( it_messages = lt_messages i_repo = CONV #( ls_repo-name ) i_name = i_name ).
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lv_status = 'E' AND lv_errors > 0
                                              THEN fail( |ERROR: pulled with errors ({ lv_errors } error(s), see PULL_LOG)| )
@@ -7473,6 +7511,24 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
+      " objects outside the project use the repository: after the uninstall they cannot be activated
+      " and a new installation fails on them - stop before anything is deleted. Explicit go only by
+      " S_GO = UNINST_USED (not by "Run all steps")
+      DATA(lv_used_go) = abap_false.
+      LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'UNINST_USED'.
+        lv_used_go = abap_true.
+      ENDLOOP.
+      DATA(lv_used) = COND string( WHEN lv_exists = abap_true AND lv_used_go = abap_false
+                                   THEN used_outside( ls_repo-package ) ).
+      IF lv_used IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_USED' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: nothing deleted - used outside the project: { lv_used }. Uninstall | &&
+                      |the product of these packages first and install it again after { ls_repo-name }| ).
+        APPEND LINES OF ls_repo-depends TO lt_waiting.
+        CONTINUE.
+      ENDIF.
+
       " launchpad content (and the kit's role) first: the class that defines it goes with the purge
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
       IF lv_launchpad IS NOT INITIAL.
@@ -7571,7 +7627,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " ... and none still waits or is stopped (a repository that stays installed keeps the root content)
     LOOP AT mt_issues TRANSPORTING NO FIELDS
          WHERE kind = c_uninst AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING'
-            OR category = 'UNINST_LOCKED' OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN' ).
+            OR category = 'UNINST_LOCKED' OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN'
+            OR category = 'UNINST_USED' ).
       RETURN.
     ENDLOOP.
     CHECK package_exists( p_all ) = abap_true.
@@ -7917,9 +7974,186 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       <ls_req>-count += 1.
     ENDLOOP.
+    " the rule: a lock in any other request blocks, your own requests too - CTS records an object in
+    " one request only. Own request: merge it into P_TRKORR. Duplicate entries in a request block the
+    " merge and the removal of single entries ("sort and compress first")
     LOOP AT lt_req INTO DATA(ls_req).
+      DATA lr_req_parts TYPE RANGE OF trkorr.
+      SELECT 'I' AS sign, 'EQ' AS option, trkorr AS low FROM e070
+        WHERE trkorr = @ls_req-request OR strkorr = @ls_req-request
+        INTO CORRESPONDING FIELDS OF TABLE @lr_req_parts.
+      SELECT trkorr, pgmid, object, obj_name FROM e071
+        WHERE trkorr IN @lr_req_parts
+        INTO TABLE @DATA(lt_req_all).
+      SORT lt_req_all BY trkorr pgmid object obj_name.
+      DATA(lt_req_entries) = lt_req_all.
+      CLEAR lt_req_entries.
+      LOOP AT lt_req_all INTO DATA(ls_req_entry) FROM 2.
+        DATA(ls_req_prev) = lt_req_all[ sy-tabix - 1 ].
+        IF ls_req_entry = ls_req_prev
+           AND ( lt_req_entries IS INITIAL OR lt_req_entries[ lines( lt_req_entries ) ] <> ls_req_entry ).
+          APPEND ls_req_entry TO lt_req_entries.
+        ENDIF.
+      ENDLOOP.
       r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `; ` ) }{ ls_req-count } object(s) locked in open | &&
-          |request { ls_req-request } ({ ls_req-owner })|.
+          |request { ls_req-request } ({ ls_req-owner })| &&
+          COND string( WHEN ls_req-owner = sy-uname
+                       THEN | - your own request: merge it into { p_trkorr } (SE09, Request/Task > Merge) or | &&
+                            |enter it as request| ) &&
+          COND string( WHEN lt_req_entries IS NOT INITIAL
+                       THEN | - it holds { lines( lt_req_entries ) } duplicate entr{ COND string( WHEN lines( lt_req_entries ) = 1
+                                                                                     THEN `y` ELSE `ies` ) } | &&
+                            |(e.g. { lt_req_entries[ 1 ]-object } { lt_req_entries[ 1 ]-obj_name } in | &&
+                            |{ lt_req_entries[ 1 ]-trkorr }): sort and compress it first (SE09, Utilities)| ).
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD used_outside.
+    " objects outside the root tree P_ALL that use objects of the package tree I_PACKAGE: after the
+    " uninstall they cannot be activated, and a new installation of the project fails on them (its
+    " activation re-activates them). Sources: CDS entities in customer namespace (Z*, Y*) - select
+    " from, associations (DDCDS_FROMCLAUSE, DDCDS_ASSOC_DEF, read dynamically: not on every release)
+    " and value helps by annotation (DDFIELDANNO) - and the where-used index of ABAP types
+    " (WBCROSSGT). Not covered: dynamic calls, function group includes, namespaces /XYZ/.
+    " Result: "N object(s): DDLS ZC_X (package Z_P) uses ZI_Y, ..." (first 5)
+    TYPES: BEGIN OF ty_ref,
+             entity TYPE c LENGTH 30,
+             target TYPE c LENGTH 30,
+           END OF ty_ref.
+    DATA lt_own  TYPE HASHED TABLE OF string WITH UNIQUE KEY table_line.
+    DATA lt_used TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    DATA lt_refs TYPE STANDARD TABLE OF ty_ref WITH EMPTY KEY.
+    DATA lr_root TYPE RANGE OF devclass.
+    DATA lr_tree TYPE RANGE OF devclass.
+    lr_root = VALUE #( FOR lv_root IN subtree( p_all ) ( sign = 'I' option = 'EQ' low = lv_root ) ).
+    lr_tree = VALUE #( FOR lv_pack IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    SELECT object, obj_name FROM tadir
+      WHERE pgmid = 'R3TR' AND devclass IN @lr_tree AND delflag = @space
+        AND object IN ('DDLS','CLAS','INTF','TABL','VIEW','DTEL','DOMA','TTYP')
+      INTO TABLE @DATA(lt_dir).
+    CHECK lt_dir IS NOT INITIAL.
+    LOOP AT lt_dir INTO DATA(ls_dir).
+      INSERT CONV string( ls_dir-obj_name ) INTO TABLE lt_own.
+    ENDLOOP.
+    " CDS entities of the own DDL sources (the entity name may differ from the source name)
+    SELECT objectname FROM ddldependency
+      FOR ALL ENTRIES IN @lt_dir
+      WHERE ddlname = @lt_dir-obj_name AND state = 'A' AND objecttype = 'STOB'
+      INTO TABLE @DATA(lt_own_entities).
+    LOOP AT lt_own_entities INTO DATA(lv_own_entity).
+      DATA(lv_own_name) = to_upper( CONV string( lv_own_entity ) ).
+      INSERT lv_own_name INTO TABLE lt_own.
+    ENDLOOP.
+
+    " CDS entities outside the project and what they use
+    SELECT obj_name, devclass FROM tadir
+      WHERE pgmid = 'R3TR' AND object = 'DDLS' AND delflag = @space AND devclass NOT IN @lr_root
+        AND ( obj_name LIKE 'Z%' OR obj_name LIKE 'Y%' )
+      INTO TABLE @DATA(lt_cds).
+    IF lt_cds IS NOT INITIAL.
+      SELECT ddlname, objectname FROM ddldependency
+        FOR ALL ENTRIES IN @lt_cds
+        WHERE ddlname = @lt_cds-obj_name AND state = 'A' AND objecttype = 'STOB'
+        INTO TABLE @DATA(lt_cds_entities).
+    ENDIF.
+    IF lt_cds_entities IS NOT INITIAL.
+      DATA(lt_sources) = VALUE string_table( ( `DDCDS_FROMCLAUSE|BASE_OBJ_NAME` ) ( `DDCDS_ASSOC_DEF|ASSOC_TARGET` ) ).
+      LOOP AT lt_sources INTO DATA(lv_source).
+        SPLIT lv_source AT '|' INTO DATA(lv_table) DATA(lv_field).
+        DATA(lv_fields) = |ENTITY_NAME AS ENTITY, { lv_field } AS TARGET|.
+        TRY.
+            SELECT (lv_fields) FROM (lv_table)
+              FOR ALL ENTRIES IN @lt_cds_entities
+              WHERE entity_name = @lt_cds_entities-objectname AND as4local = 'A'
+              APPENDING CORRESPONDING FIELDS OF TABLE @lt_refs.
+          CATCH cx_sy_dynamic_osql_error.
+            CONTINUE.   " table not on this release
+        ENDTRY.
+      ENDLOOP.
+      SELECT strucobjn, value FROM ddfieldanno
+        FOR ALL ENTRIES IN @lt_cds_entities
+        WHERE strucobjn = @lt_cds_entities-objectname AND name LIKE '%ENTITY.NAME'
+        INTO TABLE @DATA(lt_annos).
+      LOOP AT lt_annos INTO DATA(ls_anno).
+        APPEND VALUE #( entity = ls_anno-strucobjn
+                        target = to_upper( replace( val = condense( CONV string( ls_anno-value ) ) sub = `'` with = `` occ = 0 ) ) )
+          TO lt_refs.
+      ENDLOOP.
+    ENDIF.
+    LOOP AT lt_refs INTO DATA(ls_ref).
+      DATA(lv_target) = to_upper( condense( CONV string( ls_ref-target ) ) ).
+      CHECK line_exists( lt_own[ table_line = lv_target ] ).
+      READ TABLE lt_cds_entities INTO DATA(ls_cds_entity) WITH KEY objectname = ls_ref-entity.
+      CHECK sy-subrc = 0.
+      READ TABLE lt_cds INTO DATA(ls_cds) WITH KEY obj_name = ls_cds_entity-ddlname.
+      CHECK sy-subrc = 0.
+      INSERT |DDLS { ls_cds-obj_name } (package { ls_cds-devclass }) uses { lv_target }| INTO TABLE lt_used.
+    ENDLOOP.
+
+    " ABAP: where-used index of types; the include leads to its main object (class pool ZCL_X====CCAU)
+    DATA lt_xkeys TYPE STANDARD TABLE OF eu_lname WITH EMPTY KEY.
+    lt_xkeys = VALUE #( FOR ls_xkey IN lt_dir ( CONV #( ls_xkey-obj_name ) ) ).
+    SELECT name, include FROM wbcrossgt
+      FOR ALL ENTRIES IN @lt_xkeys
+      WHERE otype = 'TY' AND name = @lt_xkeys-table_line
+      INTO TABLE @DATA(lt_xref).
+    DATA lt_mains TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    LOOP AT lt_xref INTO DATA(ls_xref).
+      SPLIT ls_xref-include AT '=' INTO DATA(lv_main) DATA(lv_rest).
+      CHECK lv_main IS NOT INITIAL AND NOT line_exists( lt_mains[ table_line = lv_main ] ).
+      INSERT lv_main INTO TABLE lt_mains.
+      SELECT SINGLE object, obj_name, devclass FROM tadir
+        WHERE pgmid = 'R3TR' AND obj_name = @lv_main AND object IN ('CLAS','INTF','PROG','BDEF','DDLS')
+          AND delflag = @space AND devclass NOT IN @lr_root
+        INTO @DATA(ls_user).
+      CHECK sy-subrc = 0.
+      INSERT |{ ls_user-object } { ls_user-obj_name } (package { ls_user-devclass }) uses { ls_xref-name }| INTO TABLE lt_used.
+    ENDLOOP.
+
+    CHECK lt_used IS NOT INITIAL.
+    LOOP AT lt_used INTO DATA(lv_used) TO 5.
+      r = COND #( WHEN r IS INITIAL THEN lv_used ELSE |{ r }, { lv_used }| ).
+    ENDLOOP.
+    r = |{ lines( lt_used ) } object(s): { r }{ COND string( WHEN lines( lt_used ) > 5 THEN `, ...` ) }|.
+  ENDMETHOD.
+
+
+  METHOD foreign_blockers.
+    " activation errors of objects outside the root tree P_ALL ("E DDL Source ZC_X could not be
+    " activated"): they use an object of the project that is not there (yet) - often of another
+    " product that uses this one. One visible row per object (ACT_FOREIGN) with the missing entities
+    " the log names ("Entity 'ZI_Y' ... not found"), instead of only the abapGit details
+    DATA lt_missing TYPE string_table.
+    DATA lr_root TYPE RANGE OF devclass.
+    LOOP AT it_messages INTO DATA(lv_message).
+      FIND PCRE `(?-x)Entity '([^']+)'.* not found` IN lv_message SUBMATCHES DATA(lv_missing).
+      IF sy-subrc = 0.
+        lv_missing = to_upper( lv_missing ).
+        IF NOT line_exists( lt_missing[ table_line = lv_missing ] ).
+          APPEND lv_missing TO lt_missing.
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT it_messages INTO lv_message.
+      FIND PCRE `(?-x)^[EA]\s.* (\S+) could not be activated` IN lv_message SUBMATCHES DATA(lv_object).
+      CHECK sy-subrc = 0.
+      IF lr_root IS INITIAL.
+        lr_root = VALUE #( FOR lv_root IN subtree( p_all ) ( sign = 'I' option = 'EQ' low = lv_root ) ).
+      ENDIF.
+      SELECT SINGLE object, devclass FROM tadir
+        WHERE pgmid = 'R3TR' AND obj_name = @lv_object AND object <> 'DEVC' AND delflag = @space
+        INTO @DATA(ls_dir).
+      CHECK sy-subrc = 0 AND ls_dir-devclass NOT IN lr_root.
+      CHECK NOT line_exists( mt_issues[ category = 'ACT_FOREIGN' obj_name = CONV sobj_name( lv_object ) ] ).
+      add( i_prio = 2 i_kind = c_install i_category = 'ACT_FOREIGN' i_object = ls_dir-object
+           i_name = CONV #( lv_object ) i_devclass = ls_dir-devclass i_warn = abap_true
+           i_info = |{ ls_dir-object } { lv_object } (package { ls_dir-devclass }, outside { p_all }) cannot be | &&
+                    |activated{ COND string( WHEN lt_missing IS NOT INITIAL
+                                             THEN |: it uses { concat_lines_of( table = lt_missing sep = `, ` ) } - | &&
+                                                  |not installed (yet)| ) }. It blocks the activation of { i_repo } | &&
+                    |({ i_name }): uninstall the product of package { ls_dir-devclass } first and install it again | &&
+                    |after this project| ).
     ENDLOOP.
   ENDMETHOD.
 
@@ -8632,6 +8866,14 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lt_steps IS INITIAL AND ( i_finished = abap_true OR lt_open IS INITIAL ).
       RETURN.
     ENDIF.
+    " objects outside the project that could not be activated (ACT_FOREIGN): the cause, named here too
+    DATA lt_foreign TYPE string_table.
+    LOOP AT lt_all INTO DATA(ls_foreign) WHERE category = 'ACT_FOREIGN'.
+      DATA(lv_foreign) = |{ ls_foreign-object } { ls_foreign-obj_name } (package { ls_foreign-devclass })|.
+      IF NOT line_exists( lt_foreign[ table_line = lv_foreign ] ).
+        APPEND lv_foreign TO lt_foreign.
+      ENDIF.
+    ENDLOOP.
     add( i_prio = 1 i_kind = c_install i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
          i_info = COND string(
            WHEN lt_steps IS NOT INITIAL
@@ -8641,7 +8883,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                   |back (line endings, byte order mark, missing fields such as PACKKIND) - serialize | &&
                                   |them with abapGit and push again| )
            ELSE |Not complete: the run stopped after { i_rounds } round(s) without further progress; still open: | &&
-                |{ concat_lines_of( table = lt_open sep = `; ` ) }| ) ).
+                |{ concat_lines_of( table = lt_open sep = `; ` ) }| ) &&
+           COND string( WHEN lt_foreign IS NOT INITIAL
+                        THEN |. Blocked by object(s) outside the project (rows ACT_FOREIGN): | &&
+                             |{ concat_lines_of( table = lt_foreign sep = `, ` ) }| ) ).
     " an error of the run: red row, red summary - the goal was not reached
     mt_issues[ lines( mt_issues ) ]-status = c_failed.
   ENDMETHOD.
