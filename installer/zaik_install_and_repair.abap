@@ -2660,7 +2660,9 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
       ENDLOOP.
-      LOOP AT mt_issues ASSIGNING <ls_uninst> WHERE action IS NOT INITIAL.
+      " the rest once; a step that failed in this round keeps its error (no second call that would
+      " overwrite it, e.g. with "Up to date" after a half-done first call) - the next round detects again
+      LOOP AT mt_issues ASSIGNING <ls_uninst> WHERE action IS NOT INITIAL AND status <> c_failed.
         fix( EXPORTING i_test = p_test CHANGING cs_issue = <ls_uninst> ).   " skips what is done
       ENDLOOP.
       IF p_test = abap_false.
@@ -2692,7 +2694,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
-    LOOP AT mt_issues ASSIGNING <ls_issue> WHERE action IS NOT INITIAL.
+    " the rest once; a step that failed in this round keeps its error (see above)
+    LOOP AT mt_issues ASSIGNING <ls_issue> WHERE action IS NOT INITIAL AND status <> c_failed.
       fix( EXPORTING i_test = p_test CHANGING cs_issue = <ls_issue> ).   " skips what is done
     ENDLOOP.
     IF p_test = abap_false.
