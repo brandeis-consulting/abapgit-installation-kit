@@ -2575,7 +2575,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD detect.
-    " Prio 0 - the kit itself: this report up to date (KIT_OUTDATED), its package (KIT_UPDATE)
+    " Prio 0 - the kit itself: this report up to date (KIT_OUTDATED, warning), its tools (KIT_UPDATE)
     find_kit( ).
     IF p_kitonl = abap_true.
       RETURN.
@@ -2631,9 +2631,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD fix_all.
     " the kit's package first: the launchpad and SU24 steps (install and uninstall) call its app deployer
-    " (KIT_OUTDATED, the report itself, comes alone: then nothing else is detected)
     LOOP AT mt_issues ASSIGNING FIELD-SYMBOL(<ls_kit>)
-         WHERE ( category = 'KIT_OUTDATED' OR category = 'KIT_UPDATE' ) AND action IS NOT INITIAL.
+         WHERE category = 'KIT_UPDATE' AND action IS NOT INITIAL.
       fix( EXPORTING i_test = p_test CHANGING cs_issue = <ls_kit> ).
     ENDLOOP.
 
@@ -2988,6 +2987,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `ignores the flag for entries locked in an open request) and records the object in ` &&
                                  `P_TRKORR, so a transport carries the object instead of its deletion. Long-term: abapGit ` &&
                                  `no longer treats it as missing. Reversible: delete the object.`
+      ELSE `` ).
+    " (split into several SWITCH statements: one statement this long is too long for abaplint)
+    CHECK r IS INITIAL.
+    r = SWITCH #( i_category
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
                                  `excludes packages for newer releases. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay).`
@@ -3085,6 +3088,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `apps with the same IDs (derived from catalog, semantic object and action), so the ` &&
                                  `references work again without changes. Apps created by an older kit had random IDs: ` &&
                                  `their references stay broken (see LP_BROKEN_REF).`
+      ELSE `` ).
+    CHECK r IS INITIAL.
+    r = SWITCH #( i_category
       WHEN 'CONTENT'        THEN `Hint only: which service bindings and job catalogs below the root package have ` &&
                                  `deployment data in the installation descriptor (keys apps and jobCatalogs: launchpad ` &&
                                  `app, SU24 values) - read the descriptor to see what is created. Catalog titles come ` &&
@@ -7401,7 +7407,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " rest of the root tree (Fiori and authorization content); the empty root package stays for a new installation.
     DATA lt_waiting TYPE string_table.
 
-    " the kit itself first (KIT_OUTDATED, KIT_UPDATE): the app deployer removes the launchpad content
+    " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
     find_kit( ).
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
