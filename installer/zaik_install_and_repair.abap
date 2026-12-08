@@ -730,7 +730,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_follow  TYPE string VALUE `Follow-up`,
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
-               c_version TYPE string VALUE `1.1.0`,
+               c_version TYPE string VALUE `0.2.0`,   " Beta
                " package of the former BAdI contract (enhancement spot ZAIK_DEPLOYMENT_DESCRIPTORS,
                " interfaces ZIF_AIK_*) that earlier kit versions installed - removed by UNINST_AIK
                c_aik_package TYPE devclass VALUE 'ZAIK',
@@ -8139,7 +8139,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " dialog: the list above, the details of the chosen row below (screen 2000, see LIST_OUTPUT)
     go_list = me.
-    t_list = |ABAP Installation Kit { c_version } - { mv_verdict }|.
+    t_list = |ABAP Installation Kit { c_version } Beta - { mv_verdict }|.
     CALL SELECTION-SCREEN 2000.
     IF mo_dock IS BOUND.
       mo_dock->free( EXCEPTIONS OTHERS = 1 ).
@@ -8166,7 +8166,7 @@ CLASS lcl_kit IMPLEMENTATION.
     mo_alv->get_functions( )->set_all( abap_true ).
     " the verdict first: all fine (green), steps open (yellow) or errors (red) - details in the summary row
     mo_alv->get_display_settings( )->set_list_header(
-      |ABAP Installation Kit { c_version } - { mv_verdict }|
+      |ABAP Installation Kit { c_version } Beta - { mv_verdict }|
    && COND string( WHEN mv_executed = abap_true THEN ` (steps executed)` )
    && | - { lines( mt_issues ) } row(s)| ).
     mo_alv->get_display_settings( )->set_striped_pattern( abap_true ).

@@ -97,7 +97,7 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
 Nothing to do: every run pulls the kit's repository `$ZAIK` first (`KIT_UPDATE`). When a newer version came in, the
 warning `KIT_OUTDATED` says so: the run goes on with the version loaded at its start – start again to use the new one.
 
-**From the pasted v1.0.0:** a report `ZAIK_INSTALL_AND_REPAIR` pasted into `$TMP` updates itself the same way: its
+**From the pasted 0.1 Beta** (its result list shows `1.0.0`): a report `ZAIK_INSTALL_AND_REPAIR` pasted into `$TMP` updates itself the same way: its
 next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. Start it again afterwards.
 [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) stays a copy of
 [`src/zaik_install_and_repair.prog.abap`](../src/zaik_install_and_repair.prog.abap) for these systems.

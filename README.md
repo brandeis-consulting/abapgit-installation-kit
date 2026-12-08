@@ -3,11 +3,14 @@
 **Install a project that consists of one or more abapGit repositories into an ABAP development system in one run –
 and remove it again – safely, repeatably and recorded in your transport request.**
 
+Beta: feedback and bug reports are welcome as [GitHub issues](https://github.com/brandeis-consulting/abapgit-installation-kit/issues).
+
 ## Quickstart: install a project
 
 Install a project that ships an installation descriptor (e.g. the ABAP Processing Center) in four steps.
 Requirements: an on-premise or private cloud ABAP system with the
-[abapGit developer version](docs/abapgit-developer-version.md).
+[abapGit developer version](docs/abapgit-developer-version.md) (installed with `ZABAPGIT_STANDALONE`), which then
+installs the kit.
 
 1. **Install the kit with abapGit:** run `ZABAPGIT` → *New Online* → URL
    `https://github.com/brandeis-consulting/abapgit-installation-kit`, new local package `$ZAIK`, branch `main` →
@@ -62,6 +65,13 @@ real mode needs the go `P_GO` and runs all steps, the critical ones included. Be
 other kit run is active; a reinstall installs only after a green or yellow uninstall. Each kit run lands in the
 run log (`ZAIK_RUN`) with the regression run as parent, the job spool lists the verdicts. Use it only on
 sandboxes and development systems you own.
+
+## Limitations
+
+- Tested on the SAP S/4HANA 2023 and 2025 developer trials (on-premise). Other releases and private cloud
+  systems are expected to work but are not tested yet.
+- Beta: the screen, the descriptor format and the run log may still change; the CHANGELOG marks what you must act on
+  with `[BREAKING]`.
 
 ## More
 

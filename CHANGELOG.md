@@ -2,12 +2,12 @@
 
 Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must act.
 
-## v1.1.0 – unreleased
+## v0.2.0 (Beta) – unreleased
 
 * [BREAKING] The kit is installed as abapGit repository: `ZABAPGIT` → New Online →
   `https://github.com/brandeis-consulting/abapgit-installation-kit`, package `$ZAIK`. The report lives in
   `src/` (#79); every run pulls it first (`KIT_UPDATE`), `KIT_OUTDATED` says when a new version came in. A
-  report pasted into `$TMP` (v1.0.0) is moved into `$ZAIK` by its next run; `installer/zaik_install_and_repair.abap`
+  report pasted into `$TMP` (0.1 Beta) is moved into `$ZAIK` by its next run; `installer/zaik_install_and_repair.abap`
   stays a copy for these systems
 
 * `ROOT_LANG`: a root package with another language version no longer stops the run - a CRITICAL step sets it
@@ -20,9 +20,10 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   classes `ZCL_AIK_DESCRIPTOR`, `ZCL_AIK_RUN_LOG` and `ZCL_AIK_ABAPGIT` in `$ZAIK` - the report no longer runs
   without its repository
 
-## v1.0.0 – unreleased (on main since 2026-12-08, no tag yet)
+## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 
-First version with a version number (`c_version` in the report, shown in the result list).
+First version with a version number (`c_version` in the report, shown in the result list). Its report
+shows `1.0.0`: the versions were renamed to 0.x Beta afterwards.
 
 + Descriptor key `uninstallable` (`false`: the screen offers no uninstall)
 + `UNINST_COLLECT`: objects locked in another open request of your own are merged into `P_TRKORR` (SE09 function,
