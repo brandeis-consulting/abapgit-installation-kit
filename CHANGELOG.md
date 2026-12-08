@@ -14,6 +14,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   (package API, recorded in `P_TRKORR`, only with a go)
 ! Uninstall of all repositories: locks on Fiori and authorization content outside the repository trees
   (root tree) are found before anything is deleted (`UNINST_LOCKED`, `UNINST_COLLECT`)
++ `ZAIK_REGRESSION`: regression run of a project (install, uninstall, reinstall) as background job, test run
+  by default, real modes only with a go; kit runs logged with it as parent (#67)
 
 ## v1.0.0 – unreleased (on main since 2026-12-08, no tag yet)
 

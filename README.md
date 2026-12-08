@@ -54,6 +54,15 @@ tool – usable on its own for single apps without an installable project.
 
 F1 on every field explains what happens, whether it is critical, reversible and transported.
 
+## Regression run
+
+`ZAIK_REGRESSION` installs, uninstalls or reinstalls a whole project without dialog, as a background job
+by default - for a sandbox check of your installation set, run by hand or scheduled. Test run is the default; a
+real mode needs the go `P_GO` and runs all steps, the critical ones included. Before a real mode it checks that no
+other kit run is active; a reinstall installs only after a green or yellow uninstall. Each kit run lands in the
+run log (`ZAIK_RUN`) with the regression run as parent, the job spool lists the verdicts. Use it only on
+sandboxes and development systems you own.
+
 ## More
 
 - [Install a project](docs/install-a-project.md) – the screen, reading the result, uninstall, updating the kit,
