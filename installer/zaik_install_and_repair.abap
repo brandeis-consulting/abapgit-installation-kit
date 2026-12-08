@@ -7982,6 +7982,24 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_left = lv_kept AND mv_critical = abap_true AND lr_tree IS NOT INITIAL.
       remove_flagged_tadir( lr_tree ).
     ENDIF.
+    " packages the purge deleted: a package that records no changes may keep its directory entry
+    " R3TR DEVC without TDEVC (UX test on 2025): an orphan for the next run. When no open request
+    " records the deletion, the entry goes via the official API (TR_TADIR_INTERFACE)
+    LOOP AT lr_tree INTO DATA(ls_tree_pkg).
+      CHECK package_exists( ls_tree_pkg-low ) = abap_false.
+      DATA(lv_pkg_name) = CONV sobj_name( ls_tree_pkg-low ).
+      CHECK tadir_exists( i_object = 'DEVC' i_name = lv_pkg_name ) = abap_true.
+      SELECT SINGLE @abap_true FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
+        WHERE e~pgmid = 'R3TR' AND e~object = 'DEVC' AND e~obj_name = @lv_pkg_name AND h~trstatus IN ('D','L')
+        INTO @DATA(lv_pkg_open).
+      IF sy-subrc <> 0.
+        " a refusal leaves the entry as it was: no reason to fail the purge
+        DATA(lv_failed_before) = mv_failed.
+        delete_tadir( i_object = 'DEVC' i_name = lv_pkg_name i_test = abap_false ).
+        mv_failed = lv_failed_before.
+      ENDIF.
+      CLEAR lv_pkg_open.
+    ENDLOOP.
     IF lv_left > 0 AND lv_left = lv_kept.
       " the delete passes tried the kept objects too: their refusal is expected, not an error
       r = |{ lv_before - lv_left } object(s) deleted, { lv_left } authorization object(s) kept for roles | &&

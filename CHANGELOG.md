@@ -37,6 +37,8 @@ First version with a version number (`c_version` in the report, shown in the res
 ! The uninstall purge of a repository without objects checks that its packages and registration are
   gone: a package locked in another request is an error with the request, not 15 rounds of "removed"
 ! `REPO_TAKEOVER` says "differs in the system (last changed by …)" instead of "changed in the system by …"
+! The uninstall removes the directory entry (`R3TR DEVC`) of a deleted package that records no changes;
+  before, it was left over and the next run saw an orphan
 ! The uninstall row no longer says "0 object(s) deleted" after a purge
 ! Content and deployment data are read again after a round that pulled
 ! Static SQL in `set_language_version`; quoted names in `delete_object_tables`
