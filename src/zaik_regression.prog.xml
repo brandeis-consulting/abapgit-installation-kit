@@ -30,6 +30,12 @@
     </item>
     <item>
      <ID>S</ID>
+     <KEY>P_GITDST</KEY>
+     <ENTRY>Git destination (private)</ENTRY>
+     <LENGTH>33</LENGTH>
+    </item>
+    <item>
+     <ID>S</ID>
      <KEY>P_TEST</KEY>
      <ENTRY>Test run (changes nothing)</ENTRY>
      <LENGTH>34</LENGTH>

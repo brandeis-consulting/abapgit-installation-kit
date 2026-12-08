@@ -1128,8 +1128,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS save IMPORTING it_before TYPE tt_issue OPTIONAL
                            i_running TYPE abap_bool DEFAULT abap_false
                            i_round   TYPE i DEFAULT 0.
-    METHODS log_type_ok IMPORTING i_tab TYPE tabname i_length TYPE i
-                        RETURNING VALUE(r) TYPE abap_bool.
 
     METHODS display.
     METHODS fill_rows.
