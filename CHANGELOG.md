@@ -27,6 +27,8 @@ First version with a version number (`c_version` in the report, shown in the res
 ! `PKG_TEXT` repeated in every round when the logon language differed from the package's original language
 ! Uninstall without a request in packages that record changes stops before anything is deleted (`NO_REQUEST`);
   before, abapGit kept an object lock and the next round failed with "MSAG … is open or being edited by a user"
+! The first run that updates the run log tables (`KIT_UPDATE`) no longer dumps when it saves its log
+  (`DDIC_TYPELENG_INCONSISTENT`): that run keeps its rows out of the log, the next run writes them
 ! The uninstall row no longer says "0 object(s) deleted" after a purge
 ! Content and deployment data are read again after a round that pulled
 ! Static SQL in `set_language_version`; quoted names in `delete_object_tables`

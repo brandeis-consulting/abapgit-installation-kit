@@ -1646,6 +1646,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS save IMPORTING it_before TYPE tt_issue OPTIONAL
                            i_running TYPE abap_bool DEFAULT abap_false
                            i_round   TYPE i DEFAULT 0.
+    METHODS log_type_ok IMPORTING i_tab TYPE tabname i_length TYPE i
+                        RETURNING VALUE(r) TYPE abap_bool.
 
     METHODS display.
     METHODS fill_rows.
@@ -7489,7 +7491,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
     DATA(lv_result) = ``.
     CLEAR mv_failed.
-    GET TIME STAMP FIELD DATA(lv_step_start).
+    DATA lv_step_start TYPE timestampl.
+    GET TIME STAMP FIELD lv_step_start.
     mv_critical = xsdbool( i_test = abap_false AND is_critical( cs_issue-category ) = abap_true ).
     CASE cs_issue-category.
       WHEN 'PKG_MISSING'.
@@ -7595,7 +7598,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDCASE.
 
     CLEAR mv_critical.
-    GET TIME STAMP FIELD DATA(lv_step_end).
+    DATA lv_step_end TYPE timestampl.
+    GET TIME STAMP FIELD lv_step_end.
     " duration apart from TY_ISSUE: its structure is the memory export others import (contract)
     DATA(ls_duration) = VALUE ty_duration(
       key      = |{ cs_issue-category } { cs_issue-obj_name }|
@@ -8904,16 +8908,51 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                THEN VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-duration OPTIONAL ) ) ).
       MOVE-CORRESPONDING ls_item TO <ls_item>.
     ENDLOOP.
+    " a run that pulls the run log tables themselves (KIT_UPDATE with a new field) holds a type in this
+    " session whose length differs from the runtime dictionary: INSERT would dump
+    " (DDIC_TYPELENG_INCONSISTENT, not catchable). Then that table is not written in this run - the
+    " next run writes it again
+    DATA(lv_head_ok) = log_type_ok( i_tab = c_run_tab
+                                    i_length = cl_abap_typedescr=>describe_by_data( <ls_head> )->length ).
+    DATA(lo_items) = CAST cl_abap_tabledescr( cl_abap_typedescr=>describe_by_data( <lt_items> ) ).
+    DATA(lv_items_ok) = log_type_ok( i_tab = c_item_tab i_length = lo_items->get_table_line_type( )->length ).
+    CHECK lv_head_ok = abap_true.
+    IF lv_items_ok = abap_false.
+      ASSIGN COMPONENT 'SUMMARY' OF STRUCTURE <ls_head> TO FIELD-SYMBOL(<lv_summary>).
+      IF sy-subrc = 0.
+        <lv_summary> = |{ c_item_tab } changed during this run (kit update): its rows are not saved, the next | &&
+                       |run saves them. { lv_summary }|.
+      ENDIF.
+    ENDIF.
     TRY.
         " a click on a row saves the run again: same run, new state
-        DELETE FROM (c_item_tab) WHERE run_id = @mv_run_id.
+        IF lv_items_ok = abap_true.
+          DELETE FROM (c_item_tab) WHERE run_id = @mv_run_id.
+        ENDIF.
         DELETE FROM (c_run_tab) WHERE run_id = @mv_run_id.
         INSERT (c_run_tab) FROM @<ls_head>.
-        INSERT (c_item_tab) FROM TABLE @<lt_items>.
+        IF lv_items_ok = abap_true.
+          INSERT (c_item_tab) FROM TABLE @<lt_items>.
+        ENDIF.
         COMMIT WORK.
       CATCH cx_sy_dynamic_osql_error.
         ROLLBACK WORK.
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD log_type_ok.
+    " length of the row type in this session = length in the runtime dictionary (nametab)
+    DATA ls_x030l TYPE x030l.
+    CALL FUNCTION 'DDIF_NAMETAB_GET'
+      EXPORTING
+        tabname   = i_tab
+      IMPORTING
+        x030l_wa  = ls_x030l
+      EXCEPTIONS
+        not_found = 1
+        OTHERS    = 2.
+    r = xsdbool( sy-subrc = 0 AND CONV i( ls_x030l-tablen ) = i_length ).
   ENDMETHOD.
 
 
