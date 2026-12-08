@@ -150,6 +150,8 @@
 *&                of another user (or of yours without P_TRKORR): error,
 *&                the uninstall does nothing at all; the row says which
 *&                request to release or merge (SE09), names duplicates
+*&  REPO_SYNTAX   after a pull: class, interface or program of the
+*&                repository with a syntax error (error, names the line)
 *&  UNINST_COLLECT objects locked in your own other open request: it is
 *&                merged into P_TRKORR (SE09 API TR_MERGE_REQUESTS, only
 *&                when it holds nothing outside the project)
@@ -323,7 +325,10 @@
 *& of a caller), ZAIK_RUN_ITEM one row per finding (STATUS
 *& OPEN/HINT/TESTED/DONE/ERROR/WARNING, KIND, CATEGORY, object, package,
 *& INFO = what is wrong and why it matters, ACTION = the repair the
-*& report offers, RESULT = result of test run or repair). Evaluated by
+*& report offers, RESULT = result of test run or repair, DURATION_MS =
+*& run time of an executed step). Written during the run: the head at
+*& the start, the rows after every round - a run without FINISHED_AT
+*& that no longer runs stopped there (dump). Evaluated by
 *& SQL, e.g. by an AI assistant. The findings are also exported to memory ID
 *& ZAIK_INSTALL_AND_REPAIR (IMPORT issues ... after SUBMIT).
 *& P_NODISP runs without ALV (for SUBMIT from tests).
@@ -1161,6 +1166,7 @@ CLASS lcl_kit DEFINITION FINAL.
              action   TYPE c LENGTH 30,
              result_text TYPE c LENGTH 255,
              risk     TYPE c LENGTH 8,
+             duration_ms TYPE i,
            END OF ty_run_item,
            BEGIN OF ty_repo,
              step     TYPE i,
@@ -1438,6 +1444,12 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_kit_read  TYPE abap_bool.
     DATA mv_kit_error TYPE string.
     DATA mv_started   TYPE timestampl.
+    " milliseconds per executed step ("CATEGORY NAME"; the last execution counts) for the run log
+    TYPES: BEGIN OF ty_duration,
+             key      TYPE string,
+             duration TYPE i,
+           END OF ty_duration.
+    DATA mt_durations TYPE HASHED TABLE OF ty_duration WITH UNIQUE KEY key.
     DATA mv_run_id    TYPE sysuuid_x16.
     METHODS deployer IMPORTING is_content TYPE ty_content
                                i_uninst   TYPE abap_bool DEFAULT abap_false
@@ -1533,10 +1545,17 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS add_summary.
     " plan block at the top (read only): repositories, catalogs, apps and job catalogs with their state
     METHODS add_plan.
+    METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
+                              i_verb TYPE csequence RETURNING VALUE(r) TYPE string.
     " installation via the abapGit API
     METHODS repo_catalog RETURNING VALUE(rt) TYPE tt_repo.
     " the project's object names from the file lists of the registered repositories (S_PREF)
-    METHODS derive_object_names.
+    METHODS derive_object_names IMPORTING i_keys_only TYPE abap_bool DEFAULT abap_false.
+    "! #83: the object is in the file list of a registered repository
+    METHODS repo_delivers IMPORTING i_object TYPE csequence i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    " type and name ("SUSH ZNAME") of every object the registered repositories deliver, sorted
+    DATA mt_repo_keys      TYPE string_table.
+    DATA mv_repo_keys_read TYPE abap_bool.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
@@ -1583,6 +1602,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS remove_flagged_tadir IMPORTING it_tree TYPE ty_devclass_range RETURNING VALUE(r) TYPE i.
     METHODS find_deletion_flag.
     METHODS find_foreign_locks.
+    "! #80: syntax check of the classes, interfaces and programs of a repository after its pull
+    METHODS repo_syntax IMPORTING i_package TYPE devclass.
     METHODS tree_locks IMPORTING i_package TYPE devclass
                        EXPORTING et_own     TYPE string_table
                                  e_foreign  TYPE abap_bool
@@ -1618,7 +1639,11 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS is_error IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS is_restart IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
     METHODS fail IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
-    METHODS save.
+    "! Run log. I_RUNNING: written during the run (head at the start, rows after every round), so a
+    "! run that dumps leaves a record - FINISHED_AT stays empty until the end
+    METHODS save IMPORTING it_before TYPE tt_issue OPTIONAL
+                           i_running TYPE abap_bool DEFAULT abap_false
+                           i_round   TYPE i DEFAULT 0.
 
     METHODS display.
     METHODS fill_rows.
@@ -2125,6 +2150,8 @@ CLASS lcl_kit IMPLEMENTATION.
     GET TIME STAMP FIELD mv_started.
     " inventory before anything happens - also for a run that stops early (blocker, restart)
     mv_obj_start = count_objects( ).
+    " run log head right away (checklist #71): a run that dumps still leaves its record
+    save( i_running = abap_true ).
 
     " one run at a time per system, test runs included (they read a state the other run changes)
     DATA(lv_holder) = lock_run( ).
@@ -2256,10 +2283,11 @@ CLASS lcl_kit IMPLEMENTATION.
         " keep what the previous round repaired or tried
         LOOP AT mt_issues INTO DATA(ls_done)
              WHERE result IS NOT INITIAL OR category = 'PULL_LOG' OR category = 'UNINST_LOG' OR category = 'LOG_DETAIL'
-                OR category = 'UNINST_LP_REF'.
+                OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX'.
           APPEND ls_done TO lt_history.
         ENDLOOP.
         CLEAR mt_issues.
+        CLEAR mv_repo_keys_read.
       ENDIF.
       " the project's object names (checks outside the package tree): from the repositories, every
       " round - a repository registered in the previous round counts from now on
@@ -2285,6 +2313,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       mv_executed = abap_true.
       fix_all( ).
+      save( it_before = lt_history i_running = abap_true i_round = lv_round ).
       " installation: a round that changed something (a pull brings service bindings and job
       " catalogs) - content and deployment data are read again in the next round, otherwise apps of
       " a repository pulled after round 1 are missed (#24). An uninstall keeps what it read before
@@ -2471,6 +2500,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_blocked) = abap_false.    " a blocker (priority 0) stopped the run
     DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
+    DATA(lv_first) = ``.    " the first red row: the summary names it (#73)
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
@@ -2487,6 +2517,9 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_go += 1.
       ELSEIF is_error( ls_issue ) = abap_true.
         lv_error += 1.
+        IF lv_first IS INITIAL OR ls_issue-category = 'NOT_FINISHED'.
+          lv_first = |{ ls_issue-category } { ls_issue-obj_name }|.
+        ENDIF.
         IF ls_issue-category = 'NOT_FINISHED'.
           lv_unfinished = abap_true.
         ENDIF.
@@ -2516,13 +2549,15 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_errors   = lv_error.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
-    mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }: | &&
+    mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }| &&
+                 |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
                                 THEN `not complete - the red row NOT_FINISHED says why` &&
                                      COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s) in the red rows| )
                               WHEN lv_blocked = abap_true
                                 THEN |blocked, { lv_error } error(s) - the red row says what to do first|
-                              WHEN lv_error > 0 THEN |{ lv_error } error(s) - see the red rows|
+                              WHEN lv_error > 0 THEN |{ lv_error } error(s) - start with the red row { lv_first }: | &&
+                                                     |it says what to do (column EXPLAIN), then run again|
                               WHEN lv_restart IS NOT INITIAL THEN lv_restart
                               WHEN p_test = abap_true AND lv_steps > 0
                                 THEN |{ lv_steps } step(s) would run| &&
@@ -2540,8 +2575,8 @@ CLASS lcl_kit IMPLEMENTATION.
                               ELSE `all fine` ) &&
                  COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s) outside the kit| ).
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
-                    info = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }| &&
-                           |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
+                    " the next action first (the verdict), the numbers after it (#73)
+                    info = |{ mv_verdict }. | &&
                            |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
                            |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
                            |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
@@ -2549,6 +2584,15 @@ CLASS lcl_kit IMPLEMENTATION.
                            |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
                            |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
            TO mt_issues.
+  ENDMETHOD.
+
+
+  METHOD plan_word.
+    " the state of a plan row in neutral words (#73): there as wanted, or what the run does
+    r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
+                WHEN i_exists = abap_false AND i_want = abap_true  THEN |to be { i_verb }|
+                WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
+                ELSE `removed` ).
   ENDMETHOD.
 
 
@@ -2567,19 +2611,24 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_REPO' object = 'DEVC' obj_name = ls_repo-package
                       status = COND #( WHEN ls_repo-selected = abap_true AND lv_installed = lv_want THEN c_ok
                                        ELSE c_hint )
+                      " an inventory, not an error (#73): short and neutral, the URL in EXPLAIN
                       info = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional`
-                                                              ELSE `required` ) }| &&
-                             |{ COND string( WHEN ls_repo-selected = abap_false THEN `, not selected` ) }): | &&
-                             |{ ls_repo-url } - { COND string( WHEN lv_installed = abap_true THEN `installed`
-                                                                ELSE `not installed` ) }| ) TO lt_plan.
+                                                              ELSE `required` ) }): | &&
+                             COND string( WHEN ls_repo-selected = abap_false
+                                          THEN |not selected, { COND string( WHEN lv_installed = abap_true
+                                                                             THEN `installed` ELSE `not installed` ) }|
+                                          ELSE plan_word( i_exists = lv_installed i_want = lv_want
+                                                          i_noun = `installed` i_verb = `installed` ) )
+                      explain = ls_repo-url ) TO lt_plan.
     ENDLOOP.
     LOOP AT lcl_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
       SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_catalog-id INTO @DATA(lv_catalog).
       DATA(lv_cat_exists) = xsdbool( sy-subrc = 0 ).
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
                       status = COND #( WHEN lv_cat_exists = lv_want THEN c_ok ELSE c_hint )
-                      info = |Catalog { ls_catalog-id } "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
-                             |{ COND string( WHEN lv_cat_exists = abap_true THEN `exists` ELSE `missing` ) }| ) TO lt_plan.
+                      info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
+                             plan_word( i_exists = lv_cat_exists i_want = lv_want i_noun = `exists` i_verb = `created` )
+                      explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
       CLEAR lv_catalog.
     ENDLOOP.
     LOOP AT mt_descriptors INTO DATA(ls_desc).
@@ -2592,8 +2641,8 @@ CLASS lcl_kit IMPLEMENTATION.
         INTO @DATA(lv_su24).
       DATA(lv_su24_exists) = xsdbool( sy-subrc = 0 ).
       DATA(lv_su24_text) = COND string( WHEN ls_su24-object IS INITIAL THEN `no SU24 values`
-                                        ELSE |SU24 { lv_objects } { COND string( WHEN lv_su24_exists = abap_true
-                                                                                 THEN `exist` ELSE `missing` ) }| ).
+                                        ELSE |SU24 values { plan_word( i_exists = lv_su24_exists i_want = lv_want
+                                                                       i_noun = `exist` i_verb = `maintained` ) }| ).
       DATA(lv_su24_ok) = xsdbool( ls_su24-object IS INITIAL OR lv_su24_exists = lv_want ).
       DATA(ls_app) = ls_desc-descriptor-launchpad_app.
       IF ls_app-semantic_object IS NOT INITIAL.
@@ -2605,12 +2654,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  DEFAULT VALUE #( ls_app-texts[ 1 ] OPTIONAL ) ).
         APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_APP' object = ls_desc-object obj_name = ls_desc-obj_name
                         status = COND #( WHEN lv_app_exists = lv_want AND lv_su24_ok = abap_true THEN c_ok ELSE c_hint )
-                        info = |App "{ ls_text-title }{ COND string( WHEN ls_text-subtitle IS NOT INITIAL
-                                                                      THEN | - { ls_text-subtitle }| ) }" | &&
-                               |({ ls_app-ui5_app_id }): BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
-                               |{ ls_app-action } in { ls_app-catalog }; launchpad app | &&
-                               |{ COND string( WHEN lv_app_exists = abap_true THEN `exists` ELSE `missing` ) }, | &&
-                               lv_su24_text ) TO lt_plan.
+                        info = |App "{ ls_text-title }": launchpad app | &&
+                               |{ plan_word( i_exists = lv_app_exists i_want = lv_want i_noun = `exists`
+                                             i_verb = `deployed` ) }, { lv_su24_text }|
+                        explain = |{ ls_app-ui5_app_id }: BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
+                                  |{ ls_app-action } in catalog { ls_app-catalog }, SU24 { lv_objects }| ) TO lt_plan.
         CLEAR lv_app.
       ELSE.
         " a job catalog, or a service binding without launchpad app (SU24 only)
@@ -2620,7 +2668,8 @@ CLASS lcl_kit IMPLEMENTATION.
                         status = COND #( WHEN lv_su24_ok = abap_true THEN c_ok ELSE c_hint )
                         info = |{ COND string( WHEN ls_desc-object = 'SAJC' THEN `Job catalog`
                                                ELSE `Service binding (no launchpad app)` ) } | &&
-                               |{ ls_desc-obj_name }: { lv_su24_text }| ) TO lt_plan.
+                               |{ ls_desc-obj_name }: { lv_su24_text }|
+                        explain = COND #( WHEN lv_objects IS NOT INITIAL THEN |SU24 { lv_objects }| ) ) TO lt_plan.
       ENDIF.
       CLEAR lv_su24.
     ENDLOOP.
@@ -2637,8 +2686,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                           |their service bindings and job catalogs come with the repositories | &&
                                           |(shown after the pull)| ) ) TO lt_plan.
     ENDIF.
+    " the details of the row first, then what the category means
     LOOP AT lt_plan ASSIGNING FIELD-SYMBOL(<ls_plan>).
-      <ls_plan>-explain = explain( <ls_plan>-category ).
+      <ls_plan>-explain = COND #( WHEN <ls_plan>-explain IS INITIAL THEN explain( <ls_plan>-category )
+                                  ELSE |{ <ls_plan>-explain }. { explain( <ls_plan>-category ) }| ).
     ENDLOOP.
     INSERT LINES OF lt_plan INTO mt_issues INDEX 1.
   ENDMETHOD.
@@ -2672,8 +2723,16 @@ CLASS lcl_kit IMPLEMENTATION.
       find_inactive( ).
     ENDIF.
 
-    " Prio 3 - objects: only when packages and installation are in order
-    IF has_blocking( ) = abap_false.
+    " Prio 3 - objects: only when packages and installation are in order. A test run shows the
+    " complete plan (checklist #71): the object checks on the current state as well - what a pull
+    " brings is checked after it in the real run
+    DATA(lv_plan_only) = xsdbool( has_blocking( ) = abap_true AND p_test = abap_true
+                                  AND NOT line_exists( mt_issues[ prio = 0 ] ) ).
+    IF has_blocking( ) = abap_false OR lv_plan_only = abap_true.
+      IF lv_plan_only = abap_true.
+        add( i_prio = 3 i_kind = c_struct i_category = 'POSTPONED' i_object = 'DEVC' i_name = CONV #( p_all )
+             i_info = `Test run: object checks on the current state - what the pulls bring is checked after them` ).
+      ENDIF.
       find_orphan_tadir( ).
       find_drafts_without_tadir( ).
       find_no_package( ).
@@ -2689,7 +2748,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF p_wl = abap_true. find_to_worklist( ). ENDIF.
     ELSE.
       add( i_prio = 3 i_kind = c_struct i_category = 'POSTPONED' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = `Object checks postponed: repair prio 0-2 first (packages, installation), then run again` ).
+           i_info = `Object checks follow once packages and installation are in order (a real run does that by itself)` ).
     ENDIF.
 
     " clean-up of earlier kit versions: package ZAIK (former BAdI contract), outside the project tree
@@ -3041,6 +3100,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `request (the request was released or deleted) via TR_TADIR_INTERFACE. Otherwise CTS ` &&
                                  `still treats the name as recorded: a new package demands change recording, a new ` &&
                                  `object finds no task. Not recorded (nothing to transport). Reversible: not needed.`
+      WHEN 'REPO_SYNTAX'    THEN `Error after a pull: a class, interface or program of the repository has a syntax ` &&
+                                 `error although abapGit reported it as imported. The kit checks every class, ` &&
+                                 `interface and program of the repository after its pull (as the editor does). Fix ` &&
+                                 `the source in the repository (Git), then pull again. Changes nothing.`
       WHEN 'UNINST_COLLECT' THEN `CRITICAL: objects of the repository are locked in another open request of your own. ` &&
                                  `CTS records an object in one request only, so their deletion could not be recorded ` &&
                                  `in P_TRKORR. The step merges that request into P_TRKORR with the SE09 function ` &&
@@ -4773,6 +4836,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_list)  = ``.
     LOOP AT lt_objects INTO DATA(ls_object).
       CHECK fac_target( ls_object-devclass ) IS INITIAL.
+      " delivered by the repository itself: abapGit keeps it, no reason to stop (#83)
+      CHECK repo_delivers( i_object = ls_object-object i_name = ls_object-obj_name ) = abap_false.
       lv_count += 1.
       IF lv_count <= 5.
         lv_list = |{ lv_list } { ls_object-object } { ls_object-obj_name }|.
@@ -5577,7 +5642,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHERE pgmid = 'R3TR' AND object IN ('G4BA','SUSH','UIAC','UIAD','NONT','RONT')
         AND devclass IN @lr_tree AND delflag = @space
       INTO TABLE @DATA(lt_objects).
-    " launchpad apps (UIAD) only from outside the repositories: a project may deliver them by abapGit
+    " an object a repository delivers itself (in its files) stays where abapGit puts it - moved, the
+    " next pull would miss it and create it again (#83). Launchpad apps (UIAD) only from outside the
+    " repositories: a project may deliver them by abapGit
     DATA lr_repo_tree TYPE RANGE OF devclass.
     LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       lr_repo_tree = VALUE #( BASE lr_repo_tree FOR lv_sub IN subtree( CONV #( ls_repo-package ) )
@@ -5585,6 +5652,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     LOOP AT lt_objects INTO DATA(ls_object).
       CHECK ls_object-object <> 'UIAD' OR lr_repo_tree IS INITIAL OR ls_object-devclass NOT IN lr_repo_tree.
+      CHECK repo_delivers( i_object = ls_object-object i_name = ls_object-obj_name ) = abap_false.
       DATA(lv_target) = fac_target( ls_object-devclass ).
       CHECK lv_target IS NOT INITIAL.
       add( i_prio = 1 i_kind = c_struct i_category = 'FIORI_AUTH' i_object = ls_object-object
@@ -5685,16 +5753,33 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD derive_object_names.
     " exact names instead of patterns: every object the repositories deliver (installed or not yet),
-    " so the checks also find them outside the package tree - without a list in the descriptor
+    " so the checks also find them outside the package tree - without a list in the descriptor.
+    " Also type and name of every delivered object (REPO_DELIVERS, #83). I_KEYS_ONLY: S_PREF stays
     DATA lt_names TYPE string_table.
+    CLEAR mt_repo_keys.
+    mv_repo_keys_read = abap_true.
     DATA(lv_pool) = git_pool( ).
     CHECK lv_pool IS NOT INITIAL.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK repo_registered( ls_repo-package ) = abap_true.
-      PERFORM repo_object_names IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token CHANGING lt_names.
+      PERFORM repo_object_names IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
+                                                    CHANGING lt_names mt_repo_keys.
     ENDLOOP.
+    SORT mt_repo_keys.
+    DELETE ADJACENT DUPLICATES FROM mt_repo_keys.
+    CHECK i_keys_only = abap_false.
     s_pref[] = VALUE #( FOR lv_name IN lt_names ( sign = 'I' option = 'EQ' low = lv_name ) ).
+  ENDMETHOD.
+
+
+  METHOD repo_delivers.
+    " the object is in the file list of a registered repository (abapGit serializes it)
+    IF mv_repo_keys_read = abap_false.
+      derive_object_names( abap_true ).
+    ENDIF.
+    READ TABLE mt_repo_keys TRANSPORTING NO FIELDS WITH KEY table_line = |{ i_object } { i_name }| BINARY SEARCH.
+    r = xsdbool( sy-subrc = 0 ).
   ENDMETHOD.
 
 
@@ -5746,11 +5831,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDTRY.
     DATA(lv_failed) = xsdbool( lv_error IS NOT INITIAL OR lo_listener->mv_failures > 0 ).
     add( i_kind = c_install i_category = 'VERIFY_UNIT' i_object = 'DEVC' i_name = CONV #( is_repo-package )
-         i_ok   = xsdbool( lv_failed = abap_false AND lo_listener->mv_methods > 0 )
+         i_ok   = xsdbool( lv_failed = abap_false )
          i_info = COND #( WHEN lv_error IS NOT INITIAL
                             THEN |{ is_repo-name }: unit tests could not run|
                           WHEN lo_listener->mv_methods = 0
-                            THEN |{ is_repo-name }: no unit tests with risk level harmless|
+                            THEN |{ is_repo-name }: 0 unit tests (none with risk level harmless)|
                           WHEN lo_listener->mv_failures = 0
                             THEN |{ is_repo-name }: { lo_listener->mv_methods } unit test(s) passed | &&
                                  |({ lv_classes } test class(es))| &&
@@ -6592,7 +6677,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `ENDFORM.` )
       " names of the objects in the remote repository (file name = object name, '#' for '/')
       ( `FORM repo_object_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                       CHANGING ct_names TYPE string_table.` )
+      ( `                       CHANGING ct_names TYPE string_table ct_keys TYPE string_table.` )
+      ( `  DATA lv_type  TYPE string.` )
       ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA lv_error TYPE string.` )
       ( `  DATA lv_name  TYPE string.` )
@@ -6613,6 +6699,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `    ENDIF.` )
       ( `    TRANSLATE lv_name USING '#/'.` )
       ( `    lv_name = to_upper( lv_name ).` )
+      ( `    SPLIT lv_rest AT '.' INTO lv_type lv_rest.` )
+      ( `    APPEND |{ to_upper( lv_type ) } { lv_name }| TO ct_keys.` )
       ( `    READ TABLE ct_names TRANSPORTING NO FIELDS WITH KEY table_line = lv_name.` )
       ( `    IF sy-subrc <> 0.` )
       ( `      APPEND lv_name TO ct_names.` )
@@ -6997,11 +7085,62 @@ CLASS lcl_kit IMPLEMENTATION.
                     |the kit sets the recording (PKG_RECORD) and pulls again| ).
     ENDLOOP.
     foreign_blockers( it_messages = lt_messages i_repo = CONV #( ls_repo-name ) i_name = i_name ).
+    " abapGit may report an object active although it has a syntax error (#80): check the classes,
+    " interfaces and programs of the repository - every error is its own REPO_SYNTAX row
+    IF lv_error IS INITIAL.
+      repo_syntax( ls_repo-package ).
+    ENDIF.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lv_status = 'E' AND lv_errors > 0
                                              THEN fail( |ERROR: pulled with errors ({ lv_errors } error(s), see PULL_LOG)| )
                 WHEN lv_status = 'E'         THEN |Pulled (only known harmless translation messages)|
                 ELSE |Pulled (status { lv_status }, { lines( lt_messages ) } warning(s), see PULL_LOG)| ).
+  ENDMETHOD.
+
+
+  METHOD repo_syntax.
+    " syntax check of every active class, interface and program of the repository tree, as the
+    " editor does it (main program with its includes from the database); at most 20 rows, the rest
+    " counted in the last one. Read only
+    TYPES ty_line TYPE c LENGTH 255.
+    DATA lt_src  TYPE STANDARD TABLE OF ty_line WITH EMPTY KEY.
+    DATA lv_msg  TYPE string.
+    DATA lv_line TYPE i.
+    DATA lv_word TYPE string.
+    DATA lr_tree TYPE RANGE OF devclass.
+    lr_tree = VALUE #( FOR lv_pack IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    CHECK lr_tree IS NOT INITIAL.
+    SELECT object, obj_name FROM tadir
+      WHERE pgmid = 'R3TR' AND object IN ('CLAS','INTF','PROG') AND devclass IN @lr_tree AND delflag = @space
+      ORDER BY object, obj_name
+      INTO TABLE @DATA(lt_objects).
+    DATA(lv_errors) = 0.
+    LOOP AT lt_objects INTO DATA(ls_object).
+      DATA(lv_prog) = SWITCH program( ls_object-object
+        WHEN 'CLAS' THEN cl_oo_classname_service=>get_classpool_name( CONV #( ls_object-obj_name ) )
+        WHEN 'INTF' THEN cl_oo_classname_service=>get_interfacepool_name( CONV #( ls_object-obj_name ) )
+        ELSE ls_object-obj_name ).
+      " programs: executable ones and module pools only (an include is checked with its main program)
+      IF ls_object-object = 'PROG'.
+        SELECT SINGLE subc FROM trdir WHERE name = @lv_prog INTO @DATA(lv_subc).
+        CHECK sy-subrc = 0 AND lv_subc <> 'I'.
+      ENDIF.
+      CLEAR lt_src.
+      READ REPORT lv_prog INTO lt_src.
+      CHECK sy-subrc = 0.
+      SYNTAX-CHECK FOR lt_src MESSAGE lv_msg LINE lv_line WORD lv_word PROGRAM lv_prog.
+      CHECK sy-subrc <> 0.
+      lv_errors += 1.
+      CHECK lv_errors <= 20.
+      add( i_prio = 2 i_kind = c_install i_category = 'REPO_SYNTAX' i_object = ls_object-object
+           i_name = ls_object-obj_name i_devclass = i_package i_error = abap_true
+           i_info = |Syntax error (line { lv_line }): { lv_msg }| ).
+    ENDLOOP.
+    IF lv_errors > 20.
+      add( i_prio = 2 i_kind = c_install i_category = 'REPO_SYNTAX' i_object = 'DEVC'
+           i_name = CONV #( i_package ) i_devclass = i_package i_error = abap_true
+           i_info = |{ lv_errors - 20 } more object(s) with syntax errors in { i_package }| ).
+    ENDIF.
   ENDMETHOD.
 
 
@@ -7347,6 +7486,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
     DATA(lv_result) = ``.
     CLEAR mv_failed.
+    GET TIME STAMP FIELD DATA(lv_step_start).
     mv_critical = xsdbool( i_test = abap_false AND is_critical( cs_issue-category ) = abap_true ).
     CASE cs_issue-category.
       WHEN 'PKG_MISSING'.
@@ -7452,6 +7592,15 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDCASE.
 
     CLEAR mv_critical.
+    GET TIME STAMP FIELD DATA(lv_step_end).
+    " duration apart from TY_ISSUE: its structure is the memory export others import (contract)
+    DATA(ls_duration) = VALUE ty_duration(
+      key      = |{ cs_issue-category } { cs_issue-obj_name }|
+      duration = CONV i( cl_abap_tstmp=>subtract( tstmp1 = lv_step_end tstmp2 = lv_step_start ) * 1000 ) ).
+    MODIFY TABLE mt_durations FROM ls_duration.
+    IF sy-subrc <> 0.
+      INSERT ls_duration INTO TABLE mt_durations.
+    ENDIF.
     cs_issue-result = lv_result.
     IF mv_failed = abap_true.
       cs_issue-status = c_failed.
@@ -8677,9 +8826,15 @@ CLASS lcl_kit IMPLEMENTATION.
         EXCEPTIONS
           OTHERS   = 1.
     ENDIF.
-    GET TIME STAMP FIELD DATA(lv_end).
+    DATA lv_end TYPE timestampl.
+    IF i_running = abap_false.
+      GET TIME STAMP FIELD lv_end.
+    ENDIF.
     DATA lv_summary TYPE ty_issue-info.
-    lv_summary = VALUE #( mt_issues[ category = 'SUMMARY' ]-info OPTIONAL ).
+    lv_summary = COND #( WHEN i_running = abap_true
+                         THEN |Running{ COND string( WHEN i_round > 0 THEN | - after round { i_round }| ) } | &&
+                              |(no end time yet: a run without one that no longer runs stopped there)|
+                         ELSE VALUE #( mt_issues[ category = 'SUMMARY' ]-info OPTIONAL ) ).
     DATA(ls_run) = VALUE ty_run( run_id      = mv_run_id
                                  parent_id   = p_parent
                                  system_id   = sy-sysid
@@ -8702,7 +8857,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  trkorr      = p_trkorr ).
     MOVE-CORRESPONDING ls_run TO <ls_head>.
     " single abapGit messages already moved out of the list are saved as well (after the findings)
-    DATA(lt_all) = mt_issues.
+    DATA(lt_all) = it_before.
+    APPEND LINES OF mt_issues TO lt_all.
     APPEND LINES OF mt_log_details TO lt_all.
     LOOP AT lt_all INTO DATA(ls_issue).
       DATA(lv_line) = sy-tabix.
@@ -8719,7 +8875,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                          info     = ls_issue-info
                                          action   = ls_issue-action
                                          result_text = ls_issue-result
-                                         risk     = ls_issue-risk ).
+                                         risk     = ls_issue-risk
+                                         duration_ms = COND #( WHEN ls_issue-status = c_done OR ls_issue-status = c_failed
+                                                               THEN VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-duration OPTIONAL ) ) ).
       MOVE-CORRESPONDING ls_item TO <ls_item>.
     ENDLOOP.
     TRY.
@@ -9070,7 +9228,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDIF.
       ENDLOOP.
-      APPEND |{ ls_count-key } ran { ls_count-count } times without lasting effect - before its last run still: { lv_last }|
+      APPEND |step { ls_count-key } ran { ls_count-count } times and found the same difference each time ({ lv_last })|
         TO lt_steps.
     ENDLOOP.
     " abort without repetition: the steps still open (a CRITICAL step waiting for a go is no error, it
@@ -9097,13 +9255,15 @@ CLASS lcl_kit IMPLEMENTATION.
     add( i_prio = 1 i_kind = c_install i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
          i_info = COND string(
            WHEN lt_steps IS NOT INITIAL
-           THEN |Not complete after { i_rounds } round(s): { concat_lines_of( table = lt_steps sep = `; ` ) }| &&
+           THEN |Not complete - the kit cannot fix this by itself: { concat_lines_of( table = lt_steps sep = `; ` ) }. | &&
+                |What to do: read that step's row (EXPLAIN), fix the cause by hand, then run again| &&
                 COND string( WHEN lv_pull = abap_true
                              THEN |. Likely cause: these files on GitHub are not written the way abapGit writes them | &&
                                   |back (line endings, byte order mark, missing fields such as PACKKIND) - serialize | &&
                                   |them with abapGit and push again| )
-           ELSE |Not complete: the run stopped after { i_rounds } round(s) without further progress; still open: | &&
-                |{ concat_lines_of( table = lt_open sep = `; ` ) }| ) &&
+           ELSE |Not complete - after { i_rounds } round(s) the run made no further progress. Still open: | &&
+                |{ concat_lines_of( table = lt_open sep = `; ` ) }. What to do: read these rows, fix what they name, | &&
+                |then run again| ) &&
            COND string( WHEN lt_foreign IS NOT INITIAL
                         THEN |. Blocked by object(s) outside the project (rows ACT_FOREIGN): | &&
                              |{ concat_lines_of( table = lt_foreign sep = `, ` ) }| ) ).
