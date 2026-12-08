@@ -2096,7 +2096,8 @@ CLASS lcl_kit IMPLEMENTATION.
                            COND string( WHEN lv_short <> mv_verdict THEN |. Verdict in full: { mv_verdict }| ) )
            TO mt_issues.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
-                    info = |{ lv_short }. { lv_numbers }| )
+                    " a shortened verdict already ends with "..."
+                    info = |{ lv_short }{ COND string( WHEN lv_short CP '*...' THEN ` ` ELSE `. ` ) }{ lv_numbers }| )
            TO mt_issues.
   ENDMETHOD.
 
@@ -4353,8 +4354,9 @@ CLASS lcl_kit IMPLEMENTATION.
       " the customer's package: changed only by a CRITICAL step with a go (Marcel 2026-12-08: not a stop).
       " Priority 1 with a repair blocks the installation until it is done - new subpackages inherit it
       add( i_prio = 1 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } is not { lv_text } ('{ lv_kind }') as the installation descriptor wants | &&
-                    |(rootLanguageVersion): new subpackages would inherit it|
+           i_info = |Root package { p_all } is { COND string( WHEN lv_kind = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ) } | &&
+                    |('{ lv_kind }'); the installation descriptor wants { lv_text } (rootLanguageVersion) - new | &&
+                    |subpackages would inherit it|
            i_action = 'Set language version of the root (package API)' ).
     ENDIF.
     " a real run records every change: without a request the package API and abapGit fail later with
