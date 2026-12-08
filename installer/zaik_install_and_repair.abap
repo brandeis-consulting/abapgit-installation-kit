@@ -3060,7 +3060,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `so every step needs a request. Without one the package API and abapGit fail late with ` &&
                                  `misleading messages ("already exists in the buffer") and abapGit creates missing ` &&
                                  `packages itself (without parent, component HOME); an uninstall leaves abapGit's object locks behind ` &&
-                                 `("is open or being edited by a user"). Enter a workbench request in P_TRKORR.`
+                                 `("is open or being edited by a user"). Enter a workbench request in P_TRKORR. A test run shows it as a warning.`
       WHEN 'FAC_MISSING'    THEN `Stops the run: Fiori and authorization content (service group G4BA, SU22 values SUSH, ` &&
                                  `catalog, app) lies in a repository package, and the installation descriptor names no ` &&
                                  `package for it ("fioriAuthContent": {"abapCloud": ..., "standardAbap": ...}). abapGit ` &&
@@ -4806,12 +4806,18 @@ CLASS lcl_kit IMPLEMENTATION.
     " misleading messages ("already exists in the buffer") and abapGit creates missing packages itself
     " (without parent, component HOME). Any recording package of the tree counts - new packages
     " inherit the recording of the root
-    IF p_test = abap_false AND p_trkorr IS INITIAL AND lv_root_exists = abap_true.
+    " A test run shows it as a warning and plans on, so it predicts the real run
+    IF p_trkorr IS INITIAL AND lv_root_exists = abap_true.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_pack IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true
         INTO TABLE @DATA(lt_recording) UP TO 3 ROWS.
-      IF lt_recording IS NOT INITIAL.
+      IF lt_recording IS NOT INITIAL AND p_test = abap_true.
+        add( i_prio = 2 i_kind = c_struct i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
+             i_warn = abap_true
+             i_info = |Package { lt_recording[ 1 ]-devclass } records changes: the real run needs a workbench | &&
+                      |request in P_TRKORR (field "Record changes in request"), without one it stops| ).
+      ELSEIF lt_recording IS NOT INITIAL.
         add( i_prio = 0 i_kind = c_struct i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
              i_info = |Package { lt_recording[ 1 ]-devclass } records changes: enter a workbench request in P_TRKORR | &&
                       |(field "Record changes in request") or start a test run| ).
@@ -7648,14 +7654,20 @@ CLASS lcl_kit IMPLEMENTATION.
     " delete fails on the transport entry after it locked the object (MSAG: RS_ACCESS_PERMISSION,
     " released only on success) - the lock stays for the rest of the job and the next round's purge
     " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
-    IF p_test = abap_false AND p_trkorr IS INITIAL.
+    " A test run shows it as a warning and plans on, so it predicts the real run
+    IF p_trkorr IS INITIAL.
       DATA lr_record TYPE RANGE OF devclass.
       lr_record = VALUE #( FOR lv_rec IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
                            ( sign = 'I' option = 'EQ' low = lv_rec ) ).
       IF lr_record IS NOT INITIAL.
         SELECT devclass FROM tdevc WHERE devclass IN @lr_record AND korrflag = @abap_true
           INTO TABLE @DATA(lt_record) UP TO 1 ROWS.
-        IF lt_record IS NOT INITIAL.
+        IF lt_record IS NOT INITIAL AND p_test = abap_true.
+          add( i_prio = 2 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
+               i_warn = abap_true
+               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the real uninstall needs a workbench | &&
+                        |request in P_TRKORR (field "Record changes in request"), without one it stops| ).
+        ELSEIF lt_record IS NOT INITIAL.
           add( i_prio = 0 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
                i_info = |Package { lt_record[ 1 ]-devclass } records changes: the uninstall records every | &&
                         |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
@@ -8247,17 +8259,32 @@ CLASS lcl_kit IMPLEMENTATION.
       INTO TABLE @DATA(lt_dir).
     lt_keys = VALUE #( FOR ls_dir IN lt_dir ( object = ls_dir-object obj_name = ls_dir-obj_name ) ).
     CHECK lt_keys IS NOT INITIAL.
-    SELECT l~trkorr, h~strkorr, h~as4user, l~object, l~lokey
+    " the lock key is the object name padded to the length of its type (blanks, null bytes): no
+    " match by "=" in the database - all locks of the types, compared by the base name here.
+    " The owner is the owner of the request, not of the task (a task of yours in another user's
+    " request is not your request)
+    DATA lt_key_set TYPE HASHED TABLE OF ty_key WITH UNIQUE KEY object obj_name.
+    lt_key_set = VALUE #( FOR ls_k IN lt_keys ( ls_k ) ).
+    DATA lr_types TYPE RANGE OF trobjtype.
+    lr_types = VALUE #( FOR GROUPS lv_type OF ls_t IN lt_keys GROUP BY ls_t-object
+                        ( sign = 'I' option = 'EQ' low = lv_type ) ).
+    SELECT l~trkorr, h~strkorr, h~as4user, r~as4user AS req_user, l~object, l~lokey
       FROM tlock AS l INNER JOIN e070 AS h ON h~trkorr = l~trkorr
-      FOR ALL ENTRIES IN @lt_keys
-      WHERE l~object = @lt_keys-object AND l~lokey = @lt_keys-obj_name
+                      LEFT OUTER JOIN e070 AS r ON r~trkorr = h~strkorr
+      WHERE l~object IN @lr_types
       INTO TABLE @DATA(lt_locks).
     LOOP AT lt_locks INTO DATA(ls_lock).
+      DATA(lv_lokey) = CONV string( ls_lock-lokey ).
+      FIND FIRST OCCURRENCE OF REGEX `^[A-Z0-9_/$]+` IN lv_lokey MATCH LENGTH DATA(lv_lolen).
+      CHECK sy-subrc = 0.
+      CHECK line_exists( lt_key_set[ object = ls_lock-object obj_name = substring( val = lv_lokey len = lv_lolen ) ] ).
       DATA(lv_request) = COND trkorr( WHEN ls_lock-strkorr IS NOT INITIAL THEN ls_lock-strkorr ELSE ls_lock-trkorr ).
       CHECK lv_request <> p_trkorr.
       READ TABLE lt_req ASSIGNING FIELD-SYMBOL(<ls_req>) WITH KEY request = lv_request.
       IF sy-subrc <> 0.
-        INSERT VALUE #( request = lv_request owner = ls_lock-as4user ) INTO TABLE lt_req ASSIGNING <ls_req>.
+        INSERT VALUE #( request = lv_request
+                        owner   = COND #( WHEN ls_lock-req_user IS NOT INITIAL THEN ls_lock-req_user
+                                          ELSE ls_lock-as4user ) ) INTO TABLE lt_req ASSIGNING <ls_req>.
       ENDIF.
       <ls_req>-count += 1.
     ENDLOOP.
