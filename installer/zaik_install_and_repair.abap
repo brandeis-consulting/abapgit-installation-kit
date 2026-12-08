@@ -219,15 +219,17 @@
 *& repositories - and the installed repositories none on the kit.
 *&
 *& The kit itself (prio 0, every run):
-*&  KIT_OUTDATED  this report differs from installer/
-*&                zaik_install_and_repair.abap on GitHub (P_KITSRC):
-*&                warning only - the kit never overwrites itself; paste
-*&                the new version yourself (P_KITCHK = space: no check)
+*&  KIT_OUTDATED  this report differs from src/
+*&                zaik_install_and_repair.prog.abap on GitHub (P_KITSRC):
+*&                warning - KIT_UPDATE pulls the new version, this run
+*&                goes on with the loaded one (P_KITCHK = space: no check)
 *&  KIT_UPDATE    its tools are the repositories of the kit's own
 *&                installation descriptor (installer/ of P_KITURL), each
 *&                in a local package below $TMP: the kit's repository
-*&                (/src: run log ZAIK_RUN/_ITEM) in P_KITPKG ($ZAIK) and
-*&                the app deployer (abap-fiori-deployer) in $ZAFD.
+*&                (/src: this report and the run log ZAIK_RUN/_ITEM) in
+*&                P_KITPKG ($ZAIK) and the app deployer
+*&                (abap-fiori-deployer) in $ZAFD. A copy of this report
+*&                in another local package ($TMP) is moved by the pull.
 *&                Created, registered and pulled first (P_KITUPD;
 *&                P_KITONL: only that). Not transported, no project
 *&                depends on them
@@ -490,10 +492,11 @@ PARAMETERS p_verify TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 " installation descriptor as JSON instead of reading it from GitHub (SUBMIT only: tests, projects
 " without a descriptor on GitHub)
 PARAMETERS p_desc TYPE string NO-DISPLAY.
-" the kit itself (KIT_CHECK, KIT_UPDATE): this report is a single source outside abapGit; its tools
-" are the repositories of the kit's own descriptor (installer/ of P_KITURL) in local packages: the
-" kit's repository P_KITURL in P_KITPKG, the app deployer in the package the descriptor names. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = branch main of the kit's
-" repository) and stop when it differs. P_KITUPD: register and pull P_KITPKG first. P_KITONL: only
+" the kit itself (KIT_CHECK, KIT_UPDATE): this report is part of the kit's repository (src/, package
+" P_KITPKG); its tools are the repositories of the kit's own descriptor (installer/ of P_KITURL) in
+" local packages: the kit's repository P_KITURL in P_KITPKG, the app deployer in the package the
+" descriptor names. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = branch main of the
+" kit's repository) and warn when it differs. P_KITUPD: register and pull P_KITPKG first. P_KITONL: only
 " that (e.g. a scheduled agent before its runs). P_PARENT: run of a caller this run belongs to
 PARAMETERS p_kitchk TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 PARAMETERS p_kitupd TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
@@ -1437,7 +1440,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_kit      TYPE c LENGTH 23 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_kit_repo TYPE string VALUE `https://github.com/brandeis-consulting/abapgit-installation-kit`,
                c_kit_url  TYPE string
-                 VALUE `https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/installer/zaik_install_and_repair.abap`,
+                 VALUE `https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/src/zaik_install_and_repair.prog.abap`,
                c_run_tab  TYPE tabname VALUE 'ZAIK_RUN',
                c_item_tab TYPE tabname VALUE 'ZAIK_RUN_ITEM',
                " abapGit calls exactly this class as its user exit (one per system)
@@ -3231,16 +3234,17 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'DEPLOYER'       THEN `Hint only: the app deployer ZAFD_APP_DEPLOYER is missing. It is a tool of the kit's own ` &&
                                  `descriptor and comes with step KIT_UPDATE (local package $ZAFD); the launchpad and SU24 ` &&
                                  `steps run in it.`
-      WHEN 'KIT_OUTDATED'   THEN `Warning only: this report differs from installer/zaik_install_and_repair.abap on GitHub ` &&
-                                 `(branch main, or P_KITSRC). The kit never overwrites itself and runs as it is. To update: ` &&
-                                 `open the file on GitHub, paste it over this report, activate, start again. Switch off: ` &&
-                                 `P_KITCHK = space.`
+      WHEN 'KIT_OUTDATED'   THEN `Warning: this report differs from src/zaik_install_and_repair.prog.abap on GitHub ` &&
+                                 `(branch main, or P_KITSRC). The report is part of the kit's repository ($ZAIK): KIT_UPDATE ` &&
+                                 `pulls the new version in this run, the run goes on with the version loaded at its start. ` &&
+                                 `Start again to use the new one. Switch off: P_KITCHK = space.`
       WHEN 'KIT_CHECK'      THEN `Warning: the version of the kit on GitHub could not be read - this report was not ` &&
                                  `compared and runs as it is.`
       WHEN 'KIT_UPDATE'     THEN `One row per tool of the kit's own descriptor (installer/installation-descriptor.json of ` &&
                                  `P_KITURL): creates its local package below $TMP if missing, registers its repository ` &&
-                                 `(branch main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: run ` &&
-                                 `log tables ZAIK_RUN and ZAIK_RUN_ITEM), the app deployer ZAFD_APP_DEPLOYER in $ZAFD. Every ` &&
+                                 `(branch main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: this ` &&
+                                 `report and the run log tables ZAIK_RUN and ZAIK_RUN_ITEM; a pasted copy of the report in ` &&
+                                 `$TMP is moved there), the app deployer ZAFD_APP_DEPLOYER in $ZAFD. Every ` &&
                                  `run does it first (P_KITUPD). Local objects: not transported, nothing of the installed ` &&
                                  `projects depends on them; an uninstall of a project does not touch them. Reversible: ` &&
                                  `abapGit uninstall of the package (for $ZAIK it deletes the run log).`
@@ -4298,7 +4302,7 @@ CLASS lcl_kit IMPLEMENTATION.
         SPLIT lv_url AT `/` INTO TABLE DATA(lt_part).
         DATA(lv_git_repo)   = c_kit_repo.
         DATA(lv_git_branch) = `main`.
-        DATA(lv_git_file)   = `zaik_install_and_repair.abap`.
+        DATA(lv_git_file)   = `zaik_install_and_repair.prog.abap`.
         IF lines( lt_part ) = 8 AND lt_part[ 3 ] = `raw.githubusercontent.com`.
           lv_git_repo   = |https://github.com/{ lt_part[ 4 ] }/{ lt_part[ 5 ] }|.
           lv_git_branch = lt_part[ 6 ].
@@ -4411,14 +4415,19 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD find_kit.
-    " KIT_OUTDATED: this report differs from the version on GitHub - a warning only. The kit never
-    " overwrites itself (code from the internet without a go); the user pastes the new version
+    " KIT_OUTDATED: this report differs from the version on GitHub - a warning. The report is part of
+    " the kit's repository: KIT_UPDATE pulls the new version (#79), the running load stays until the
+    " next start
     IF p_kitchk = abap_true.
       DATA(lv_state) = kit_state( ).
       IF lv_state IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
              i_info = |{ sy-repid } differs from { COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ) }: | &&
-                      |a newer version may be available - paste it over this report, activate, start again| ).
+                      COND string( WHEN p_kitupd = abap_true OR p_kitonl = abap_true
+                                   THEN |KIT_UPDATE pulls the new version into { p_kitpkg } - this run goes on with the | &&
+                                        |loaded one, start again to use it|
+                                   ELSE |pull the repository { p_kitpkg } in abapGit (or run with KIT_UPDATE), then | &&
+                                        |start again| ) ).
       ELSEIF mv_kit_error IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_CHECK' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
              i_info = |Version on GitHub not readable ({ mv_kit_error }) - not compared| ).

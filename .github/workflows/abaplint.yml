@@ -13,6 +13,7 @@ jobs:
         with:
           node-version: 20
       - run: npm install -g @abaplint/cli
-      # the report is a single file without abapGit metadata: abaplint needs its type in the name
-      - run: mkdir -p lint && cp installer/zaik_install_and_repair.abap lint/zaik_install_and_repair.prog.abap
+      # the report lives in src/ (abapGit, package $ZAIK); installer/zaik_install_and_repair.abap is a copy
+      # for systems that still run the pasted v1.0.0 (its KIT_OUTDATED compares with that file)
+      - run: cmp src/zaik_install_and_repair.prog.abap installer/zaik_install_and_repair.abap
       - run: abaplint

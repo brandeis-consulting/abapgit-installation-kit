@@ -14,6 +14,9 @@ standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's classes. Without the
    new local package `$ZABAPGIT`, branch `main` – *Clone online repo*, then *Pull*. Activate everything that stays
    inactive (ADT: Activate Inactive Objects). Result: report `ZABAPGIT` and the classes in `$ZABAPGIT`.
 4. **Update later:** run `ZABAPGIT` (or the standalone version), open the repository `$ZABAPGIT`, *Pull*.
+5. **The kit:** with `ZABAPGIT` the same way – *New Online*, URL
+   `https://github.com/brandeis-consulting/abapgit-installation-kit`, new local package `$ZAIK`, branch `main`,
+   *Clone online repo*, *Pull* ([quickstart](../README.md#quickstart-install-a-project)).
 
 The standalone report can stay; the kit uses only the developer version. Details:
 [abapGit installation](https://docs.abapgit.org/user-guide/getting-started/install.html).

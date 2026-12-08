@@ -9,10 +9,10 @@ Install a project that ships an installation descriptor (e.g. the ABAP Processin
 Requirements: an on-premise or private cloud ABAP system with the
 [abapGit developer version](docs/abapgit-developer-version.md).
 
-1. **Put the installer into `$TMP`:** SE38 (or ADT) → create report `ZAIK_INSTALL_AND_REPAIR` as local object
-   (`$TMP`), paste the source of
-   [`installer/zaik_install_and_repair.abap`](https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/installer/zaik_install_and_repair.abap)
-   (raw file, copy all), activate. It is not transported and never deleted by an uninstall; it warns when a newer version is on GitHub.
+1. **Install the kit with abapGit:** run `ZABAPGIT` → *New Online* → URL
+   `https://github.com/brandeis-consulting/abapgit-installation-kit`, new local package `$ZAIK`, branch `main` →
+   *Clone online repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR` and its run log in `$ZAIK` – local
+   objects, not transported, never deleted by an uninstall. Every run pulls the kit first, so it stays up to date.
 2. **Create the root package** of the project with the ABAP language version its descriptor names (ABAP
    Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development) – the kit creates everything
    below it.

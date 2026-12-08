@@ -10,11 +10,11 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 - An on-premise or private cloud ABAP system (tested on S/4HANA 2023 and 2025).
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
-- The installer: report `ZAIK_INSTALL_AND_REPAIR` in `$TMP` with the source of
-  [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) – see the
+- The kit: the abapGit repository `https://github.com/brandeis-consulting/abapgit-installation-kit` in the local
+  package `$ZAIK` (report `ZAIK_INSTALL_AND_REPAIR` and its run log) – see the
   [quickstart](../README.md#quickstart-install-a-project). Nothing else: before every run the kit pulls its tools,
   listed in its own [descriptor](../installer/installation-descriptor.json), into local packages below `$TMP`
-  (never transported): its run log into `$ZAIK`, the
+  (never transported): itself and its run log into `$ZAIK`, the
   [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) into `$ZAFD`. The installed
   projects do not depend on them.
 - The root package of the project, with the ABAP language version its descriptor names.
@@ -94,9 +94,13 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
 
 ## Update the kit
 
-The kit compares itself with [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap)
-on GitHub. If they differ, it shows the warning `KIT_OUTDATED` and runs on as it is – it never overwrites itself.
-To update: open the file on GitHub, paste it over the report, activate, start again.
+Nothing to do: every run pulls the kit's repository `$ZAIK` first (`KIT_UPDATE`). When a newer version came in, the
+warning `KIT_OUTDATED` says so: the run goes on with the version loaded at its start – start again to use the new one.
+
+**From the pasted v1.0.0:** a report `ZAIK_INSTALL_AND_REPAIR` pasted into `$TMP` updates itself the same way: its
+next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. Start it again afterwards.
+[`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) stays a copy of
+[`src/zaik_install_and_repair.prog.abap`](../src/zaik_install_and_repair.prog.abap) for these systems.
 
 ## Run log
 

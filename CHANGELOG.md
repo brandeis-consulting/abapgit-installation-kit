@@ -4,6 +4,12 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## v1.1.0 – unreleased
 
+* [BREAKING] The kit is installed as abapGit repository: `ZABAPGIT` → New Online →
+  `https://github.com/brandeis-consulting/abapgit-installation-kit`, package `$ZAIK`. The report lives in
+  `src/` (#79); every run pulls it first (`KIT_UPDATE`), `KIT_OUTDATED` says when a new version came in. A
+  report pasted into `$TMP` (v1.0.0) is moved into `$ZAIK` by its next run; `installer/zaik_install_and_repair.abap`
+  stays a copy for these systems
+
 * `ROOT_LANG`: a root package with another language version no longer stops the run - a CRITICAL step sets it
   (package API, recorded in `P_TRKORR`, only with a go)
 ! Uninstall of all repositories: locks on Fiori and authorization content outside the repository trees
