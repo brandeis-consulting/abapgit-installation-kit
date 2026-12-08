@@ -8368,7 +8368,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `; ` ) }{ ls_req-count } object(s) locked in open | &&
           |request { ls_req-request } ({ ls_req-owner })| &&
-          COND string( WHEN ls_req-owner = sy-uname
+          COND string( WHEN ls_req-owner = sy-uname AND p_trkorr IS INITIAL
+                       THEN | - your own request: enter it in P_TRKORR|
+                       WHEN ls_req-owner = sy-uname
                        THEN | - your own request: merge it into { p_trkorr } (SE09, Request/Task > Merge) or | &&
                             |enter it as request| ) &&
           COND string( WHEN lt_req_entries IS NOT INITIAL
