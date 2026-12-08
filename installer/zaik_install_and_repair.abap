@@ -146,10 +146,13 @@
 *&                request removed first), UNINST_REPO registration; with all
 *&                repositories also the root tree (the empty root package
 *&                stays)
-*&  UNINST_LOCKED objects of the repository are locked in another open
-*&                request (your own ones too): error, the uninstall does
-*&                nothing at all; the row says which request to release or
-*&                merge (SE09) and names duplicate entries
+*&  UNINST_LOCKED objects of the repository are locked in an open request
+*&                of another user (or of yours without P_TRKORR): error,
+*&                the uninstall does nothing at all; the row says which
+*&                request to release or merge (SE09), names duplicates
+*&  UNINST_COLLECT objects locked in your own other open request: it is
+*&                merged into P_TRKORR (SE09 API TR_MERGE_REQUESTS, only
+*&                when it holds nothing outside the project)
 *&  UNINST_USED   objects outside the project use the repository (CDS,
 *&                ABAP types): error, the uninstall does nothing at all -
 *&                uninstall the other product first (go only by
@@ -270,7 +273,8 @@
 *&  LP_CATALOG    technical launchpad catalog (UIAC) missing
 *&  LP_APP        launchpad app descriptor item (UIAD) missing
 *&  GW_CACHE      after a pull/uninstall: gateway cache and UI5 app
-*&                index refreshed (done automatically)
+*&                index refreshed (done automatically; the gateway cache
+*&                cleanup is system-wide: all models, all users)
 *&  LP_BROKEN_REF business catalogs point to apps of the technical
 *&                catalog that no longer exist (hint)
 *&  SU24_MISSING  SU24 default values of an application missing
@@ -349,8 +353,8 @@ DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori st
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_url FOR FIELD p_url.
-    PARAMETERS p_url TYPE c LENGTH 132 VISIBLE LENGTH 38 LOWER CASE
-                     DEFAULT 'https://github.com/brandeis-consulting/abap-prc'.
+    " no default (#24): the kit installs any project - the entry repository is the user's choice
+    PARAMETERS p_url TYPE c LENGTH 132 VISIBLE LENGTH 38 LOWER CASE.
     " reads the installation descriptor of the entry repository again (repositories, defaults)
     SELECTION-SCREEN PUSHBUTTON 73(10) b_load USER-COMMAND load.
   SELECTION-SCREEN END OF LINE.
@@ -649,6 +653,10 @@ CLASS lcl_descriptor IMPLEMENTATION.
   METHOD read.
     CLEAR: es, e_error, e_source.
     DATA(lv_json) = i_json.
+    IF lv_json IS INITIAL AND i_url IS INITIAL.
+      e_error = `Enter the URL of the project's entry repository (P_URL, e.g. https://github.com/<owner>/<repository>)`.
+      RETURN.
+    ENDIF.
     IF lv_json IS INITIAL.
       e_source = raw_url( i_url ).
       IF e_source IS INITIAL.
@@ -1521,8 +1529,6 @@ CLASS lcl_kit DEFINITION FINAL.
     " dialog: repositories from the check boxes of the screen (no popups)
     METHODS start_dialog RETURNING VALUE(r) TYPE abap_bool.
     METHODS select_repositories IMPORTING i_dialog TYPE abap_bool RETURNING VALUE(r) TYPE abap_bool.
-    METHODS popup_select IMPORTING i_title TYPE csequence CHANGING ct_rows TYPE tt_choice
-                         RETURNING VALUE(r) TYPE abap_bool.
     METHODS all_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS add_summary.
     " plan block at the top (read only): repositories, catalogs, apps and job catalogs with their state
@@ -1577,7 +1583,13 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS remove_flagged_tadir IMPORTING it_tree TYPE ty_devclass_range RETURNING VALUE(r) TYPE i.
     METHODS find_deletion_flag.
     METHODS find_foreign_locks.
-    METHODS tree_locks IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
+    METHODS tree_locks IMPORTING i_package TYPE devclass
+                       EXPORTING et_own     TYPE string_table
+                                 e_foreign  TYPE abap_bool
+                       RETURNING VALUE(r)   TYPE string.
+    "! UNINST_COLLECT: merge an own open request into P_TRKORR (SE09 API)
+    METHODS merge_own_request IMPORTING i_request TYPE sobj_name i_test TYPE abap_bool
+                              RETURNING VALUE(r)  TYPE string.
     METHODS used_outside IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     METHODS foreign_blockers IMPORTING it_messages TYPE string_table
                                        i_repo      TYPE string
@@ -1957,8 +1969,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `shown, not entered: the packages of the repositories hang below it. The packages of ` &&
                   `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
                   `with the ABAP language version the descriptor names (rootLanguageVersion, default ABAP for Cloud ` &&
-                  `Development), together with the two template packages (software component ` &&
-                  `and transport layer differ per system).`.
+                  `Development). Template packages (P_TPLAC, P_TPLNAC) are optional: empty, the packages take ` &&
+                  `software component and transport layer from the root package.`.
       WHEN 'P_TRKORR'.
         lv_what = `Request in which the kit records every change (packages, pulls, activation, launchpad, SU24), ` &&
                   `so that a transport landscape receives the same state. Needed for a real run when the root ` &&
@@ -2273,6 +2285,13 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       mv_executed = abap_true.
       fix_all( ).
+      " installation: a round that changed something (a pull brings service bindings and job
+      " catalogs) - content and deployment data are read again in the next round, otherwise apps of
+      " a repository pulled after round 1 are missed (#24). An uninstall keeps what it read before
+      " anything was deleted
+      IF p_uninst = abap_false AND line_exists( mt_issues[ status = c_done ] ).
+        CLEAR: mv_content_read, ms_content, mv_content_error, mv_content_sources, mv_desc_read, mt_descriptors.
+      ENDIF.
       " no progress = nothing done AND the same open findings as in the previous round (a pull that
       " fails may create packages whose attributes the next detection repairs, e.g. Standard ABAP
       " subpackages created as ABAP Cloud like their parent)
@@ -2396,14 +2415,6 @@ CLASS lcl_kit IMPLEMENTATION.
                       kind = COND #( WHEN ls_repo-optional = abap_true THEN 'Optional' ELSE 'Required' )
                       info = ls_repo-description ) TO lt_rows.
     ENDLOOP.
-    IF i_dialog = abap_true.
-      IF popup_select( EXPORTING i_title = COND string( WHEN lv_install = abap_true
-                                                        THEN `Install which repositories? (required ones always)`
-                                                        ELSE `Uninstall which repositories? (objects and data)` )
-                       CHANGING  ct_rows = lt_rows ) = abap_false.
-        RETURN.
-      ENDIF.
-    ENDIF.
     CLEAR mt_repo_sel.
     LOOP AT lt_rows INTO DATA(ls_row) WHERE sel = abap_true OR kind = 'Required'.
       CHECK ls_row-sel = abap_true OR lv_install = abap_true.
@@ -2422,42 +2433,6 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDDO.
     ENDIF.
     r = abap_true.
-  ENDMETHOD.
-
-
-  METHOD popup_select.
-    " SAP's selection popup with check boxes; r = false: cancelled
-    DATA lv_exit  TYPE c LENGTH 1.
-    DATA lv_title TYPE c LENGTH 80.
-    lv_title = i_title.
-    DATA(lt_fieldcat) = VALUE slis_t_fieldcat_alv(
-      ( fieldname = 'SEL'  tabname = 'CT_ROWS' seltext_s = 'Run' seltext_m = 'Selected' seltext_l = 'Selected'
-        checkbox = abap_true input = abap_true outputlen = 3 inttype = 'C' intlen = 1 )
-      ( fieldname = 'NAME' tabname = 'CT_ROWS' seltext_s = 'Name' seltext_m = 'Name' seltext_l = 'Name'
-        outputlen = 20 inttype = 'C' intlen = 30 )
-      ( fieldname = 'KIND' tabname = 'CT_ROWS' seltext_s = 'Kind' seltext_m = 'Kind' seltext_l = 'Kind'
-        outputlen = 10 inttype = 'C' intlen = 12 )
-      ( fieldname = 'INFO' tabname = 'CT_ROWS' seltext_s = 'Info' seltext_m = 'Description' seltext_l = 'Description'
-        outputlen = 120 inttype = 'C' intlen = 250 ) ).
-    CALL FUNCTION 'REUSE_ALV_POPUP_TO_SELECT'
-      EXPORTING
-        i_title               = lv_title
-        i_selection           = abap_true
-        i_zebra               = abap_true
-        i_checkbox_fieldname  = 'SEL'
-        i_tabname             = 'CT_ROWS'
-        it_fieldcat           = lt_fieldcat
-        i_screen_start_column = 5
-        i_screen_start_line   = 3
-        i_screen_end_column   = 170
-        i_screen_end_line     = 20
-      IMPORTING
-        e_exit                = lv_exit
-      TABLES
-        t_outtab              = ct_rows
-      EXCEPTIONS
-        OTHERS                = 1.
-    r = xsdbool( sy-subrc = 0 AND lv_exit = abap_false ).
   ENDMETHOD.
 
 
@@ -3066,11 +3041,18 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `request (the request was released or deleted) via TR_TADIR_INTERFACE. Otherwise CTS ` &&
                                  `still treats the name as recorded: a new package demands change recording, a new ` &&
                                  `object finds no task. Not recorded (nothing to transport). Reversible: not needed.`
+      WHEN 'UNINST_COLLECT' THEN `CRITICAL: objects of the repository are locked in another open request of your own. ` &&
+                                 `CTS records an object in one request only, so their deletion could not be recorded ` &&
+                                 `in P_TRKORR. The step merges that request into P_TRKORR with the SE09 function ` &&
+                                 `(TR_MERGE_REQUESTS, like Request/Task > Merge): its tasks and objects move into ` &&
+                                 `P_TRKORR, the merged request is gone. Only when it holds nothing outside the project ` &&
+                                 `- otherwise an error that names the object. The deletion follows in the next round, ` &&
+                                 `recorded in P_TRKORR. Reversible: no (split the request by hand in SE09).`
       WHEN 'UNINST_LOCKED'  THEN `Error - the uninstall did nothing at all (no repository of the project): objects of it are ` &&
-                                 `locked in another open request than P_TRKORR, and CTS would refuse to record their ` &&
-                                 `deletion in P_TRKORR - your own other requests too: CTS records an object in one ` &&
-                                 `request only. Release that request in SE09, merge your own request into P_TRKORR ` &&
-                                 `(SE09, Request/Task > Merge) or enter it as P_TRKORR, then start the uninstall again. ` &&
+                                 `locked in an open request of another user (or in one of yours while P_TRKORR is ` &&
+                                 `empty), and CTS would refuse to record their deletion in P_TRKORR: CTS records an ` &&
+                                 `object in one request only. Release that request in SE09, or enter a request as ` &&
+                                 `P_TRKORR (your own requests are then merged into it, UNINST_COLLECT), then start the uninstall again. ` &&
                                  `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
                                  `Utilities). The repositories it uses wait for it. Changes nothing.`
       WHEN 'UNINST_USED'    THEN `Error - the uninstall did nothing at all (no repository of the project): objects outside ` &&
@@ -3191,7 +3173,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (SAP report ` &&
                                  `/IWFND/R_MED_CACHE_CLEANUP, like transaction /IWFND/CACHE_CLEANUP) and recalculates the ` &&
                                  `UI5 app index of the apps (/UI5/APP_INDEX_CALCULATE). Otherwise the hub may still know the ` &&
-                                 `old service groups and the apps fail with "Failed to load UI5 component". No objects ` &&
+                                 `old service groups and the apps fail with "Failed to load UI5 component". The cleanup is system-wide (all ` &&
+                                 `models of all services; the hub rebuilds them on the next call, the first calls are slower). No objects ` &&
                                  `change, nothing to transport; in follow-on systems do the same after the import.`
       WHEN 'LP_BROKEN_REF'  THEN `Hint only: business catalogs (role administration) reference tiles ` &&
                                  `or target mappings of the technical catalog that no longer exist - after an uninstall ` &&
@@ -3386,7 +3369,9 @@ CLASS lcl_kit IMPLEMENTATION.
            i_devclass = ls_row-devclass
            i_info = COND string( WHEN ls_row-devclass IS INITIAL
                                  THEN `No package: no software component, transport or abapGit folder`
-                                 ELSE |Package { ls_row-devclass } does not exist: the object is outside every repository| )
+                                 ELSE |Package { ls_row-devclass } does not exist: the object is outside every repository| ) &&
+                    COND string( WHEN p_target IS INITIAL
+                                 THEN ` - assign a package in SE80/ADT (the repair needs P_TARGET, SUBMIT only)` )
            i_action = COND string( WHEN p_target IS NOT INITIAL THEN |Move to { p_target }| ) ).
     ENDLOOP.
   ENDMETHOD.
@@ -4500,8 +4485,30 @@ CLASS lcl_kit IMPLEMENTATION.
     " package ZAIK of earlier kit versions (contract of the former BAdI deployment descriptors): the
     " deployment data comes from the installation descriptor now. ZAIK goes, but only when nothing
     " outside it uses it any more (BAdI implementations, references to ZIF_AIK_*) - in doubt a hint
-    CHECK package_exists( c_aik_package ) = abap_true.
     DATA(lv_name)  = CONV sobj_name( c_aik_package ).
+    IF package_exists( c_aik_package ) = abap_false.
+      " the package is gone, but an earlier deletion left its directory entry R3TR DEVC ZAIK (#77,
+      " found on 2023 and 2025): it blocks a package of that name - removed like any orphaned entry,
+      " unless an open request still records the deletion (then the release removes it)
+      SELECT SINGLE @abap_true FROM tadir
+        WHERE pgmid = 'R3TR' AND object = 'DEVC' AND obj_name = @lv_name
+        INTO @DATA(lv_orphan).
+      CHECK lv_orphan = abap_true.
+      SELECT SINGLE h~trkorr FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
+        WHERE e~pgmid = 'R3TR' AND e~object = 'DEVC' AND e~obj_name = @lv_name
+          AND h~trstatus IN ( 'D', 'L' )
+        INTO @DATA(lv_open).
+      add( i_kind = c_git i_category = 'ORPHAN_TADIR' i_object = 'DEVC' i_name = lv_name
+           i_devclass = c_aik_package
+           i_info = COND #( WHEN lv_open IS NOT INITIAL
+                            THEN |Package { c_aik_package } of earlier kit versions is gone, its TADIR entry is | &&
+                                 |locked in open request { lv_open } (records the deletion): removed by the first | &&
+                                 |run after the release|
+                            ELSE |Package { c_aik_package } of earlier kit versions is gone (no TDEVC), its TADIR | &&
+                                 |entry is left over| )
+           i_action = COND #( WHEN lv_open IS INITIAL THEN 'Delete TADIR entry' ) ).
+      RETURN.
+    ENDIF.
     DATA(lt_users) = aik_users( ).
     IF lt_users IS NOT INITIAL.
       DATA(lt_show) = VALUE string_table( FOR lv_user IN lt_users FROM 1 TO 10 ( lv_user ) ).
@@ -7398,6 +7405,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_OBJ'.
         lv_result = purge_repo( i_name = cs_issue-obj_name i_test = i_test ).
         mv_gw_cache = xsdbool( mv_gw_cache = abap_true OR i_test = abap_false ).
+      WHEN 'UNINST_COLLECT'.
+        lv_result = merge_own_request( i_request = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_PKG'.
         lv_result = delete_packages( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_REPO'.
@@ -7500,9 +7509,26 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT lt_catalog INTO DATA(ls_check) WHERE selected = abap_true.
       CHECK package_exists( ls_check-package ) = abap_true.
       DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
-      " objects locked in another open request: CTS would refuse the deletion object by object
-      DATA(lv_locks) = tree_locks( ls_check-package ).
-      IF lv_locks IS NOT INITIAL.
+      " objects locked in another open request: CTS would refuse the deletion object by object. Only
+      " your own requests (Marcel 2026-12-08: other users' requests are an error): merged into
+      " P_TRKORR first (UNINST_COLLECT, CRITICAL), the deletion follows in the next round
+      DATA lt_own     TYPE string_table.
+      DATA lv_foreign TYPE abap_bool.
+      DATA lv_locks   TYPE string.
+      tree_locks( EXPORTING i_package = ls_check-package
+                  IMPORTING et_own    = lt_own
+                            e_foreign = lv_foreign
+                  RECEIVING r         = lv_locks ).
+      IF lv_locks IS NOT INITIAL AND lv_foreign = abap_false AND p_trkorr IS NOT INITIAL.
+        LOOP AT lt_own INTO DATA(lv_own).
+          CHECK NOT line_exists( mt_issues[ category = 'UNINST_COLLECT' obj_name = lv_own ] ).
+          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_COLLECT' i_object = 'CORR' i_name = CONV #( lv_own )
+               i_devclass = ls_check-package
+               i_info = |{ ls_check-name }: { lv_locks }|
+               i_action = |Merge { lv_own } into { p_trkorr } (SE09 API)| ).
+        ENDLOOP.
+        lv_blocked = abap_true.
+      ELSEIF lv_locks IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
              i_info = |{ ls_check-name }: { lv_locks } - release it in SE09 or enter it as request| ).
@@ -7628,7 +7654,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF lv_objects > 0 OR ( lv_registered = abap_true AND lv_packages > 0 ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_OBJ' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_objects } object(s) in { lv_packages } package(s) - deleted with their data|
+             i_info = COND #( WHEN lv_objects > 0
+                              THEN |{ ls_repo-name }: { lv_objects } object(s) in { lv_packages } package(s) - | &&
+                                   |deleted with their data|
+                              ELSE |{ ls_repo-name }: no objects left, { lv_packages } package(s) and the abapGit | &&
+                                   |registration - removed by the purge| )
              i_action = 'Delete content (abapGit)' ).
       ELSEIF lv_packages > 0.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_PKG' i_object = 'DEVC' i_name = lv_name
@@ -7769,6 +7799,12 @@ CLASS lcl_kit IMPLEMENTATION.
                      COND string( WHEN lv_rest IS NOT INITIAL THEN |; { lv_rest }| )
                 WHEN lv_left > 0
                 THEN |{ lv_before } -> { lv_left } object(s), the next round goes on (see UNINST_LOG/PULL_LOG)|
+                " no object left before (an earlier round or run deleted them): the purge removed the
+                " packages and the registration - not "0 object(s) deleted" (#75)
+                WHEN lv_before = 0
+                THEN |No objects left; packages{ COND string( WHEN lv_registered = abap_true
+                                                             THEN ` and abapGit registration` ) } removed| &&
+                     COND string( WHEN lv_registered = abap_true THEN ` (abapGit purge)` )
                 ELSE |{ lv_before } object(s) deleted| &&
                      COND string( WHEN lv_registered = abap_true THEN ` (abapGit purge)` ) &&
                      COND string( WHEN lv_rest IS NOT INITIAL THEN |; rest: { lv_rest }| ) ).
@@ -7956,6 +7992,60 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD merge_own_request.
+    " own open request that locks objects of the project: merged into P_TRKORR (SE09 function, no
+    " dialog). A merge moves every object of the request - so only a request that holds nothing
+    " outside the project; otherwise an error that names it (merge or release it in SE09 yourself)
+    DATA(lv_from) = CONV trkorr( i_request ).
+    DATA lr_parts TYPE RANGE OF trkorr.
+    SELECT 'I' AS sign, 'EQ' AS option, trkorr AS low FROM e070
+      WHERE trkorr = @lv_from OR strkorr = @lv_from
+      INTO CORRESPONDING FIELDS OF TABLE @lr_parts.
+    IF lr_parts IS INITIAL.
+      r = |Request { lv_from } no longer exists|.
+      RETURN.
+    ENDIF.
+    SELECT DISTINCT object, obj_name FROM e071
+      WHERE trkorr IN @lr_parts AND pgmid = 'R3TR'
+      INTO TABLE @DATA(lt_entries).
+    DATA(lt_tree) = root_tree( ).
+    DATA(lt_outside) = VALUE string_table( ).
+    LOOP AT lt_entries INTO DATA(ls_entry).
+      SELECT SINGLE devclass FROM tadir
+        WHERE pgmid = 'R3TR' AND object = @ls_entry-object AND obj_name = @ls_entry-obj_name
+        INTO @DATA(lv_devclass).
+      IF sy-subrc <> 0 OR NOT line_exists( lt_tree[ table_line = lv_devclass ] ).
+        APPEND |{ ls_entry-object } { ls_entry-obj_name }| TO lt_outside.
+      ENDIF.
+      CLEAR lv_devclass.
+    ENDLOOP.
+    IF lt_outside IS NOT INITIAL.
+      r = fail( |ERROR: { lv_from } also holds { lines( lt_outside ) } object(s) outside the project | &&
+                |(e.g. { lt_outside[ 1 ] }): a merge would move them into { p_trkorr } - merge or release it | &&
+                |in SE09 yourself| ).
+      RETURN.
+    ENDIF.
+    IF i_test = abap_true.
+      r = |Merge { lv_from } ({ lines( lt_entries ) } object(s) of the project) into { p_trkorr } (TR_MERGE_REQUESTS)|.
+      RETURN.
+    ENDIF.
+    DATA ls_from TYPE trwbo_request.
+    DATA ls_to   TYPE trwbo_request.
+    ls_from-h-trkorr = lv_from.
+    ls_to-h-trkorr   = p_trkorr.
+    CALL FUNCTION 'TR_MERGE_REQUESTS'
+      EXPORTING
+        is_request_from   = ls_from
+        is_request_to     = ls_to
+        iv_request_choice = space
+        iv_with_dialog    = space
+      EXCEPTIONS
+        OTHERS            = 1.
+    r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR merge: { last_message( ) }| )
+                ELSE |{ lv_from } merged into { p_trkorr } ({ lines( lt_entries ) } object(s))| ).
+  ENDMETHOD.
+
+
   METHOD tree_locks.
     " objects of the package tree locked in another open request than P_TRKORR (a task counts for
     " its request): "N object(s) locked in open request X (OWNER)", several requests joined by "; ".
@@ -7993,6 +8083,14 @@ CLASS lcl_kit IMPLEMENTATION.
         INSERT VALUE #( request = lv_request owner = ls_lock-as4user ) INTO TABLE lt_req ASSIGNING <ls_req>.
       ENDIF.
       <ls_req>-count += 1.
+    ENDLOOP.
+    CLEAR: et_own, e_foreign.
+    LOOP AT lt_req INTO DATA(ls_own).
+      IF ls_own-owner = sy-uname.
+        APPEND CONV string( ls_own-request ) TO et_own.
+      ELSE.
+        e_foreign = abap_true.
+      ENDIF.
     ENDLOOP.
     " the rule: a lock in any other request blocks, your own requests too - CTS records an object in
     " one request only. Own request: merge it into P_TRKORR. Duplicate entries in a request block the
@@ -8365,8 +8463,13 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD delete_object_tables.
+    " rows of the object's own tables (OBJSL, tables of type L) keyed by its name: the first key
+    " field after the client. Table and field come from the dictionary, the name is quoted
+    " (cl_abap_dyn_prg, #24); the result names every table and its row count (no CTS recording for
+    " table data - the result row is the record)
     DATA lv_count TYPE i.
     DATA lv_total TYPE i.
+    DATA lt_done  TYPE string_table.
 
     SELECT tobj_name FROM objsl
       WHERE objectname = @i_object AND objecttype = 'L' AND tobject = 'TABU'
@@ -8385,8 +8488,9 @@ CLASS lcl_kit IMPLEMENTATION.
           CONTINUE.
       ENDTRY.
       CHECK lv_field IS NOT INITIAL.
-      DATA(lv_where) = |{ lv_field } = '{ i_name }'|.
       TRY.
+          DATA(lv_where) = |{ cl_abap_dyn_prg=>check_column_name( lv_field ) } = | &&
+                           |{ cl_abap_dyn_prg=>quote( CONV string( i_name ) ) }|.
           IF i_test = abap_true.
             SELECT COUNT(*) FROM (lv_table) WHERE (lv_where) INTO @lv_count.
           ELSE.
@@ -8394,11 +8498,16 @@ CLASS lcl_kit IMPLEMENTATION.
             lv_count = sy-dbcnt.
           ENDIF.
           lv_total += lv_count.
-        CATCH cx_sy_dynamic_osql_error.
+          IF lv_count > 0.
+            APPEND |{ lv_table } { lv_count }| TO lt_done.
+          ENDIF.
+        CATCH cx_sy_dynamic_osql_error cx_abap_invalid_name.
       ENDTRY.
+      CLEAR lv_count.
     ENDLOOP.
 
-    r = |{ lv_total } row(s) { COND string( WHEN i_test = abap_true THEN `to delete` ELSE `deleted` ) }|
+    r = |{ lv_total } row(s) { COND string( WHEN i_test = abap_true THEN `to delete` ELSE `deleted` ) }| &&
+        COND string( WHEN lt_done IS NOT INITIAL THEN | ({ concat_lines_of( table = lt_done sep = `, ` ) })| )
      && ` / ` && delete_worklist( i_object = i_object i_name = i_name i_test = i_test ).
   ENDMETHOD.
 
@@ -8466,22 +8575,32 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD set_language_version.
+    " static SQL per table (#76: no dynamic WHERE/SET built from names - CVA "SQL injection")
     DATA lv_count TYPE i.
     DATA(lv_table) = SWITCH tabname( i_object WHEN 'TABL' THEN 'DD02L' WHEN 'DDLS' THEN 'DDDDLSRC' ).
-    DATA(lv_field) = SWITCH fieldname( i_object WHEN 'TABL' THEN 'TABNAME' WHEN 'DDLS' THEN 'DDLNAME' ).
-    DATA(lv_where) = |{ lv_field } = '{ i_name }' AND ABAP_LANGUAGE_VERSION = '-'|.
-    DATA(lv_set)   = |ABAP_LANGUAGE_VERSION = '{ p_langv }'|.
-    TRY.
-        IF i_test = abap_true.
-          SELECT COUNT(*) FROM (lv_table) WHERE (lv_where) INTO @lv_count.
-          r = |{ lv_count } row(s) in { lv_table } to change|.
-        ELSE.
-          UPDATE (lv_table) SET (lv_set) WHERE (lv_where).
-          r = |{ sy-dbcnt } row(s) in { lv_table } changed - activate or delete the object now|.
-        ENDIF.
-      CATCH cx_sy_dynamic_osql_error INTO DATA(lx).
-        r = fail( |ERROR: { lx->get_text( ) }| ).
-    ENDTRY.
+    IF lv_table IS INITIAL.
+      r = fail( |ERROR: object type { i_object } has no language version table| ).
+      RETURN.
+    ENDIF.
+    IF i_test = abap_true.
+      CASE i_object.
+        WHEN 'TABL'.
+          SELECT COUNT(*) FROM dd02l WHERE tabname = @i_name AND abap_language_version = '-' INTO @lv_count.
+        WHEN 'DDLS'.
+          SELECT COUNT(*) FROM ddddlsrc WHERE ddlname = @i_name AND abap_language_version = '-' INTO @lv_count.
+      ENDCASE.
+      r = |{ lv_count } row(s) in { lv_table } to change|.
+      RETURN.
+    ENDIF.
+    CASE i_object.
+      WHEN 'TABL'.
+        UPDATE dd02l SET abap_language_version = @p_langv
+          WHERE tabname = @i_name AND abap_language_version = '-'.
+      WHEN 'DDLS'.
+        UPDATE ddddlsrc SET abap_language_version = @p_langv
+          WHERE ddlname = @i_name AND abap_language_version = '-'.
+    ENDCASE.
+    r = |{ sy-dbcnt } row(s) in { lv_table } changed - activate or delete the object now|.
   ENDMETHOD.
 
 
