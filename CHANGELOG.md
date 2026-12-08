@@ -19,6 +19,8 @@ First version with a version number (`c_version` in the report, shown in the res
   deletes nothing at all; a repository still installed at the end is an error
 * Result list: plan rows neutral and short ("to be installed"), details in EXPLAIN; `NOT_FINISHED` and the summary
   say what to do and name the first red row; no unit tests is "0 unit tests", green
+* `ROOT_LANG`: a root package with another language version no longer stops the run - a CRITICAL step sets it
+  (package API, recorded in `P_TRKORR`, only with a go)
 * A test run shows the complete plan (takeovers and object checks also while package repairs are open)
 * Package changes (`PKG_ATTR`, `PKG_LANG`, `PKG_TEXT`, `PKG_PARENT`) use one robust package API sequence and flag only
   what changes
