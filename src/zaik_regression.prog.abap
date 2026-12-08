@@ -169,7 +169,9 @@ CLASS lcl_regression IMPLEMENTATION.
   METHOD kit_run.
     " one run of the kit without dialog: all repositories of the descriptor, all steps (the CRITICAL
     " ones too) in a real run; the verdict from the run log
-    DATA lr_repo TYPE RANGE OF string.
+    " SUBMIT ... IN needs flat LOW/HIGH: the type of the kit's S_REPO (character 40)
+    DATA lv_repo TYPE c LENGTH 40.
+    DATA lr_repo LIKE RANGE OF lv_repo.
     lr_repo = VALUE #( ( sign = 'I' option = 'CP' low = '*' ) ).
     DATA(lv_install) = xsdbool( i_uninstall = abap_false ).
     DATA(lv_full)    = xsdbool( i_test = abap_false ).
