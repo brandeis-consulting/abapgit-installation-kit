@@ -26,7 +26,7 @@ The screen has the blocks **Project**, **Mode**, **Execution**, **Fiori apps** a
 **GitHub login**. Every field has F1 help: what happens, whether it
 is critical, reversible and transported.
 
-1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (the default),
+1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). The kit reads the installation descriptor and shows one check box per repository:
    required ones are always installed, check the optional ones you want (e.g. demos).
 2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
@@ -73,14 +73,17 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
   their code and their application logs in this client, and the launchpad content the kit created (role and
   assignment too, unless you choose a lower Fiori step).
 - Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`). The kit itself stays.
-- **Objects locked in another request** (`UNINST_LOCKED`) or packages on another transport route
-  (`UNINST_ROUTE`): the kit deletes nothing of that repository – release the request in SE09 or use a request
-  with the right target, then start again. Your own other requests block too (CTS records an object in one
-  request only): merge them into your request (SE09, Request/Task > Merge); sort and compress a request with
-  duplicate entries first.
-- **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
-  types): the kit deletes nothing of that repository. Uninstall the other product first, then this project;
-  install them again in the reverse order. A deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job).
+- The kit checks every selected repository first. If one of the following applies to any of them, it is an
+  error and the uninstall deletes **nothing at all** – fix it, then start again:
+  - **Objects locked in another user's request** (`UNINST_LOCKED`): release the request in SE09. Sort and
+    compress a request with duplicate entries first.
+  - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
+  - **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
+    types): uninstall the other product first, then this project; install them again in the reverse order. A
+    deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job).
+- **Objects locked in another request of your own** (`UNINST_COLLECT`, critical): the kit merges that request into
+  your request (`P_TRKORR`) like SE09 Request/Task > Merge – only when it holds nothing outside the project.
+- A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`).
 - During an installation, an object outside the project that cannot be activated because it uses a missing
   object of the project gets its own warning row `ACT_FOREIGN` (object, package, missing entities).
 - **A job of the project is running** (`UNINST_JOB_RUN`): start again when SM37 shows it finished.
@@ -95,7 +98,8 @@ To update: open the file on GitHub, paste it over the report, activate, start ag
 ## Run log
 
 Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM` – for a
-look back, and for an AI that should explain a run.
+look back, and for an AI that should explain a run. The kit writes them during the run (the head at the start, the
+rows after every round): a run without `FINISHED_AT` that no longer runs stopped there.
 
 | `ZAIK_RUN` field | Content |
 | --- | --- |
@@ -106,6 +110,6 @@ look back, and for an AI that should explain a run.
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 
 `ZAIK_RUN_ITEM` holds the rows of the result list (`PRIO`, `STATUS`, `CATEGORY`, object, `INFO`, `ACTION`,
-`RESULT_TEXT`, `RISK`); the single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
+`RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
 
 What the kit takes care of on the way: [problems the kit solves](problems-it-solves.md).

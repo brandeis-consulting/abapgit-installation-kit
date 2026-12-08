@@ -1,0 +1,23 @@
+{
+  "global": {
+    "files": "/{src,abaplint-deps,lint}/**/*.*",
+    "exclude": ["\.md$"]
+  },
+  "dependencies": [
+    {
+      "url": "https://github.com/abaplint/deps",
+      "folder": "/deps",
+      "files": "/src/**/*.*"
+    }
+  ],
+  "syntax": {
+    "version": "v757",
+    "errorNamespace": "^(Z|Y|LCL_|LTC_|LIF_)"
+  },
+  "rules": {
+    "parser_error": true,
+    "check_syntax": true,
+    "unknown_types": true,
+    "check_include": true
+  }
+}

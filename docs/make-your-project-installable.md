@@ -44,7 +44,7 @@ Example: the descriptor of the
 - **Fiori and authorization content** that is in no repository – launchpad catalogs and apps, service groups, SU22
   values – needs packages outside the repository packages (`fioriAuthContent`); otherwise abapGit would try to
   delete the content on every pull. The kit moves such content found elsewhere in the root tree there
-  (`FIORI_AUTH`) and offers to delete packages that are empty and no longer needed afterwards (`PKG_OBSOLETE`,
+  (`FIORI_AUTH`) – except objects a repository delivers itself (in its files), which stay where abapGit puts them and offers to delete packages that are empty and no longer needed afterwards (`PKG_OBSOLETE`,
   critical). Without the key the kit stops when such content lies in a repository package (`FAC_MISSING`) and
   warns when the repositories contain service bindings.
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the

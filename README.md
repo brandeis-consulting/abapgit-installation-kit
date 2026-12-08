@@ -16,7 +16,7 @@ Requirements: an on-premise or private cloud ABAP system with the
 2. **Create the root package** of the project with the ABAP language version its descriptor names (ABAP
    Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development) – the kit creates everything
    below it.
-3. **Start the report:** entry repository of the project (default: the ABAP Processing Center), **Load**, your
+3. **Start the report:** entry repository of the project (e.g. `https://github.com/brandeis-consulting/abap-prc`), **Load**, your
    transport request, F8. The test run changes nothing and shows every step.
 4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.
 
