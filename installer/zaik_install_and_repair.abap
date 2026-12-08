@@ -940,6 +940,10 @@ CLASS lcl_kit DEFINITION FINAL.
     " the kit itself: this report against GitHub, its package P_KITPKG (abapGit repository P_KITURL)
     METHODS kit_state RETURNING VALUE(r) TYPE string.
     METHODS kit_url RETURNING VALUE(r) TYPE string.
+    "! raw URL of this report on GitHub: P_KITSRC, else on the branch P_KITPKG is registered with
+    "! in abapGit (KIT_CHECK compares with what KIT_UPDATE pulls), else on main
+    METHODS kit_src_url RETURNING VALUE(r) TYPE string.
+    DATA mv_kit_src_url TYPE string.
     METHODS find_kit.
     " the kit's tools: repositories of its own descriptor (KIT_UPDATE), each in a local package
     TYPES tt_tool TYPE STANDARD TABLE OF zcl_aik_descriptor=>ty_repository WITH EMPTY KEY.
@@ -2072,15 +2076,19 @@ CLASS lcl_kit IMPLEMENTATION.
                               WHEN p_test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
-                 COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s) outside the kit| ).
+                 COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s)| ).
     " the next action first (the verdict), the numbers after it (#73). The run log keeps 255
     " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
     " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
     " stays the last row (#71 finding 5)
-    DATA(lv_numbers) = |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
-                       |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
-                       |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
-                       |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }{ lv_obj_end - mv_obj_start })|.
+    " a test run changes nothing, so no step says GO NEEDED yet: its CRITICAL steps are the ones that will
+    DATA(lv_need_go) = COND i( WHEN p_test = abap_true THEN lv_crit ELSE lv_go ).
+    DATA(lv_numbers) = |{ lv_done } done, { lv_open } open, { lv_need_go } need an explicit go, | &&
+                       |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s)| &&
+                       COND string( WHEN p_all IS NOT INITIAL
+                                    THEN |; objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
+                                         |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
+                                         |{ lv_obj_end - mv_obj_start })| ).
     DATA(lv_room) = 255 - strlen( lv_numbers ) - 2.
     DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= lv_room THEN mv_verdict
                                   WHEN lv_room > 3 THEN |{ substring( val = mv_verdict len = lv_room - 3 ) }...| ).
@@ -2100,7 +2108,7 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
                 WHEN i_exists = abap_false AND i_want = abap_true  THEN |to be { i_verb }|
                 WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
-                ELSE `removed` ).
+                ELSE `not there` ).
   ENDMETHOD.
 
 
@@ -2114,8 +2122,12 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_want) = xsdbool( p_uninst = abap_false ).
     DATA lt_plan TYPE tt_issue.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
-      DATA(lv_installed) = xsdbool( package_exists( ls_repo-package ) = abap_true
-                                    AND repo_registered( ls_repo-package ) = abap_true ).
+      " install: complete only with package and registration; uninstall: gone only without either
+      DATA(lv_installed) = COND abap_bool( WHEN lv_want = abap_true
+                                           THEN xsdbool( package_exists( ls_repo-package ) = abap_true
+                                                         AND repo_registered( ls_repo-package ) = abap_true )
+                                           ELSE xsdbool( package_exists( ls_repo-package ) = abap_true
+                                                         OR repo_registered( ls_repo-package ) = abap_true ) ).
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_REPO' object = 'DEVC' obj_name = ls_repo-package
                       status = COND #( WHEN ls_repo-selected = abap_true AND lv_installed = lv_want THEN c_ok
                                        ELSE c_hint )
@@ -2497,12 +2509,14 @@ CLASS lcl_kit IMPLEMENTATION.
                     object   = i_object
                     obj_name = i_name
                     devclass = i_devclass
-                    info     = i_info
+                    info     = COND #( WHEN strlen( i_info ) > 255 THEN |{ substring( val = i_info len = 252 ) }...|
+                                       ELSE i_info )
                     action   = i_action
                     risk     = COND #( WHEN i_action IS INITIAL THEN space
                                        WHEN is_critical( i_category ) = abap_true THEN 'CRITICAL'
                                        ELSE 'SAFE' )
-                    explain  = explain( i_category ) ) TO mt_issues.
+                    explain  = COND #( WHEN strlen( i_info ) > 255 THEN |Full text: { i_info }. { explain( i_category ) }|
+                                       ELSE explain( i_category ) ) ) TO mt_issues.
   ENDMETHOD.
 
 
@@ -3760,15 +3774,40 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD kit_src_url.
+    DATA lv_found  TYPE abap_bool.
+    DATA lv_url    TYPE string.
+    DATA lv_branch TYPE string.
+    DATA lv_error  TYPE string.
+    IF mv_kit_src_url IS INITIAL.
+      mv_kit_src_url = COND #( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ).
+      IF p_kitsrc IS INITIAL AND abapgit_installed( ) = abap_true.
+        DATA(lv_pool) = git_pool( ).
+        IF lv_pool IS NOT INITIAL.
+          PERFORM repo_info IN PROGRAM (lv_pool) USING p_kitpkg CHANGING lv_found lv_url lv_branch lv_error.
+        ENDIF.
+        IF lv_found = abap_true AND same_repo( i_url1 = lv_url i_url2 = c_kit_repo ) = abap_true.
+          REPLACE FIRST OCCURRENCE OF `refs/heads/` IN lv_branch WITH ``.
+          IF lv_branch IS NOT INITIAL AND lv_branch <> `main`.
+            REPLACE FIRST OCCURRENCE OF `/main/src/` IN mv_kit_src_url WITH |/{ lv_branch }/src/|.
+          ENDIF.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    r = mv_kit_src_url.
+  ENDMETHOD.
+
+
   METHOD kit_state.
     " empty = this report equals installer/zaik_install_and_repair.abap on GitHub (or the source is not
     " readable: MV_KIT_ERROR); `differs` = another version is on GitHub
     DATA lt_local TYPE tt_d_line.
     IF mv_kit_read = abap_false.
       mv_kit_read = abap_true.
-      DATA(lv_url) = COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ).
+      DATA(lv_url) = kit_src_url( ).
       GET TIME STAMP FIELD DATA(lv_now).
       zcl_aik_descriptor=>fetch( EXPORTING i_url   = |{ lv_url }{ COND string( WHEN lv_url CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
+                                       i_what  = `Kit source`
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
       IF mv_kit_error IS NOT INITIAL.
@@ -3897,7 +3936,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_state) = kit_state( ).
       IF lv_state IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
-             i_info = |{ sy-repid } differs from { COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ) }: | &&
+             i_info = |{ sy-repid } differs from { kit_src_url( ) }: | &&
                       COND string( WHEN p_kitupd = abap_true OR p_kitonl = abap_true
                                    THEN |KIT_UPDATE pulls the new version into { p_kitpkg } - this run goes on with the | &&
                                         |loaded one, start again to use it|
@@ -5327,6 +5366,8 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD verify.
     " only after a real installation: a test run changes nothing that would need a check
     CHECK p_inst = abap_true AND p_test = abap_false AND p_verify = abap_true.
+    " packages or installation not in order (POSTPONED): the checks follow with the run that completes it
+    CHECK NOT line_exists( mt_issues[ category = 'POSTPONED' ] ).
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK package_exists( ls_repo-package ) = abap_true.
       " a repository that waits for another one or whose pull failed has nothing complete to check -

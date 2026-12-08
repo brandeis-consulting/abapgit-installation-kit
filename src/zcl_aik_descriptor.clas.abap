@@ -108,7 +108,10 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
-    CLASS-METHODS fetch IMPORTING i_url TYPE string EXPORTING e_json TYPE string e_error TYPE string.
+    CLASS-METHODS fetch IMPORTING i_url   TYPE string
+                                  i_what  TYPE string DEFAULT `Installation descriptor`
+                        EXPORTING e_json  TYPE string
+                                  e_error TYPE string.
     "! A file of installer/ via the abapGit API (when HTTPS to raw.githubusercontent.com is not possible)
     CLASS-METHODS fetch_abapgit IMPORTING i_repo   TYPE string
                                           i_branch TYPE string DEFAULT `main`
@@ -415,7 +418,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     ENDIF.
     IF sy-subrc <> 0.
       lo_client->get_last_error( IMPORTING message = lv_message ).
-      e_error = |Installation descriptor not read from { i_url }: { lv_message } (SSL client certificates as | &&
+      e_error = |{ i_what } not read from { i_url }: { lv_message } (SSL client certificates as | &&
                 |for abapGit, STRUST)|.
       lo_client->close( EXCEPTIONS OTHERS = 1 ).
       RETURN.
@@ -424,9 +427,10 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     e_json = lo_client->response->get_cdata( ).
     lo_client->close( EXCEPTIONS OTHERS = 1 ).
     IF lv_code <> 200.
-      e_error = |Installation descriptor not found: HTTP { lv_code } { lv_reason } for { i_url } - the repository | &&
-                |needs installer/installation-descriptor.json on branch main (private repository: SM59 | &&
-                |destination with a GitHub token in P_GITDST)|.
+      e_error = |{ i_what } not found: HTTP { lv_code } { lv_reason } for { i_url }| &&
+                COND string( WHEN i_what = `Installation descriptor`
+                             THEN | - the repository needs installer/installation-descriptor.json on branch main | &&
+                                  |(private repository: SM59 destination with a GitHub token in P_GITDST)| ).
       CLEAR e_json.
     ENDIF.
   ENDMETHOD.
