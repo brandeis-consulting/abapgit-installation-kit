@@ -2356,6 +2356,19 @@ CLASS lcl_kit IMPLEMENTATION.
       <ls_cache>-result = refresh_caches( ).
       <ls_cache>-status = COND #( WHEN mv_failed = abap_true THEN c_failed ELSE c_done ).
     ENDIF.
+    " REPO_SYNTAX comes from a pull only: a later round that pulls nothing does not check again, so
+    " the error would count as resolved below although it is still there (#80). Check those
+    " repositories once more: an error is resolved only when it is gone
+    IF mv_executed = abap_true.
+      DATA lt_syn_pack TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.
+      LOOP AT lt_history INTO DATA(ls_syn) WHERE category = 'REPO_SYNTAX' AND devclass IS NOT INITIAL.
+        INSERT ls_syn-devclass INTO TABLE lt_syn_pack.
+      ENDLOOP.
+      LOOP AT lt_syn_pack INTO DATA(lv_syn_pack).
+        CHECK NOT line_exists( mt_issues[ category = 'REPO_SYNTAX' devclass = lv_syn_pack ] ).
+        repo_syntax( lv_syn_pack ).
+      ENDLOOP.
+    ENDIF.
     " earlier rounds: kept unless the last round has a row for the same finding (no doubles). An
     " error of an earlier round whose finding the last round no longer has was resolved by a later
     " round (e.g. a pull that needed a package with change recording first): it no longer counts

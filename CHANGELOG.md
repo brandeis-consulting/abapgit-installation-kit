@@ -32,6 +32,8 @@ First version with a version number (`c_version` in the report, shown in the res
 ! The uninstall finds objects locked in other open requests (`UNINST_LOCKED`, `UNINST_COLLECT`): the lock
   check never matched the padded CTS lock key; a request counts as yours only when you own the request
 ! A test run without a request shows `NO_REQUEST` as a warning and plans on, like the real run would stop
+! A syntax error found after a pull (`REPO_SYNTAX`) no longer counts as resolved when a later round
+  pulls nothing: the run checks those repositories again at the end
 ! The uninstall row no longer says "0 object(s) deleted" after a purge
 ! Content and deployment data are read again after a round that pulled
 ! Static SQL in `set_language_version`; quoted names in `delete_object_tables`
