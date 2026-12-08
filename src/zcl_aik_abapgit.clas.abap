@@ -322,7 +322,11 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      ls_checks = li_pull->checks( ).` )
       " new objects (add) and plain updates of unchanged objects (update) replace nothing
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
-      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'differs in the system' INTO lv_line SEPARATED BY space.` )
+      ( `        IF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete.` )
+      ( `          CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'is not in the repository (deleted by the pull)' INTO lv_line SEPARATED BY space.` )
+      ( `        ELSE.` )
+      ( `          CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'differs in the system' INTO lv_line SEPARATED BY space.` )
+      ( `        ENDIF.` )
       ( `        IF <ls_item>-changed_by IS NOT INITIAL.` )
       ( `          CONCATENATE lv_line '(last changed by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
       ( `          CONCATENATE lv_line ')' INTO lv_line.` )

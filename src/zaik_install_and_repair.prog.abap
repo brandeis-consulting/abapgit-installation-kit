@@ -2119,6 +2119,16 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK zcl_aik_descriptor=>gs-repositories IS NOT INITIAL.
     read_descriptors( ).
     DATA(lv_want) = xsdbool( p_uninst = abap_false ).
+    " uninstall of a part (#92 K14): catalogs go only with all repositories, apps and job catalogs only
+    " with the repository whose package holds them
+    DATA(lv_part) = xsdbool( p_uninst = abap_true AND all_selected( ) = abap_false ).
+    DATA lr_selected TYPE RANGE OF devclass.
+    IF lv_part = abap_true.
+      LOOP AT repo_catalog( ) INTO DATA(ls_sel_repo) WHERE selected = abap_true.
+        lr_selected = VALUE #( BASE lr_selected FOR lv_sel_pkg IN subtree( ls_sel_repo-package )
+                               ( sign = 'I' option = 'EQ' low = lv_sel_pkg ) ).
+      ENDLOOP.
+    ENDIF.
     DATA lt_plan TYPE tt_issue.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       " install: complete only with package and registration; uninstall: gone only without either
@@ -2143,14 +2153,18 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
       SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_catalog-id INTO @DATA(lv_catalog).
       DATA(lv_cat_exists) = xsdbool( sy-subrc = 0 ).
+      DATA(lv_cat_want) = xsdbool( lv_want = abap_true OR lv_part = abap_true ).
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
-                      status = COND #( WHEN lv_cat_exists = lv_want THEN c_ok ELSE c_hint )
+                      status = COND #( WHEN lv_cat_exists = lv_cat_want THEN c_ok ELSE c_hint )
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
-                             plan_word( i_exists = lv_cat_exists i_want = lv_want i_noun = `exists` i_verb = `created` )
+                             plan_word( i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
       CLEAR lv_catalog.
     ENDLOOP.
     LOOP AT mt_descriptors INTO DATA(ls_desc).
+      DATA(lv_obj_want) = xsdbool( lv_want = abap_true
+                                   OR ( lv_part = abap_true AND ( lr_selected IS INITIAL
+                                                                  OR ls_desc-devclass NOT IN lr_selected ) ) ).
       DATA(ls_su24) = ls_desc-descriptor-su24.
       DATA(lv_objects) = concat_lines_of( table = VALUE string_table( FOR ls_auth IN ls_su24-authorizations
                                                                       ( ls_auth-object ) ) sep = `, ` ).
@@ -2160,9 +2174,9 @@ CLASS lcl_kit IMPLEMENTATION.
         INTO @DATA(lv_su24).
       DATA(lv_su24_exists) = xsdbool( sy-subrc = 0 ).
       DATA(lv_su24_text) = COND string( WHEN ls_su24-object IS INITIAL THEN `no SU24 values`
-                                        ELSE |SU24 values { plan_word( i_exists = lv_su24_exists i_want = lv_want
+                                        ELSE |SU24 values { plan_word( i_exists = lv_su24_exists i_want = lv_obj_want
                                                                        i_noun = `exist` i_verb = `maintained` ) }| ).
-      DATA(lv_su24_ok) = xsdbool( ls_su24-object IS INITIAL OR lv_su24_exists = lv_want ).
+      DATA(lv_su24_ok) = xsdbool( ls_su24-object IS INITIAL OR lv_su24_exists = lv_obj_want ).
       DATA(ls_app) = ls_desc-descriptor-launchpad_app.
       IF ls_app-semantic_object IS NOT INITIAL.
         SELECT SINGLE @abap_true FROM sui_tm_mm_app
@@ -2172,9 +2186,9 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(ls_text) = VALUE #( ls_app-texts[ langu = CONV string( sy-langu ) ]
                                  DEFAULT VALUE #( ls_app-texts[ 1 ] OPTIONAL ) ).
         APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_APP' object = ls_desc-object obj_name = ls_desc-obj_name
-                        status = COND #( WHEN lv_app_exists = lv_want AND lv_su24_ok = abap_true THEN c_ok ELSE c_hint )
+                        status = COND #( WHEN lv_app_exists = lv_obj_want AND lv_su24_ok = abap_true THEN c_ok ELSE c_hint )
                         info = |App "{ ls_text-title }": launchpad app | &&
-                               |{ plan_word( i_exists = lv_app_exists i_want = lv_want i_noun = `exists`
+                               |{ plan_word( i_exists = lv_app_exists i_want = lv_obj_want i_noun = `exists`
                                              i_verb = `deployed` ) }, { lv_su24_text }|
                         explain = |{ ls_app-ui5_app_id }: BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
                                   |{ ls_app-action } in catalog { ls_app-catalog }, SU24 { lv_objects }| ) TO lt_plan.
@@ -5952,7 +5966,7 @@ CLASS lcl_kit IMPLEMENTATION.
         IF lt_takeover IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_TAKEOVER' i_object = 'DEVC' i_name = lv_name
                i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }); the pull would | &&
-                        |overwrite { lines( lt_takeover ) } object(s): { file_list( lt_takeover ) }|
+                        |overwrite or delete { lines( lt_takeover ) } object(s): { file_list( lt_takeover ) }|
                i_action = 'Pull and overwrite' ).
         ELSE.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
@@ -6955,6 +6969,13 @@ CLASS lcl_kit IMPLEMENTATION.
                i_warn = abap_true
                i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_auth_kept sep = `, ` ) } stay, used by | &&
                         |{ lv_auth_users } - the rest of the repository is gone| ).
+          " the registration goes all the same: the kept objects are plain objects of the package, a new
+          " installation registers the repository again and takes them over
+          IF lv_registered = abap_true.
+            add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REPO' i_object = 'DEVC' i_name = lv_name
+                 i_info = |{ ls_repo-name }: only authorization objects kept for roles left, still registered in abapGit|
+                 i_action = 'Unregister in abapGit' ).
+          ENDIF.
           CONTINUE.
         ENDIF.
         CLEAR lv_kept_delflag.
