@@ -147,12 +147,13 @@
 *&                repositories also the root tree (the empty root package
 *&                stays)
 *&  UNINST_LOCKED objects of the repository are locked in another open
-*&                request (your own ones too): nothing of it is deleted,
-*&                the row says which request to release or merge (SE09)
-*&                and names duplicate entries; the repositories it uses wait
+*&                request (your own ones too): error, the uninstall does
+*&                nothing at all; the row says which request to release or
+*&                merge (SE09) and names duplicate entries
 *&  UNINST_USED   objects outside the project use the repository (CDS,
-*&                ABAP types): nothing of it is deleted - uninstall the
-*&                other product first (go only by S_GO = UNINST_USED)
+*&                ABAP types): error, the uninstall does nothing at all -
+*&                uninstall the other product first (go only by
+*&                S_GO = UNINST_USED)
 *&  ACT_FOREIGN   a pull could not activate an object outside the project
 *&                that uses a missing object of it: names the object, its
 *&                package and the missing entities (warning)
@@ -161,8 +162,9 @@
 *&                summary red; names the step and what still differs (for a
 *&                pull: the files) or the steps still open
 *&  UNINST_ROUTE  packages of the repository record into another route
-*&                than P_TRKORR (local vs. transportable): nothing of it is
-*&                deleted, the row says which request fits
+*&                than P_TRKORR (local vs. transportable): error, the
+*&                uninstall does nothing at all; the row says which request
+*&                fits
 *&  UNINST_AUTH_KEPT authorization objects (and their fields) that a role
 *&                or SU24 values outside the repositories still use: they
 *&                stay, the rest of the repository is gone
@@ -1344,7 +1346,8 @@ CLASS lcl_kit DEFINITION FINAL.
                           i_info     TYPE csequence
                           i_action   TYPE csequence OPTIONAL
                           i_ok       TYPE abap_bool DEFAULT abap_false
-                          i_warn     TYPE abap_bool DEFAULT abap_false.
+                          i_warn     TYPE abap_bool DEFAULT abap_false
+                          i_error    TYPE abap_bool DEFAULT abap_false.
 
     " git problems
     METHODS find_orphan_tadir.
@@ -1616,6 +1619,12 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mo_dock TYPE REF TO cl_gui_docking_container.
     DATA mo_html TYPE REF TO cl_gui_html_viewer.
     METHODS not_finished IMPORTING i_finished TYPE abap_bool i_rounds TYPE i it_history TYPE tt_issue.
+    "! Real uninstall: a selected repository that is still installed at the end is an error
+    METHODS uninstall_left.
+    "! Package API change (load, lock, flagged attributes, save in P_TRKORR, unlock); returns the error
+    "! text or nothing. Robust against a package an earlier step left changed or locked in the buffer
+    METHODS package_api_change IMPORTING i_pack TYPE devclass is_data TYPE scompkdtln is_sign TYPE scompksign
+                               RETURNING VALUE(r) TYPE string.
     CLASS-METHODS count_objects RETURNING VALUE(r) TYPE i.
     CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
 ENDCLASS.
@@ -2280,6 +2289,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " repeated the same step without lasting effect is not complete - say so instead of green
     IF mv_executed = abap_true.
       not_finished( i_finished = lv_finished i_rounds = lv_round it_history = lt_history ).
+      IF p_uninst = abap_true.
+        uninstall_left( ).
+      ENDIF.
     ENDIF.
     " after a pull or purge: the gateway hub still has the old service groups in its cache (apps
     " fail with "Failed to load UI5 component", gateway log: service alias cache outdated)
@@ -2675,8 +2687,10 @@ CLASS lcl_kit IMPLEMENTATION.
       find_record_packages( ).
     ENDIF.
 
-    " Prio 2 - installation: repositories in the order of the descriptor, then activation
-    IF has_blocking( ) = abap_false.
+    " Prio 2 - installation: repositories in the order of the descriptor, then activation. A test
+    " run shows them also while package repairs are open: what a pull would take over and overwrite
+    " is visible before the real run (only a stop, priority 0, hides them)
+    IF has_blocking( ) = abap_false OR ( p_test = abap_true AND NOT line_exists( mt_issues[ prio = 0 ] ) ).
       find_foreign_locks( ).
       find_deletion_flag( ).
       find_repositories( ).
@@ -2929,7 +2943,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD add.
     APPEND VALUE #( prio     = i_prio
-                    status   = COND #( WHEN i_action IS NOT INITIAL THEN c_open
+                    status   = COND #( WHEN i_error = abap_true    THEN c_failed
+                                       WHEN i_action IS NOT INITIAL THEN c_open
                                        WHEN i_warn = abap_true     THEN c_warn
                                        WHEN i_ok = abap_true       THEN c_ok
                                        " a stop (priority 0) without repair is an error - except another run holding the lock
@@ -3051,14 +3066,14 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `request (the request was released or deleted) via TR_TADIR_INTERFACE. Otherwise CTS ` &&
                                  `still treats the name as recorded: a new package demands change recording, a new ` &&
                                  `object finds no task. Not recorded (nothing to transport). Reversible: not needed.`
-      WHEN 'UNINST_LOCKED'  THEN `Uninstall stopped for this repository before anything was deleted: objects of it are ` &&
+      WHEN 'UNINST_LOCKED'  THEN `Error - the uninstall did nothing at all (no repository of the project): objects of it are ` &&
                                  `locked in another open request than P_TRKORR, and CTS would refuse to record their ` &&
                                  `deletion in P_TRKORR - your own other requests too: CTS records an object in one ` &&
                                  `request only. Release that request in SE09, merge your own request into P_TRKORR ` &&
                                  `(SE09, Request/Task > Merge) or enter it as P_TRKORR, then start the uninstall again. ` &&
                                  `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
                                  `Utilities). The repositories it uses wait for it. Changes nothing.`
-      WHEN 'UNINST_USED'    THEN `Uninstall stopped for this repository before anything was deleted: objects outside ` &&
+      WHEN 'UNINST_USED'    THEN `Error - the uninstall did nothing at all (no repository of the project): objects outside ` &&
                                  `the project use it (CDS select from, association or value help; ABAP types). After ` &&
                                  `the uninstall they could not be activated, and a new installation of the project ` &&
                                  `would fail on them. Uninstall the product they belong to first, then this project; ` &&
@@ -3069,11 +3084,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `this one, while the repository with the used object is not installed yet. Its ` &&
                                  `activation error stops the activation of the pulled repository. Uninstall the other ` &&
                                  `product first and install it again after this project. Changes nothing.`
-      WHEN 'UNINST_ROUTE'   THEN `Uninstall stopped for this repository before anything was deleted: its packages ` &&
+      WHEN 'UNINST_ROUTE'   THEN `Error - the uninstall did nothing at all (no repository of the project): its packages ` &&
                                  `record changes into another route than P_TRKORR (local packages need a local ` &&
                                  `request, packages with a transport layer a request with that target). CTS would ` &&
-                                 `refuse every deletion. Enter a fitting request and start the uninstall again. ` &&
-                                 `The repositories it uses wait for it. Changes nothing.`
+                                 `refuse every deletion. Enter a fitting request and start the uninstall again. Changes nothing.`
       WHEN 'NOT_FINISHED'   THEN `Error of the run itself: it stopped before its last check found nothing open (no ` &&
                                  `progress, round limit), or the same step ran in 3 or more rounds because every ` &&
                                  `round found the same difference again. The installation is not complete although ` &&
@@ -5262,7 +5276,6 @@ CLASS lcl_kit IMPLEMENTATION.
     " package API (like SE21/ADT): parent from the installation descriptor, component and transport
     " layer by rule (as PKG_ATTR), change recording as the root; SAVE with P_TRKORR records R3TR DEVC.
     " The language version: PKG_LANG (SET_PACKAGE_LANGUAGE)
-    DATA lo_package TYPE REF TO if_package.
     DATA(lv_pack) = CONV devclass( i_name ).
     IF package_exists( i_parent ) = abap_false.
       r = COND #( WHEN i_test = abap_true THEN |Move below { i_parent } (created before in the same run, PKG_MISSING)|
@@ -5276,53 +5289,23 @@ CLASS lcl_kit IMPLEMENTATION.
           |({ lv_source }){ COND string( WHEN p_trkorr IS NOT INITIAL THEN |, recorded in { p_trkorr }| ) }|.
       RETURN.
     ENDIF.
-    " fresh from the database; a package an earlier step of this run left changed in the buffer of
-    " the package API (PAK 141 "already changed in the buffer") is taken from there
-    cl_package_factory=>load_package( EXPORTING  i_package_name = lv_pack
-                                                 i_force_reload = abap_true
-                                      IMPORTING  e_package      = lo_package
-                                      EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
-      cl_package_factory=>load_package( EXPORTING  i_package_name = lv_pack
-                                        IMPORTING  e_package      = lo_package
-                                        EXCEPTIONS OTHERS         = 1 ).
-    ENDIF.
-    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
-      r = fail( |ERROR load: { last_message( ) }| ).
-      RETURN.
-    ENDIF.
-    " an earlier round of this run may still hold the lock ("already locked"): go on, the attribute
-    " change below reports the real reason if it fails again
-    lo_package->set_changeable( EXPORTING  i_changeable = abap_true i_suppress_dialog = abap_true
-                                EXCEPTIONS OTHERS = 1 ).
-    DATA(lv_lock_error) = COND string( WHEN sy-subrc <> 0 THEN |lock: { last_message( ) } / | ).
-    " only what changes: every signed attribute is checked by CTS again (e.g. component HOME demands
-    " change recording, "Change recording must be activated", even when HOME stays HOME)
+    " only what changes is flagged (see PACKAGE_API_CHANGE)
     SELECT SINGLE dlvunit, pdevclass, korrflag FROM tdevc WHERE devclass = @lv_pack INTO @DATA(ls_now).
     DATA(lv_root_korr) = tree_recording( ).
-    DATA(ls_data) = VALUE scompkdtln( devclass  = lv_pack
-                                      parentcl  = i_parent
-                                      dlvunit   = ls_attr-dlvunit
-                                      pdevclass = ls_attr-pdevclass
-                                      korrflag  = lv_root_korr ).
-    lo_package->set_all_attributes(
-      EXPORTING  i_package_data = ls_data
-                 i_data_sign    = VALUE scompksign( parentcl  = abap_true
-                                                    dlvunit   = xsdbool( ls_now-dlvunit <> ls_attr-dlvunit )
-                                                    pdevclass = xsdbool( ls_now-pdevclass <> ls_attr-pdevclass )
-                                                    " only switched on
-                                                    korrflag  = xsdbool( lv_root_korr = abap_true AND ls_now-korrflag IS INITIAL ) )
-      EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR { lv_lock_error }attributes: { last_message( ) }| ).
-    ELSE.
-      lo_package->save( EXPORTING  i_transport_request = p_trkorr i_suppress_dialog = abap_true
-                        EXCEPTIONS OTHERS              = 1 ).
-      r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR save: { last_message( ) }| )
-                  ELSE |Moved below { i_parent } (component { ls_attr-dlvunit }), recorded in | &&
-                       |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
-    ENDIF.
-    lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+    DATA(lv_error) = package_api_change(
+      i_pack  = lv_pack
+      is_data = VALUE #( parentcl  = i_parent
+                         dlvunit   = ls_attr-dlvunit
+                         pdevclass = ls_attr-pdevclass
+                         korrflag  = lv_root_korr )
+      is_sign = VALUE #( parentcl  = abap_true
+                         dlvunit   = xsdbool( ls_now-dlvunit <> ls_attr-dlvunit )
+                         pdevclass = xsdbool( ls_now-pdevclass <> ls_attr-pdevclass )
+                         " only switched on
+                         korrflag  = xsdbool( lv_root_korr = abap_true AND ls_now-korrflag IS INITIAL ) ) ).
+    r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR { lv_error }| )
+                ELSE |Moved below { i_parent } (component { ls_attr-dlvunit }), recorded in | &&
+        |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
   ENDMETHOD.
 
 
@@ -5487,7 +5470,6 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD set_package_text.
     " package API: the short text of package.devc.xml, so the next pull finds no difference and does
     " not deserialize (reset) the package; SAVE with P_TRKORR records R3TR DEVC
-    DATA lo_package TYPE REF TO if_package.
     DATA(lv_pack) = CONV devclass( i_name ).
     DATA(lt_texts) = repo_texts( ).
     READ TABLE lt_texts INTO DATA(ls_text) WITH TABLE KEY devclass = lv_pack.
@@ -5500,34 +5482,33 @@ CLASS lcl_kit IMPLEMENTATION.
           COND string( WHEN p_trkorr IS NOT INITIAL THEN |, recorded in { p_trkorr }| ).
       RETURN.
     ENDIF.
-    cl_package_factory=>load_package( EXPORTING  i_package_name = lv_pack
-                                                 i_force_reload = abap_true
-                                      IMPORTING  e_package      = lo_package
-                                      EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
-      r = fail( |ERROR load: { last_message( ) }| ).
+    " the package API writes the short text in the current language (TDEVCT, SPRAS = SY-LANGU), the
+    " detection and abapGit read it in the package's original language: switch to that language for
+    " the change, as abapGit does for (de)serializing (#74: logon in DE, package in EN - the text
+    " never reached EN and the step repeated in every round)
+    SELECT SINGLE masterlang FROM tadir
+      WHERE pgmid = 'R3TR' AND object = 'DEVC' AND obj_name = @lv_pack
+      INTO @DATA(lv_masterlang).
+    DATA(lv_lang)  = COND spras( WHEN lv_masterlang IS INITIAL THEN 'E' ELSE lv_masterlang ).
+    DATA(lv_logon) = sy-langu.
+    SET LOCALE LANGUAGE lv_lang.
+    DATA(lv_error) = package_api_change( i_pack  = lv_pack
+                                         is_data = VALUE #( ctext = ls_text-ctext )
+                                         is_sign = VALUE #( ctext = abap_true ) ).
+    SET LOCALE LANGUAGE lv_logon.
+    IF lv_error IS NOT INITIAL.
+      r = fail( |ERROR { lv_error }| ).
       RETURN.
     ENDIF.
-    lo_package->set_changeable( EXPORTING  i_changeable = abap_true i_suppress_dialog = abap_true
-                                EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR lock: { last_message( ) }| ).
-      RETURN.
+    r = |Package API: short text '{ ls_text-ctext }' (language { lv_lang }), recorded in | &&
+        |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }|.
+    " read back as the detection reads it: a save that did not reach the text would repeat in every
+    " round - an error that says why, once
+    SELECT SINGLE ctext FROM tdevct WHERE devclass = @lv_pack AND spras = @lv_lang INTO @DATA(lv_now).
+    IF lv_now <> ls_text-ctext.
+      r = fail( |ERROR: saved, but the short text in the package's original language { lv_lang } is still | &&
+                |'{ lv_now }' - set it in SE21/ADT (logon language { lv_lang })| ).
     ENDIF.
-    lo_package->set_all_attributes( EXPORTING  i_package_data = VALUE scompkdtln( devclass = lv_pack
-                                                                                  ctext    = ls_text-ctext )
-                                               i_data_sign    = VALUE scompksign( ctext = abap_true )
-                                    EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR short text: { last_message( ) }| ).
-    ELSE.
-      lo_package->save( EXPORTING  i_transport_request = p_trkorr i_suppress_dialog = abap_true
-                        EXCEPTIONS OTHERS              = 1 ).
-      r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR save: { last_message( ) }| )
-                  ELSE |Package API: short text '{ ls_text-ctext }', recorded in | &&
-                       |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
-    ENDIF.
-    lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
   ENDMETHOD.
 
 
@@ -5535,7 +5516,6 @@ CLASS lcl_kit IMPLEMENTATION.
     " package API (as abapGit and CREATE_PACKAGE): the language version via its sign; SAVE with
     " P_TRKORR records R3TR DEVC. SAP refuses a version that does not fit the content - then the error
     " is reported, nothing forced
-    DATA lo_package TYPE REF TO if_package.
     DATA(lv_pack) = CONV devclass( i_name ).
     target_attributes( EXPORTING i_devclass = lv_pack IMPORTING es_attr = DATA(ls_new) ).
     DATA(lv_text) = COND string( WHEN ls_new-package_kind = space THEN `Standard ABAP` ELSE `ABAP for Cloud Development` ).
@@ -5544,34 +5524,12 @@ CLASS lcl_kit IMPLEMENTATION.
           COND string( WHEN p_trkorr IS NOT INITIAL THEN |, recorded in { p_trkorr }| ).
       RETURN.
     ENDIF.
-    cl_package_factory=>load_package( EXPORTING  i_package_name = lv_pack
-                                                 i_force_reload = abap_true
-                                      IMPORTING  e_package      = lo_package
-                                      EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
-      r = fail( |ERROR load: { last_message( ) }| ).
-      RETURN.
-    ENDIF.
-    lo_package->set_changeable( EXPORTING  i_changeable = abap_true i_suppress_dialog = abap_true
-                                EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR lock: { last_message( ) }| ).
-      RETURN.
-    ENDIF.
-    lo_package->set_all_attributes( EXPORTING  i_package_data = VALUE scompkdtln( devclass = lv_pack
-                                                                                  packkind = ls_new-package_kind )
-                                               i_data_sign    = VALUE scompksign( packkind = abap_true )
-                                    EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR language version: { last_message( ) }| ).
-    ELSE.
-      lo_package->save( EXPORTING  i_transport_request = p_trkorr i_suppress_dialog = abap_true
-                        EXCEPTIONS OTHERS              = 1 ).
-      r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR save: { last_message( ) }| )
-                  ELSE |Package API: language version { lv_text }, recorded in | &&
-                       |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
-    ENDIF.
-    lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+    DATA(lv_error) = package_api_change( i_pack  = lv_pack
+                                         is_data = VALUE #( packkind = ls_new-package_kind )
+                                         is_sign = VALUE #( packkind = abap_true ) ).
+    r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR { lv_error }| )
+                ELSE |Package API: language version { lv_text }, recorded in | &&
+        |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
   ENDMETHOD.
 
 
@@ -5580,41 +5538,22 @@ CLASS lcl_kit IMPLEMENTATION.
     " recording (the language version: PKG_LANG, SET_PACKAGE_LANGUAGE);
     " SAVE with P_TRKORR records R3TR DEVC, so a transport landscape gets the same attributes. SAP
     " refuses a change that does not fit the content - then the error is reported, nothing forced
-    DATA lo_package TYPE REF TO if_package.
-    cl_package_factory=>load_package( EXPORTING  i_package_name = i_devclass
-                                                 i_force_reload = abap_true
-                                      IMPORTING  e_package      = lo_package
-                                      EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
-      r = fail( |ERROR load: { last_message( ) }| ).
-      RETURN.
-    ENDIF.
-    lo_package->set_changeable( EXPORTING  i_changeable = abap_true i_suppress_dialog = abap_true
-                                EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR lock: { last_message( ) }| ).
-      RETURN.
-    ENDIF.
+    " only what changes is flagged (#81, see PACKAGE_API_CHANGE)
+    SELECT SINGLE dlvunit, pdevclass, korrflag FROM tdevc WHERE devclass = @i_devclass INTO @DATA(ls_now).
     DATA(lv_root_korr) = tree_recording( ).
-    DATA(ls_data) = VALUE scompkdtln( devclass  = i_devclass
-                                      dlvunit   = is_attr-dlvunit
-                                      pdevclass = is_attr-pdevclass
-                                      " change recording as in the root (see FIND_PACKAGE_ATTRIBUTES)
-                                      korrflag  = lv_root_korr ).
-    DATA(ls_sign) = VALUE scompksign( dlvunit = abap_true pdevclass = abap_true
-                                      korrflag = lv_root_korr ).   " only switched on (see above)
-    lo_package->set_all_attributes( EXPORTING  i_package_data = ls_data i_data_sign = ls_sign
-                                    EXCEPTIONS OTHERS         = 1 ).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR attributes: { last_message( ) }| ).
-    ELSE.
-      lo_package->save( EXPORTING  i_transport_request = p_trkorr i_suppress_dialog = abap_true
-                        EXCEPTIONS OTHERS              = 1 ).
-      r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR save: { last_message( ) }| )
-                  ELSE |Package API: attributes set, recorded in | &&
-                       |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
-    ENDIF.
-    lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+    DATA(lv_error) = package_api_change(
+      i_pack  = i_devclass
+      is_data = VALUE #( dlvunit   = is_attr-dlvunit
+                         pdevclass = is_attr-pdevclass
+                         " change recording as in the root (see FIND_PACKAGE_ATTRIBUTES)
+                         korrflag  = lv_root_korr )
+      is_sign = VALUE #( dlvunit   = xsdbool( ls_now-dlvunit <> is_attr-dlvunit )
+                         pdevclass = xsdbool( ls_now-pdevclass <> is_attr-pdevclass )
+                         " only switched on
+                         korrflag  = xsdbool( lv_root_korr = abap_true AND ls_now-korrflag IS INITIAL ) ) ).
+    r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR { lv_error }| )
+                ELSE |Package API: attributes set, recorded in | &&
+        |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
   ENDMETHOD.
 
 
@@ -7547,6 +7486,49 @@ CLASS lcl_kit IMPLEMENTATION.
 
     DATA(lt_catalog) = repo_catalog( ).
     SORT lt_catalog BY step DESCENDING.
+
+    " blockers first, for every selected repository: objects outside the project use it, its objects
+    " are locked in another open request, or its packages record into another route. Then the
+    " uninstall does nothing at all - an error per repository, nothing deleted, no half-uninstalled
+    " project (Marcel 2026-12-08: show it as an error and do nothing). Go for UNINST_USED only by
+    " S_GO = UNINST_USED (not by "Run all steps")
+    DATA(lv_used_go) = abap_false.
+    LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'UNINST_USED'.
+      lv_used_go = abap_true.
+    ENDLOOP.
+    DATA(lv_blocked) = abap_false.
+    LOOP AT lt_catalog INTO DATA(ls_check) WHERE selected = abap_true.
+      CHECK package_exists( ls_check-package ) = abap_true.
+      DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
+      " objects locked in another open request: CTS would refuse the deletion object by object
+      DATA(lv_locks) = tree_locks( ls_check-package ).
+      IF lv_locks IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = lv_check_name
+             i_error = abap_true
+             i_info = |{ ls_check-name }: { lv_locks } - release it in SE09 or enter it as request| ).
+        lv_blocked = abap_true.
+      ENDIF.
+      " packages that record into another route than P_TRKORR: CTS refuses every deletion
+      DATA(lv_route) = transport_mix( ls_check-package ).
+      IF lv_route IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_ROUTE' i_object = 'DEVC' i_name = lv_check_name
+             i_error = abap_true
+             i_info = |{ ls_check-name }: { lv_route }| ).
+        lv_blocked = abap_true.
+      ENDIF.
+      " objects outside the project use it: after the uninstall they cannot be activated, and a new
+      " installation of the project fails on them
+      DATA(lv_used) = COND string( WHEN lv_used_go = abap_false THEN used_outside( ls_check-package ) ).
+      IF lv_used IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_USED' i_object = 'DEVC' i_name = lv_check_name
+             i_error = abap_true
+             i_info = |{ ls_check-name }: { lv_used }| ).
+        lv_blocked = abap_true.
+      ENDIF.
+    ENDLOOP.
+    IF lv_blocked = abap_true.
+      RETURN.
+    ENDIF.
     LOOP AT lt_catalog INTO DATA(ls_repo).
       DATA(lv_name)       = CONV sobj_name( ls_repo-package ).
       DATA(lv_registered) = repo_registered( ls_repo-package ).
@@ -7567,45 +7549,6 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name } waits: the repositories that use it are uninstalled first| ).
         CONTINUE.
       ENDIF.
-      " objects locked in another open request: CTS would refuse the deletion object by object (dozens
-      " of abapGit errors) - stop before anything of the repository is deleted, with what to do
-      DATA(lv_locks) = COND string( WHEN lv_exists = abap_true THEN tree_locks( ls_repo-package ) ).
-      IF lv_locks IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = lv_name
-             i_warn = abap_true
-             i_info = |{ ls_repo-name }: nothing deleted - { lv_locks }. Release it in SE09 (or enter it as | &&
-                      |request) and start the uninstall again| ).
-        APPEND LINES OF ls_repo-depends TO lt_waiting.
-        CONTINUE.
-      ENDIF.
-      " packages that record into another route than P_TRKORR (local packages, transportable request
-      " or the other way round): CTS refuses every deletion - stop before anything is deleted
-      DATA(lv_route) = COND string( WHEN lv_exists = abap_true THEN transport_mix( ls_repo-package ) ).
-      IF lv_route IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_ROUTE' i_object = 'DEVC' i_name = lv_name
-             i_warn = abap_true
-             i_info = |{ ls_repo-name }: nothing deleted - { lv_route }, then start the uninstall again| ).
-        APPEND LINES OF ls_repo-depends TO lt_waiting.
-        CONTINUE.
-      ENDIF.
-
-      " objects outside the project use the repository: after the uninstall they cannot be activated
-      " and a new installation fails on them - stop before anything is deleted. Explicit go only by
-      " S_GO = UNINST_USED (not by "Run all steps")
-      DATA(lv_used_go) = abap_false.
-      LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'UNINST_USED'.
-        lv_used_go = abap_true.
-      ENDLOOP.
-      DATA(lv_used) = COND string( WHEN lv_exists = abap_true AND lv_used_go = abap_false
-                                   THEN used_outside( ls_repo-package ) ).
-      IF lv_used IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_USED' i_object = 'DEVC' i_name = lv_name
-             i_warn = abap_true
-             i_info = |{ ls_repo-name }: nothing deleted - { lv_used }. Uninstall their product first (EXPLAIN)| ).
-        APPEND LINES OF ls_repo-depends TO lt_waiting.
-        CONTINUE.
-      ENDIF.
-
       " launchpad content (and the kit's role) first: the class that defines it goes with the purge
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
       IF lv_launchpad IS NOT INITIAL.
@@ -8898,12 +8841,88 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD package_api_change.
+    " one sequence for every package change (PKG_ATTR, PKG_LANG, PKG_TEXT, PKG_PARENT; #81):
+    " - fresh from the database; a package an earlier step of this run left changed in the buffer
+    "   (PAK 141 "already changed in the buffer") is taken from there
+    " - a lock an earlier round still holds ("already locked") does not stop it: the attribute change
+    "   reports the real reason if it fails, together with the lock message
+    " - the caller flags only what changes: CTS checks every flagged attribute again (component HOME
+    "   demands change recording even when HOME stays HOME)
+    DATA lo_package TYPE REF TO if_package.
+    cl_package_factory=>load_package( EXPORTING  i_package_name = i_pack
+                                                 i_force_reload = abap_true
+                                      IMPORTING  e_package      = lo_package
+                                      EXCEPTIONS OTHERS         = 1 ).
+    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
+      cl_package_factory=>load_package( EXPORTING  i_package_name = i_pack
+                                        IMPORTING  e_package      = lo_package
+                                        EXCEPTIONS OTHERS         = 1 ).
+    ENDIF.
+    IF sy-subrc <> 0 OR lo_package IS NOT BOUND.
+      r = |load: { last_message( ) }|.
+      RETURN.
+    ENDIF.
+    lo_package->set_changeable( EXPORTING  i_changeable = abap_true i_suppress_dialog = abap_true
+                                EXCEPTIONS OTHERS = 1 ).
+    DATA(lv_lock_error) = COND string( WHEN sy-subrc <> 0 THEN |lock: { last_message( ) } / | ).
+    DATA(ls_data) = is_data.
+    ls_data-devclass = i_pack.
+    lo_package->set_all_attributes( EXPORTING  i_package_data = ls_data
+                                               i_data_sign    = is_sign
+                                    EXCEPTIONS OTHERS         = 1 ).
+    IF sy-subrc <> 0.
+      r = |{ lv_lock_error }attributes: { last_message( ) }|.
+    ELSE.
+      lo_package->save( EXPORTING  i_transport_request = p_trkorr i_suppress_dialog = abap_true
+                        EXCEPTIONS OTHERS              = 1 ).
+      IF sy-subrc <> 0.
+        r = |{ lv_lock_error }save: { last_message( ) }|.
+      ENDIF.
+    ENDIF.
+    lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+  ENDMETHOD.
+
+
+  METHOD uninstall_left.
+    " the goal of an uninstall: every selected repository gone. One that stays (waits for a running
+    " job, a step failed, ...) is an error, so a caller that reads only the verdict never believes the
+    " project is gone. Authorization objects kept for roles (UNINST_AUTH_KEPT) do not count
+    CHECK NOT line_exists( mt_issues[ category = 'NOT_FINISHED' ] ).
+    DATA lt_left TYPE string_table.
+    LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
+      DATA(lv_objects) = COND i( WHEN package_exists( ls_repo-package ) = abap_true
+                                 THEN lines( release_content( ls_repo-package ) ) ).
+      IF lv_objects > 0.
+        auth_in_use( EXPORTING i_package = ls_repo-package IMPORTING et_objects = DATA(lt_kept) ).
+        lv_objects = lv_objects - lines( lt_kept ).
+      ENDIF.
+      IF lv_objects > 0 OR repo_registered( ls_repo-package ) = abap_true.
+        APPEND |{ ls_repo-name }{ COND string( WHEN lv_objects > 0 THEN | ({ lv_objects } object(s))| ) }| TO lt_left.
+      ENDIF.
+    ENDLOOP.
+    CHECK lt_left IS NOT INITIAL.
+    add( i_prio = 1 i_kind = c_uninst i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
+         i_error = abap_true
+         i_info = |Uninstall not complete: { concat_lines_of( table = lt_left sep = `, ` ) } still installed - | &&
+                  |the rows of these repositories say why| ).
+  ENDMETHOD.
+
+
   METHOD not_finished.
-    " the same step executed in 3 or more rounds: each round found the same difference again, so the
-    " step has no lasting effect (e.g. a file on GitHub that differs from what the system writes back)
+    " the last detection found nothing open: the run reached its goal, however often a step ran (a
+    " takeover that needs three pulls while activation errors resolve is no error)
+    IF i_finished = abap_true.
+      RETURN.
+    ENDIF.
+    " the same step executed in 3 or more rounds and its last two executions found the same difference:
+    " the step has no lasting effect (e.g. a file on GitHub that differs from what the system writes
+    " back). A step whose difference still changes (757 files, then 4, then 2) is progress, not a loop
     TYPES: BEGIN OF ty_count,
              key   TYPE string,
              count TYPE i,
+             last  TYPE string,
+             same  TYPE abap_bool,
            END OF ty_count.
     DATA lt_count TYPE SORTED TABLE OF ty_count WITH UNIQUE KEY key.
     DATA lt_steps TYPE string_table.
@@ -8914,13 +8933,15 @@ CLASS lcl_kit IMPLEMENTATION.
       READ TABLE lt_count ASSIGNING FIELD-SYMBOL(<ls_count>) WITH TABLE KEY key = lv_key.
       IF sy-subrc = 0.
         <ls_count>-count += 1.
+        <ls_count>-same = xsdbool( ls_step-info = <ls_count>-last ).
+        <ls_count>-last = ls_step-info.
       ELSE.
-        INSERT VALUE #( key = lv_key count = 1 ) INTO TABLE lt_count.
+        INSERT VALUE #( key = lv_key count = 1 last = ls_step-info ) INTO TABLE lt_count.
       ENDIF.
     ENDLOOP.
     " why: the finding of the last execution says what was still different (REPO_PULL names the files)
     DATA(lv_pull) = abap_false.
-    LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3.
+    LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3 AND same = abap_true.
       DATA(lv_last) = ``.
       LOOP AT lt_all INTO ls_step WHERE action IS NOT INITIAL AND status = c_done.
         IF |{ ls_step-category } { ls_step-obj_name }| = ls_count-key.
@@ -8930,7 +8951,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDIF.
       ENDLOOP.
-      APPEND |{ ls_count-key } ran { ls_count-count } times without lasting effect - after the last run still: { lv_last }|
+      APPEND |{ ls_count-key } ran { ls_count-count } times without lasting effect - before its last run still: { lv_last }|
         TO lt_steps.
     ENDLOOP.
     " abort without repetition: the steps still open (a CRITICAL step waiting for a go is no error, it
