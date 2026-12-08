@@ -30,9 +30,8 @@ Example: the descriptor of the
 
 ## How the kit treats your packages
 
-- **Root package:** your users create it before the first run (`ROOT_MISSING`). If its language version
-  differs from `rootLanguageVersion`, the kit offers a critical step that changes it, only with a go
-  (`ROOT_LANG`). The kit creates everything below it.
+- **Root package:** your users create it before the first run, with the language version of
+  `rootLanguageVersion` (`ROOT_MISSING`, `ROOT_LANG`). The kit creates everything below it.
 - **Repository packages:** the kit creates them before the pull, below the root package. It never lets abapGit
   create one – abapGit would create it without parent in software component `HOME`.
 - **Packages with another language version:** abapGit creates every subpackage with the language version of its
