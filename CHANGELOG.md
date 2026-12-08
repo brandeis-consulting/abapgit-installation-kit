@@ -19,6 +19,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 * Source in parts (#88, first slice): installation descriptor, run log and abapGit access are the global
   classes `ZCL_AIK_DESCRIPTOR`, `ZCL_AIK_RUN_LOG` and `ZCL_AIK_ABAPGIT` in `$ZAIK` - the report no longer runs
   without its repository
+* [BREAKING] Category `UNINST_AUTH_KEPT` is now `UNINST_AUTH`: the run log keeps 14 characters and stored it
+  cut as `UNINST_AUTH_KE` - match on `UNINST_AUTH` (#92 K16)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

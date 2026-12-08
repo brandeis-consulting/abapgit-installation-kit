@@ -170,7 +170,7 @@
 *&                than P_TRKORR (local vs. transportable): error, the
 *&                uninstall does nothing at all; the row says which request
 *&                fits
-*&  UNINST_AUTH_KEPT authorization objects (and their fields) that a role
+*&  UNINST_AUTH   authorization objects (and their fields) that a role
 *&                or SU24 values outside the repositories still use: they
 *&                stay, the rest of the repository is gone
 *&  REPO_I18N     only translation files (.i18n.*) differ: not importable
@@ -2834,7 +2834,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(released SAP API CL_SATC_API) for all objects of the repository. Priority 1 findings are ` &&
                                  `a warning: Standard ABAP objects checked with an ABAP Cloud variant report by design. ` &&
                                  `Changes nothing; details in the ATC result list (ADT: ATC Problems, transaction ATC).`
-      WHEN 'UNINST_AUTH_KEPT' THEN `Hint only (uninstall): these authorization objects of the repository stay because a ` &&
+      WHEN 'UNINST_AUTH'      THEN `Hint only (uninstall): these authorization objects of the repository stay because a ` &&
                                  `role or SU24 values outside the repositories use them - deleting them would break those ` &&
                                  `roles. They go with the next uninstall once the roles no longer use them (PFCG; the ` &&
                                  `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
@@ -6360,7 +6360,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " when nothing is left, every abapGit message is about an object that is gone anyway: API
     " release states (APIS) go with their object ("Object id ... does not exist"), DDLX/SRVB fail in
     " the first pass and go in the next - one summary row instead of two per object
-    " - the same when only authorization objects that roles still use are left (UNINST_AUTH_KEPT)
+    " - the same when only authorization objects that roles still use are left (UNINST_AUTH)
     DATA lt_kept TYPE string_table.
     IF lv_left > 0.
       auth_in_use( EXPORTING i_package = CONV #( i_name ) IMPORTING et_objects = lt_kept ).
@@ -6965,7 +6965,7 @@ CLASS lcl_kit IMPLEMENTATION.
           WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_kept_tree AND delflag = 'X'
           INTO @DATA(lv_kept_delflag).
         IF lt_auth_kept IS NOT INITIAL AND lv_objects <= lines( lt_auth_kept ) AND lv_kept_delflag = abap_false.
-          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_AUTH_KEPT' i_object = 'DEVC' i_name = lv_name
+          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_AUTH' i_object = 'DEVC' i_name = lv_name
                i_warn = abap_true
                i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_auth_kept sep = `, ` ) } stay, used by | &&
                         |{ lv_auth_users } - the rest of the repository is gone| ).
@@ -7022,7 +7022,7 @@ CLASS lcl_kit IMPLEMENTATION.
       find_deployer( c_uninst ).
       RETURN.
     ENDIF.
-    " authorization objects kept for roles (UNINST_AUTH_KEPT) stay with their packages
+    " authorization objects kept for roles (UNINST_AUTH) stay with their packages
     " (deletion flags still there: UNINST_OBJ once more, it removes them)
     auth_in_use( EXPORTING i_package = p_all IMPORTING et_objects = DATA(lt_root_kept) ).
     DATA lr_root_tree TYPE RANGE OF devclass.
@@ -7094,7 +7094,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_left) = COND i( WHEN package_exists( lv_package ) = abap_true
                             THEN lines( release_content( lv_package ) ) ).
-    " authorization objects that roles still use stay (UNINST_AUTH_KEPT): the rest counts as done
+    " authorization objects that roles still use stay (UNINST_AUTH): the rest counts as done
     DATA lt_kept TYPE string_table.
     IF lv_left > 0.
       auth_in_use( EXPORTING i_package = lv_package IMPORTING et_objects = lt_kept ).
@@ -7128,7 +7128,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_left > 0 AND lv_left = lv_kept.
       " the delete passes tried the kept objects too: their refusal is expected, not an error
       r = |{ lv_before - lv_left } object(s) deleted, { lv_left } authorization object(s) kept for roles | &&
-          |(UNINST_AUTH_KEPT)|.
+          |(UNINST_AUTH)|.
       RETURN.
     ENDIF.
     " fewer objects left = progress: the next round goes on (an object may only go once another
@@ -8380,7 +8380,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD uninstall_left.
     " the goal of an uninstall: every selected repository gone. One that stays (waits for a running
     " job, a step failed, ...) is an error, so a caller that reads only the verdict never believes the
-    " project is gone. Authorization objects kept for roles (UNINST_AUTH_KEPT) do not count
+    " project is gone. Authorization objects kept for roles (UNINST_AUTH) do not count
     CHECK NOT line_exists( mt_issues[ category = 'NOT_FINISHED' ] ).
     DATA lt_left TYPE string_table.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
