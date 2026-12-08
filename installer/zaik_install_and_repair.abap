@@ -1253,7 +1253,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_follow  TYPE string VALUE `Follow-up`,
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
-               c_version TYPE string VALUE `1.0.0`,
+               c_version TYPE string VALUE `1.1.0`,
                " package of the former BAdI contract (enhancement spot ZAIK_DEPLOYMENT_DESCRIPTORS,
                " interfaces ZIF_AIK_*) that earlier kit versions installed - removed by UNINST_AIK
                c_aik_package TYPE devclass VALUE 'ZAIK',
@@ -1609,6 +1609,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! #80: syntax check of the classes, interfaces and programs of a repository after its pull
     METHODS repo_syntax IMPORTING i_package TYPE devclass.
     METHODS tree_locks IMPORTING i_package TYPE devclass
+                                 it_skip   TYPE ty_devclass_range OPTIONAL
+                                 i_keep_root TYPE abap_bool DEFAULT abap_false
                        EXPORTING et_own     TYPE string_table
                                  e_foreign  TYPE abap_bool
                        RETURNING VALUE(r)   TYPE string.
@@ -7802,6 +7804,37 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_blocked = abap_true.
       ENDIF.
     ENDLOOP.
+    " the rest of the root tree (Fiori and authorization content outside the repository trees) goes
+    " when all repositories go: its locks in other requests block as well (#95). The root package
+    " itself stays, its own entry does not count
+    IF all_selected( ) = abap_true AND package_exists( p_all ) = abap_true.
+      DATA lr_repo_trees TYPE ty_devclass_range.
+      LOOP AT lt_catalog INTO DATA(ls_cat_repo) WHERE package IS NOT INITIAL.
+        LOOP AT subtree( ls_cat_repo-package ) INTO DATA(lv_repo_pkg).
+          APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_repo_pkg ) TO lr_repo_trees.
+        ENDLOOP.
+      ENDLOOP.
+      DATA lt_root_own     TYPE string_table.
+      DATA lv_root_foreign TYPE abap_bool.
+      DATA(lv_root_locks) = tree_locks( EXPORTING i_package = p_all it_skip = lr_repo_trees i_keep_root = abap_true
+                                        IMPORTING et_own = lt_root_own e_foreign = lv_root_foreign ).
+      IF lv_root_locks IS NOT INITIAL AND lv_root_foreign = abap_false AND p_trkorr IS NOT INITIAL.
+        LOOP AT lt_root_own INTO DATA(lv_root_own).
+          CHECK NOT line_exists( mt_issues[ category = 'UNINST_COLLECT' obj_name = lv_root_own ] ).
+          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_COLLECT' i_object = 'CORR' i_name = CONV #( lv_root_own )
+               i_devclass = p_all
+               i_info = |Root tree (Fiori and authorization content): { lv_root_locks }|
+               i_action = |Merge { lv_root_own } into { p_trkorr } (SE09 API)| ).
+        ENDLOOP.
+        lv_blocked = abap_true.
+      ELSEIF lv_root_locks IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = CONV #( p_all )
+             i_error = abap_true
+             i_info = |Root tree (Fiori and authorization content): { lv_root_locks } - release it in SE09 or | &&
+                      |enter it as request| ).
+        lv_blocked = abap_true.
+      ENDIF.
+    ENDIF.
     IF lv_blocked = abap_true.
       RETURN.
     ENDIF.
@@ -8349,10 +8382,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_req  TYPE SORTED TABLE OF ty_req WITH UNIQUE KEY request.
     DATA lr_tree TYPE RANGE OF devclass.
     lr_tree = VALUE #( FOR lv_pack IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    IF it_skip IS NOT INITIAL.
+      DELETE lr_tree WHERE low IN it_skip.
+    ENDIF.
     CHECK lr_tree IS NOT INITIAL.
     SELECT object, obj_name FROM tadir
       WHERE pgmid = 'R3TR' AND devclass IN @lr_tree AND delflag = @space
       INTO TABLE @DATA(lt_dir).
+    IF i_keep_root = abap_true.
+      DELETE lt_dir WHERE object = 'DEVC' AND obj_name = i_package.
+    ENDIF.
     lt_keys = VALUE #( FOR ls_dir IN lt_dir ( object = ls_dir-object obj_name = ls_dir-obj_name ) ).
     CHECK lt_keys IS NOT INITIAL.
     " the lock key is the object name padded to the length of its type (blanks, null bytes): no
