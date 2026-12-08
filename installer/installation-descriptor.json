@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "rootPackage": "$TMP",
   "rootLanguageVersion": "standardAbap",
+  "uninstallable": false,
   "repositories": [
     {
       "name": "Kit",

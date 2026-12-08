@@ -61,6 +61,7 @@ with a message that names it.
 | `schemaVersion` | number | required, `1` | Version of this format. |
 | `rootPackage` | string | required | Root package of the project; everything else lies below it. |
 | `rootLanguageVersion` | string | `abapCloud` | Language version of the root package: `abapCloud` or `standardAbap`. |
+| `uninstallable` | boolean | `true` | `false`: the project is not uninstalled with the kit – the screen does not offer the mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
 | `repositories` | array | required | The repositories, in installation order. |
 | `repositories[].name` | string | required | Name on the screen; `dependsOn` refers to it. |
 | `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`; the kit always uses branch `main`. |

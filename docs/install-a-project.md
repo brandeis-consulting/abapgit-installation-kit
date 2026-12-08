@@ -66,7 +66,8 @@ Update or repair later: the same run again.
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
-ones are checked. A real uninstall asks for confirmation first.
+ones are checked. A real uninstall asks for confirmation first. A project whose installation descriptor says
+`"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 
 - Removes the repositories in reverse order, and before them what would be left behind: scheduled jobs that run
   their code and their application logs in this client, and the launchpad content the kit created (role and

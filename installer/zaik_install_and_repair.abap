@@ -73,6 +73,8 @@
 *&                through the destination - created by the kit in $TMP
 *&                when there is none (a foreign exit: hint with the code)
 *&  NO_DESCRIPTOR installation descriptor not readable or invalid
+*&  NO_UNINSTALL  uninstall requested, but the descriptor says
+*&                uninstallable false: stop, nothing changed
 *&  ROOT_MISSING  root package P_ALL does not exist (the customer creates
 *&                it as ABAP for Cloud Development; new packages take its
 *&                software component and transport layer)
@@ -572,6 +574,7 @@ CLASS lcl_descriptor DEFINITION FINAL.
              schema_version      TYPE i,
              root_package        TYPE string,
              root_language_version TYPE string,  " abapCloud (default) / standardAbap
+             uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)
              templates           TYPE ty_pair,
              fiori_auth_content  TYPE ty_pair,   " packages for Fiori and authorization content
              manual_content      TYPE ty_pair,   " earlier name of fioriAuthContent (still read)
@@ -601,6 +604,8 @@ CLASS lcl_descriptor DEFINITION FINAL.
     CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
     "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
+    "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
+    CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
     "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
@@ -679,6 +684,9 @@ CLASS lcl_descriptor IMPLEMENTATION.
         e_error = |Installation descriptor { e_source } is no valid JSON: { lx_json->get_text( ) }|.
         RETURN.
     ENDTRY.
+    " uninstallable: a missing key means true - the JSON parser cannot tell missing from false
+    DATA(lv_uninstallable) = json_bool( i_json = lv_json i_key = `uninstallable` ).
+    es-uninstallable = xsdbool( lv_uninstallable <> `false` ).
     IF es-schema_version <> 1.
       e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
     ELSEIF es-root_package IS INITIAL OR es-repositories IS INITIAL.
@@ -687,6 +695,8 @@ CLASS lcl_descriptor IMPLEMENTATION.
        AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
       e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
                  |expected abapCloud or standardAbap|.
+    ELSEIF lv_uninstallable = `invalid`.
+      e_error = |Installation descriptor { e_source }: uninstallable - expected true or false (without quotes)|.
     ENDIF.
     " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
     IF es-root_language_version IS INITIAL.
@@ -802,6 +812,43 @@ CLASS lcl_descriptor IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD json_bool.
+    " JSON-XML of the sXML reader: the top-level object is depth 1, its keys depth 2; a boolean is a
+    " <bool name="key">true|false</bool> element, any other element type is no boolean
+    DATA(lv_depth) = 0.
+    TRY.
+        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
+        DO.
+          DATA(lo_node) = lo_reader->read_next_node( ).
+          IF lo_node IS INITIAL.
+            EXIT.
+          ENDIF.
+          IF lo_node->type = if_sxml_node=>co_nt_element_close.
+            lv_depth -= 1.
+            CONTINUE.
+          ENDIF.
+          CHECK lo_node->type = if_sxml_node=>co_nt_element_open.
+          lv_depth += 1.
+          CHECK lv_depth = 2.
+          DATA(lo_open) = CAST if_sxml_open_element( lo_node ).
+          DATA(lo_name) = lo_open->get_attribute_value( `name` ).
+          CHECK lo_name IS BOUND AND lo_name->get_value( ) = i_key.
+          IF lo_open->qname-name <> `bool`.
+            r = `invalid`.
+            RETURN.
+          ENDIF.
+          DATA(lo_value) = lo_reader->read_next_node( ).
+          r = COND #( WHEN lo_value IS BOUND AND lo_value->type = if_sxml_node=>co_nt_value
+                      THEN CAST if_sxml_value_node( lo_value )->get_value( )
+                      ELSE `invalid` ).
+          RETURN.
+        ENDDO.
+      CATCH cx_root.
+        r = `invalid`.
+    ENDTRY.
   ENDMETHOD.
 
 
@@ -1644,6 +1691,13 @@ CLASS lcl_kit IMPLEMENTATION.
         MESSAGE lcl_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
       ENDIF.
     ENDIF.
+    " a project that is not uninstalled with the kit (descriptor uninstallable false): install mode only
+    DATA(lv_no_uninstall) = xsdbool( lcl_descriptor=>gs-root_package IS NOT INITIAL
+                                     AND lcl_descriptor=>gs-uninstallable = abap_false ).
+    IF lv_no_uninstall = abap_true AND p_uninst = abap_true.
+      p_uninst = abap_false.
+      p_inst   = abap_true.
+    ENDIF.
     " the root package is the descriptor's (read-only field below), also after an earlier screen
     IF gv_desc_url IS NOT INITIAL AND lcl_descriptor=>gs-root_package IS NOT INITIAL.
       p_all = lcl_descriptor=>gs-root_package.
@@ -1744,6 +1798,11 @@ CLASS lcl_kit IMPLEMENTATION.
       " it) - shown, not entered; SUBMIT may still pass another one (warning KIT_CHECK)
       IF ls_screen-name = 'P_ALL'.
         ls_screen-input = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
+      " uninstall mode: hidden when the descriptor says the project is not uninstalled with the kit
+      IF lv_no_uninstall = abap_true AND ( ls_screen-name = 'P_UNINST' OR ls_screen-name = 'T_UNINST' ).
+        ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
     ENDLOOP.
@@ -2121,6 +2180,19 @@ CLASS lcl_kit IMPLEMENTATION.
     ELSE.
       " role and business catalog are proposed here only when no screen proposed them
       apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
+    ENDIF.
+    " the project declares that it is not uninstalled with the kit (uninstallable false): stop
+    " before anything is checked or changed (the screen does not offer it, a SUBMIT still can)
+    IF p_uninst = abap_true AND lcl_descriptor=>gs-uninstallable = abap_false.
+      add( i_prio = 0 i_kind = c_uninst i_category = 'NO_UNINSTALL' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |Installation descriptor { lcl_descriptor=>gv_source }: uninstallable false - | &&
+                    |the project is not uninstalled with the kit, nothing was changed| ).
+      add_summary( ).
+      save( ).
+      IF p_nodisp = abap_false.
+        display( ).
+      ENDIF.
+      RETURN.
     ENDIF.
     " root package only now known (from the descriptor): count again - nothing has changed yet
     IF mv_obj_start = 0.
@@ -2908,6 +2980,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'NO_DESCRIPTOR'  THEN `Stop: the installation descriptor (installer/installation-descriptor.json of the entry ` &&
                                  `repository, branch main) could not be read or is invalid - nothing was checked. ` &&
                                  `Check the repository URL, the SSL setup (STRUST, as for abapGit) or pass P_DESC.`
+      WHEN 'NO_UNINSTALL'   THEN `Stop: the installation descriptor declares the project as not uninstallable with ` &&
+                                 `the kit (uninstallable false) - the uninstall mode is not offered on the screen, a ` &&
+                                 `SUBMIT with P_UNINST stops here. Nothing was checked or changed.`
       WHEN 'GIT_DEST'       THEN `Stop: private repositories go through the SM59 destination P_GITDST - type G, host ` &&
                                  `github.com, port 443, SSL active (certificate ANONYM), basic authentication with the ` &&
                                  `GitHub user and a token with read access (fine-grained, read-only, expiry date) as ` &&
