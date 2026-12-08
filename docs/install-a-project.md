@@ -59,7 +59,8 @@ Update or repair later: the same run again.
 - **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
   red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
 - **Objects:** the summary row counts the objects of the project before and after the run
-  (`objects in ZROOT: 0 at start, 25 at end (+25)`).
+  (`objects in ZROOT: 0 at start, 25 at end (+25)`). Request and repositories stand in the row `SUMMARY_MORE`
+  just above it; the summary row stays the last row and fits the 255 characters of the run log.
 - **Checks:** after a real installation the kit runs the unit tests and ATC (system default check variant) of
   every repository.
 

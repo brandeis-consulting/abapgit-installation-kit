@@ -2591,15 +2591,24 @@ CLASS lcl_kit IMPLEMENTATION.
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
                  COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s) outside the kit| ).
+    " the next action first (the verdict), the numbers after it (#73). The run log keeps 255
+    " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
+    " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
+    " stays the last row (#71 finding 5)
+    DATA(lv_numbers) = |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
+                       |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
+                       |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
+                       |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }{ lv_obj_end - mv_obj_start })|.
+    DATA(lv_room) = 255 - strlen( lv_numbers ) - 2.
+    DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= lv_room THEN mv_verdict
+                                  WHEN lv_room > 3 THEN |{ substring( val = mv_verdict len = lv_room - 3 ) }...| ).
+    APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
+                    info = |Request { COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
+                           |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                           COND string( WHEN lv_short <> mv_verdict THEN |. Verdict in full: { mv_verdict }| ) )
+           TO mt_issues.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
-                    " the next action first (the verdict), the numbers after it (#73)
-                    info = |{ mv_verdict }. | &&
-                           |{ lv_done } done, { lv_open } open, { lv_go } need an explicit go, | &&
-                           |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s); | &&
-                           |objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
-                           |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }{ lv_obj_end - mv_obj_start }); request | &&
-                           |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
-                           |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
+                    info = |{ lv_short }. { lv_numbers }| )
            TO mt_issues.
   ENDMETHOD.
 

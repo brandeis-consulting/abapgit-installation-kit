@@ -39,6 +39,10 @@ First version with a version number (`c_version` in the report, shown in the res
 ! `REPO_TAKEOVER` says "differs in the system (last changed by …)" instead of "changed in the system by …"
 ! The uninstall removes the directory entry (`R3TR DEVC`) of a deleted package that records no changes;
   before, it was left over and the next run saw an orphan
+! `REPO_TAKEOVER` no longer lists new objects or plain updates as "would overwrite"; only objects the pull
+  replaces need the go
+! The summary row always fits the run log (255 characters): verdict, counts and object delta; request and
+  repositories moved to the new row `SUMMARY_MORE` above it
 ! The uninstall row no longer says "0 object(s) deleted" after a purge
 ! Content and deployment data are read again after a round that pulled
 ! Static SQL in `set_language_version`; quoted names in `delete_object_tables`
