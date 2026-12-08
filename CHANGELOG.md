@@ -16,6 +16,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   (root tree) are found before anything is deleted (`UNINST_LOCKED`, `UNINST_COLLECT`)
 + `ZAIK_REGRESSION`: regression run of a project (install, uninstall, reinstall) as background job, test run
   by default, real modes only with a go; kit runs logged with it as parent (#67)
+* Source in parts (#88, first slice): installation descriptor, run log and abapGit access are the global
+  classes `ZCL_AIK_DESCRIPTOR`, `ZCL_AIK_RUN_LOG` and `ZCL_AIK_ABAPGIT` in `$ZAIK` - the report no longer runs
+  without its repository
 
 ## v1.0.0 – unreleased (on main since 2026-12-08, no tag yet)
 

@@ -1,0 +1,489 @@
+"! Installation descriptor (installer/installation-descriptor.json of the entry repository): the
+"! contract with the project - the kit itself contains no project-specific values. Part of the
+"! ABAP Installation Kit (report ZAIK_INSTALL_AND_REPAIR, #88)
+CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_pair,
+             abap_cloud    TYPE string,
+             standard_abap TYPE string,
+           END OF ty_pair,
+           BEGIN OF ty_package,
+             name             TYPE string,
+             parent           TYPE string,    " ROOT = root package
+             language_version TYPE string,    " abapCloud / standardAbap
+             description      TYPE string,
+           END OF ty_package,
+           BEGIN OF ty_repository,
+             name        TYPE string,
+             url         TYPE string,
+             package     TYPE string,
+             optional    TYPE abap_bool,
+             depends_on  TYPE string_table,
+             description TYPE string,
+           END OF ty_repository,
+           BEGIN OF ty_title,
+             langu    TYPE string,
+             title    TYPE string,
+             subtitle TYPE string,
+           END OF ty_title,
+           BEGIN OF ty_catalog,
+             id     TYPE string,
+             titles TYPE STANDARD TABLE OF ty_title WITH EMPTY KEY,
+           END OF ty_catalog,
+           BEGIN OF ty_launchpad,
+             catalogs         TYPE STANDARD TABLE OF ty_catalog WITH EMPTY KEY,
+             role             TYPE string,
+             role_description TYPE string,
+             business_catalog TYPE string,
+           END OF ty_launchpad,
+           " deployment data of an app or job catalog (keys apps / jobCatalogs): launchpad app and
+           " SU24 default values - what abapGit cannot deliver
+           BEGIN OF ty_launchpad_app,
+             catalog         TYPE string,
+             semantic_object TYPE string,
+             action          TYPE string,
+             ui5_app_id      TYPE string,
+             bsp             TYPE string,
+             texts           TYPE STANDARD TABLE OF ty_title WITH EMPTY KEY,
+           END OF ty_launchpad_app,
+           BEGIN OF ty_field,
+             field  TYPE string,
+             values TYPE string_table,
+           END OF ty_field,
+           BEGIN OF ty_authorization,
+             object TYPE string,
+             okflag TYPE string,
+             fields TYPE STANDARD TABLE OF ty_field WITH EMPTY KEY,
+           END OF ty_authorization,
+           BEGIN OF ty_su24,
+             object         TYPE string,    " G4BA (service group) or SAJC (job catalog)
+             name           TYPE string,
+             authorizations TYPE STANDARD TABLE OF ty_authorization WITH EMPTY KEY,
+           END OF ty_su24,
+           BEGIN OF ty_app,
+             service_binding TYPE string,
+             launchpad_app   TYPE ty_launchpad_app,
+             su24            TYPE ty_su24,
+           END OF ty_app,
+           BEGIN OF ty_job_catalog,
+             job_catalog TYPE string,
+             su24        TYPE ty_su24,
+           END OF ty_job_catalog,
+           BEGIN OF ty_descriptor,
+             schema_version      TYPE i,
+             root_package        TYPE string,
+             root_language_version TYPE string,  " abapCloud (default) / standardAbap
+             uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)
+             templates           TYPE ty_pair,
+             fiori_auth_content  TYPE ty_pair,   " packages for Fiori and authorization content
+             manual_content      TYPE ty_pair,   " earlier name of fioriAuthContent (still read)
+             packages            TYPE STANDARD TABLE OF ty_package WITH EMPTY KEY,
+             repositories        TYPE STANDARD TABLE OF ty_repository WITH EMPTY KEY,
+             launchpad           TYPE ty_launchpad,
+             apps                TYPE STANDARD TABLE OF ty_app WITH EMPTY KEY,
+             job_catalogs        TYPE STANDARD TABLE OF ty_job_catalog WITH EMPTY KEY,
+           END OF ty_descriptor.
+
+    CLASS-DATA gs        TYPE ty_descriptor READ-ONLY.
+    CLASS-DATA gv_error  TYPE string READ-ONLY.
+    CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
+
+    "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
+    CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    "! Reads and checks a descriptor like LOAD, without changing GS (e.g. the kit's own descriptor)
+    CLASS-METHODS read IMPORTING i_url    TYPE csequence
+                                 i_json   TYPE string
+                       EXPORTING es       TYPE ty_descriptor
+                                 e_error  TYPE string
+                                 e_source TYPE string.
+    "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch main);
+    "! a URL ending with .json is taken as it is
+    CLASS-METHODS raw_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Checks the descriptor beyond the JSON syntax: unknown keys (typos), values, references, cycles
+    CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
+    "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
+    CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
+    "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
+    CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
+    "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
+    CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
+    "! A text file via HTTPS (descriptor, source of the app deployer)
+    CLASS-METHODS fetch IMPORTING i_url TYPE string EXPORTING e_json TYPE string e_error TYPE string.
+    "! A file of installer/ via the abapGit API (when HTTPS to raw.githubusercontent.com is not possible)
+    CLASS-METHODS fetch_abapgit IMPORTING i_repo   TYPE string
+                                          i_branch TYPE string DEFAULT `main`
+                                          i_file   TYPE string DEFAULT `installation-descriptor.json`
+                                EXPORTING e_json   TYPE string
+                                          e_error  TYPE string.
+    TYPES: BEGIN OF ty_git_file,
+             path     TYPE string,
+             filename TYPE string,
+             data     TYPE xstring,
+           END OF ty_git_file,
+           tt_git_file TYPE STANDARD TABLE OF ty_git_file WITH EMPTY KEY.
+    "! All files of a branch via the abapGit API (reads only, changes nothing)
+    CLASS-METHODS fetch_abapgit_files IMPORTING i_repo   TYPE string
+                                                i_branch TYPE string DEFAULT `main`
+                                      EXPORTING et_files TYPE tt_git_file
+                                                e_error  TYPE string.
+ENDCLASS.
+
+
+CLASS zcl_aik_descriptor IMPLEMENTATION.
+
+  METHOD load.
+    " the descriptor of the project: kept in GS for the whole run
+    read( EXPORTING i_url = i_url i_json = i_json IMPORTING es = gs e_error = gv_error e_source = gv_source ).
+    " root $TMP: a descriptor of local tools (e.g. the kit's own), no project - an uninstall would work on $TMP
+    IF gv_error IS INITIAL AND gs-root_package = '$TMP'.
+      gv_error = |Installation descriptor { gv_source }: rootPackage $TMP - a descriptor of local tools, not of a project|.
+      CLEAR gs.
+    ENDIF.
+    r = xsdbool( gv_error IS INITIAL ).
+  ENDMETHOD.
+
+
+  METHOD read.
+    CLEAR: es, e_error, e_source.
+    DATA(lv_json) = i_json.
+    IF lv_json IS INITIAL AND i_url IS INITIAL.
+      e_error = `Enter the URL of the project's entry repository (P_URL, e.g. https://github.com/<owner>/<repository>)`.
+      RETURN.
+    ENDIF.
+    IF lv_json IS INITIAL.
+      e_source = raw_url( i_url ).
+      IF e_source IS INITIAL.
+        e_error = |Repository URL '{ i_url }' is not a GitHub repository (https://github.com/<owner>/<repository>)|.
+        RETURN.
+      ENDIF.
+      GET TIME STAMP FIELD DATA(lv_now).
+      fetch( EXPORTING i_url = |{ e_source }{ COND string( WHEN e_source CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
+             IMPORTING e_json = lv_json e_error = e_error ).
+      " not readable (e.g. the SSL setup does not trust raw.githubusercontent.com): through abapGit,
+      " which reads the repository from github.com like for every pull
+      IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
+        fetch_abapgit( EXPORTING i_repo  = condense( CONV string( i_url ) )
+                       IMPORTING e_json  = lv_json
+                                 e_error = DATA(lv_git_error) ).
+        IF lv_git_error IS INITIAL.
+          CLEAR e_error.
+          e_source = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
+        ELSE.
+          " the abapGit reason first: the HTTPS text is long and a finding keeps 255 characters
+          e_error = |Installation descriptor via abapGit not read: { lv_git_error } / via HTTPS: { e_error }|.
+        ENDIF.
+      ENDIF.
+      IF e_error IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ELSE.
+      e_source = `P_DESC (JSON)`.
+    ENDIF.
+    TRY.
+        /ui2/cl_json=>deserialize( EXPORTING json        = lv_json
+                                             pretty_name = /ui2/cl_json=>pretty_mode-camel_case
+                                   CHANGING  data        = es ).
+      CATCH cx_root INTO DATA(lx_json).
+        e_error = |Installation descriptor { e_source } is no valid JSON: { lx_json->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    " uninstallable: a missing key means true - the JSON parser cannot tell missing from false
+    DATA(lv_uninstallable) = json_bool( i_json = lv_json i_key = `uninstallable` ).
+    es-uninstallable = xsdbool( lv_uninstallable <> `false` ).
+    IF es-schema_version <> 1.
+      e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
+    ELSEIF es-root_package IS INITIAL OR es-repositories IS INITIAL.
+      e_error = |Installation descriptor { e_source }: rootPackage or repositories missing|.
+    ELSEIF es-root_language_version IS NOT INITIAL
+       AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
+      e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
+                 |expected abapCloud or standardAbap|.
+    ELSEIF lv_uninstallable = `invalid`.
+      e_error = |Installation descriptor { e_source }: uninstallable - expected true or false (without quotes)|.
+    ENDIF.
+    " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
+    IF es-root_language_version IS INITIAL.
+      es-root_language_version = `abapCloud`.
+    ENDIF.
+    IF e_error IS NOT INITIAL.
+      CLEAR es.
+      RETURN.
+    ENDIF.
+    " package names in upper case, as in TDEVC
+    es-root_package = to_upper( condense( es-root_package ) ).
+    es-templates-abap_cloud         = to_upper( condense( es-templates-abap_cloud ) ).
+    es-templates-standard_abap      = to_upper( condense( es-templates-standard_abap ) ).
+    IF es-fiori_auth_content IS INITIAL.
+      es-fiori_auth_content = es-manual_content.   " descriptors written before the rename
+    ENDIF.
+    CLEAR es-manual_content.
+    es-fiori_auth_content-abap_cloud    = to_upper( condense( es-fiori_auth_content-abap_cloud ) ).
+    es-fiori_auth_content-standard_abap = to_upper( condense( es-fiori_auth_content-standard_abap ) ).
+    LOOP AT es-packages ASSIGNING FIELD-SYMBOL(<ls_package>).
+      <ls_package>-name   = to_upper( condense( <ls_package>-name ) ).
+      <ls_package>-parent = to_upper( condense( <ls_package>-parent ) ).
+    ENDLOOP.
+    LOOP AT es-repositories ASSIGNING FIELD-SYMBOL(<ls_repo>).
+      <ls_repo>-package = to_upper( condense( <ls_repo>-package ) ).
+    ENDLOOP.
+    LOOP AT es-apps ASSIGNING FIELD-SYMBOL(<ls_app>).
+      <ls_app>-service_binding = to_upper( condense( <ls_app>-service_binding ) ).
+    ENDLOOP.
+    LOOP AT es-job_catalogs ASSIGNING FIELD-SYMBOL(<ls_job>).
+      <ls_job>-job_catalog = to_upper( condense( <ls_job>-job_catalog ) ).
+    ENDLOOP.
+    DATA(lv_invalid) = validate( i_json = lv_json is_desc = es ).
+    IF lv_invalid IS NOT INITIAL.
+      e_error = |Installation descriptor { e_source }: { lv_invalid }|.
+      CLEAR es.
+      RETURN.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD validate.
+    " the JSON parser ignores unknown keys and accepts any value: a typo would silently drop a setting
+    DATA lt_known   TYPE string_table.
+    DATA lt_unknown TYPE string_table.
+    known_keys( EXPORTING io_type = cl_abap_typedescr=>describe_by_data( is_desc ) CHANGING ct_keys = lt_known ).
+    TRY.
+        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
+        DO.
+          DATA(lo_node) = lo_reader->read_next_node( ).
+          IF lo_node IS INITIAL.
+            EXIT.
+          ENDIF.
+          IF lo_node->type = if_sxml_node=>co_nt_element_open.
+            DATA(lo_name) = CAST if_sxml_open_element( lo_node )->get_attribute_value( `name` ).
+            IF lo_name IS BOUND.
+              DATA(lv_key) = lo_name->get_value( ).
+              IF NOT line_exists( lt_known[ table_line = lv_key ] ) AND NOT line_exists( lt_unknown[ table_line = lv_key ] ).
+                APPEND lv_key TO lt_unknown.
+              ENDIF.
+            ENDIF.
+          ENDIF.
+        ENDDO.
+      CATCH cx_root INTO DATA(lx_sxml).
+        r = |not readable: { lx_sxml->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    IF lt_unknown IS NOT INITIAL.
+      r = |unknown key(s) { concat_lines_of( table = lt_unknown sep = `, ` ) } - check the spelling (or update the kit)|.
+      RETURN.
+    ENDIF.
+
+    LOOP AT is_desc-packages INTO DATA(ls_package).
+      IF ls_package-name IS INITIAL OR ls_package-parent IS INITIAL.
+        r = |packages: every entry needs name and parent|.
+        RETURN.
+      ENDIF.
+      IF ls_package-language_version IS NOT INITIAL
+         AND to_lower( ls_package-language_version ) <> `abapcloud` AND to_lower( ls_package-language_version ) <> `standardabap`.
+        r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
+        RETURN.
+      ENDIF.
+      " parent chain within the list: a cycle would create packages forever
+      DATA(lv_parent) = ls_package-parent.
+      DO lines( is_desc-packages ) + 1 TIMES.
+        READ TABLE is_desc-packages INTO DATA(ls_up) WITH KEY name = lv_parent.
+        IF sy-subrc <> 0.
+          EXIT.
+        ENDIF.
+        IF ls_up-name = ls_package-name.
+          r = |packages: package { ls_package-name } is its own parent (cycle via parent)|.
+          RETURN.
+        ENDIF.
+        lv_parent = ls_up-parent.
+      ENDDO.
+    ENDLOOP.
+
+    LOOP AT is_desc-repositories INTO DATA(ls_repo).
+      IF ls_repo-name IS INITIAL OR ls_repo-package IS INITIAL.
+        r = |repositories: every entry needs name and package|.
+        RETURN.
+      ENDIF.
+      " the URL also goes into generated code (abapGit user exit): GitHub repository URLs only
+      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_repo-url.
+      IF sy-subrc <> 0.
+        r = |repository { ls_repo-name }: url '{ ls_repo-url }' - expected https://github.com/<owner>/<repository>|.
+        RETURN.
+      ENDIF.
+      LOOP AT ls_repo-depends_on INTO DATA(lv_dep).
+        IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ).
+          r = |repository { ls_repo-name }: dependsOn '{ lv_dep }' is no repository of the descriptor|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD json_bool.
+    " JSON-XML of the sXML reader: the top-level object is depth 1, its keys depth 2; a boolean is a
+    " <bool name="key">true|false</bool> element, any other element type is no boolean
+    DATA(lv_depth) = 0.
+    TRY.
+        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
+        DO.
+          DATA(lo_node) = lo_reader->read_next_node( ).
+          IF lo_node IS INITIAL.
+            EXIT.
+          ENDIF.
+          IF lo_node->type = if_sxml_node=>co_nt_element_close.
+            lv_depth -= 1.
+            CONTINUE.
+          ENDIF.
+          CHECK lo_node->type = if_sxml_node=>co_nt_element_open.
+          lv_depth += 1.
+          CHECK lv_depth = 2.
+          DATA(lo_open) = CAST if_sxml_open_element( lo_node ).
+          DATA(lo_name) = lo_open->get_attribute_value( `name` ).
+          CHECK lo_name IS BOUND AND lo_name->get_value( ) = i_key.
+          IF lo_open->qname-name <> `bool`.
+            r = `invalid`.
+            RETURN.
+          ENDIF.
+          DATA(lo_value) = lo_reader->read_next_node( ).
+          r = COND #( WHEN lo_value IS BOUND AND lo_value->type = if_sxml_node=>co_nt_value
+                      THEN CAST if_sxml_value_node( lo_value )->get_value( )
+                      ELSE `invalid` ).
+          RETURN.
+        ENDDO.
+      CATCH cx_root.
+        r = `invalid`.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD known_keys.
+    " component FIELD_NAME -> JSON key fieldName (as /ui2/cl_json pretty_mode-camel_case)
+    CASE io_type->kind.
+      WHEN cl_abap_typedescr=>kind_struct.
+        LOOP AT CAST cl_abap_structdescr( io_type )->get_components( ) INTO DATA(ls_comp).
+          DATA(lv_key) = to_mixed( val = to_lower( ls_comp-name ) case = 'a' ).
+          IF NOT line_exists( ct_keys[ table_line = lv_key ] ).
+            APPEND lv_key TO ct_keys.
+          ENDIF.
+          known_keys( EXPORTING io_type = ls_comp-type CHANGING ct_keys = ct_keys ).
+        ENDLOOP.
+      WHEN cl_abap_typedescr=>kind_table.
+        known_keys( EXPORTING io_type = CAST cl_abap_tabledescr( io_type )->get_table_line_type( ) CHANGING ct_keys = ct_keys ).
+    ENDCASE.
+  ENDMETHOD.
+
+
+  METHOD raw_url.
+    DATA(lv_url) = condense( CONV string( i_url ) ).
+    IF to_lower( lv_url ) CP '*.json'.
+      r = lv_url.
+      RETURN.
+    ENDIF.
+    FIND PCRE `^https://github\.com/([^/]+)/([^/]+?)(\.git)?/?$` IN lv_url IGNORING CASE
+      SUBMATCHES DATA(lv_owner) DATA(lv_repo).
+    IF sy-subrc = 0.
+      r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/main/installer/installation-descriptor.json|.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD package_kind.
+    r = COND #( WHEN to_lower( i_language_version ) = `standardabap` THEN space ELSE '5' ).
+  ENDMETHOD.
+
+
+  METHOD fetch.
+    DATA lo_client  TYPE REF TO if_http_client.
+    DATA lv_code    TYPE i.
+    DATA lv_reason  TYPE string.
+    DATA lv_message TYPE string.
+    CLEAR: e_json, e_error.
+    cl_http_client=>create_by_url( EXPORTING  url    = i_url
+                                   IMPORTING  client = lo_client
+                                   EXCEPTIONS OTHERS = 1 ).
+    IF sy-subrc <> 0 OR lo_client IS NOT BOUND.
+      e_error = |HTTP client for { i_url } not created (rc { sy-subrc })|.
+      RETURN.
+    ENDIF.
+    lo_client->request->set_method( 'GET' ).
+    " raw.githubusercontent.com caches a file for some minutes: right after a push the old descriptor
+    " came back. A query parameter per call and no-cache ask the CDN for the current version
+    lo_client->request->set_header_field( name = 'Cache-Control' value = 'no-cache' ).
+    lo_client->request->set_header_field( name = 'Pragma'        value = 'no-cache' ).
+    lo_client->send( EXCEPTIONS OTHERS = 1 ).
+    IF sy-subrc = 0.
+      lo_client->receive( EXCEPTIONS OTHERS = 1 ).
+    ENDIF.
+    IF sy-subrc <> 0.
+      lo_client->get_last_error( IMPORTING message = lv_message ).
+      e_error = |Installation descriptor not read from { i_url }: { lv_message } (SSL client certificates as | &&
+                |for abapGit, STRUST)|.
+      lo_client->close( EXCEPTIONS OTHERS = 1 ).
+      RETURN.
+    ENDIF.
+    lo_client->response->get_status( IMPORTING code = lv_code reason = lv_reason ).
+    e_json = lo_client->response->get_cdata( ).
+    lo_client->close( EXCEPTIONS OTHERS = 1 ).
+    IF lv_code <> 200.
+      e_error = |Installation descriptor not found: HTTP { lv_code } { lv_reason } for { i_url } - the repository | &&
+                |needs installer/installation-descriptor.json on branch main (private repository: SM59 | &&
+                |destination with a GitHub token in P_GITDST)|.
+      CLEAR e_json.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD fetch_abapgit.
+    " a file of installer/ in branch I_BRANCH
+    CLEAR: e_json, e_error.
+    fetch_abapgit_files( EXPORTING i_repo = i_repo i_branch = i_branch
+                         IMPORTING et_files = DATA(lt_files) e_error = e_error ).
+    CHECK e_error IS INITIAL.
+    READ TABLE lt_files INTO DATA(ls_file) WITH KEY path = `/installer/` filename = i_file.
+    IF sy-subrc = 0.
+      e_json = cl_abap_codepage=>convert_from( ls_file-data ).
+    ELSE.
+      e_error = |installer/{ i_file } not in { i_repo } (branch { i_branch })|.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD fetch_abapgit_files.
+    " abapGit API (ZCL_ABAPGIT_GIT_PORCELAIN=>PULL_BY_BRANCH), called dynamically: the kit has no
+    " static dependency on abapGit. Reads the files of the branch without changing anything
+    DATA lr_result TYPE REF TO data.
+    DATA(lv_branch) = |refs/heads/{ i_branch }|.
+    DATA lv_repo   TYPE string.
+    FIELD-SYMBOLS: <ls_result> TYPE any,
+                   <lt_files>  TYPE ANY TABLE,
+                   <ls_file>   TYPE any,
+                   <lv_path>   TYPE any,
+                   <lv_name>   TYPE any,
+                   <lv_data>   TYPE xstring.
+    CLEAR: et_files, e_error.
+    lv_repo = i_repo.
+    TRY.
+        CREATE DATA lr_result TYPE ('ZCL_ABAPGIT_GIT_PORCELAIN=>TY_PULL_RESULT').
+        ASSIGN lr_result->* TO <ls_result>.
+        DATA(lt_parameters) = VALUE abap_parmbind_tab(
+          ( name = 'IV_URL'         kind = cl_abap_objectdescr=>exporting value = REF #( lv_repo ) )
+          ( name = 'IV_BRANCH_NAME' kind = cl_abap_objectdescr=>exporting value = REF #( lv_branch ) )
+          ( name = 'RS_RESULT'      kind = cl_abap_objectdescr=>receiving value = lr_result ) ).
+        CALL METHOD ('ZCL_ABAPGIT_GIT_PORCELAIN')=>('PULL_BY_BRANCH') PARAMETER-TABLE lt_parameters.
+        ASSIGN COMPONENT 'FILES' OF STRUCTURE <ls_result> TO <lt_files>.
+        IF sy-subrc = 0.
+          LOOP AT <lt_files> ASSIGNING <ls_file>.
+            ASSIGN COMPONENT 'PATH' OF STRUCTURE <ls_file> TO <lv_path>.
+            CHECK sy-subrc = 0.
+            ASSIGN COMPONENT 'FILENAME' OF STRUCTURE <ls_file> TO <lv_name>.
+            CHECK sy-subrc = 0.
+            ASSIGN COMPONENT 'DATA' OF STRUCTURE <ls_file> TO <lv_data>.
+            CHECK sy-subrc = 0.
+            APPEND VALUE #( path = <lv_path> filename = <lv_name> data = <lv_data> ) TO et_files.
+          ENDLOOP.
+        ENDIF.
+      CATCH cx_root INTO DATA(lx_git).
+        e_error = |{ lx_git->get_text( ) } (abapGit developer version needed)|.
+    ENDTRY.
+  ENDMETHOD.
+
+ENDCLASS.

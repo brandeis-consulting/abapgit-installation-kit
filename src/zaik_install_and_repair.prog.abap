@@ -212,8 +212,9 @@
 *&                findings = warning (e.g. Standard ABAP objects checked
 *&                with an ABAP Cloud variant report by design)
 *&
-*& Single source: no text pool and no DDIC objects needed - copy the
-*& source into any system (like abapGit standalone) and run it. The
+*& Parts: this report and the classes ZCL_AIK_DESCRIPTOR (installation
+*& descriptor), ZCL_AIK_RUN_LOG (run log) and ZCL_AIK_ABAPGIT (abapGit
+*& access) in package $ZAIK, installed as one abapGit repository. The
 *& abapGit API is called from a subroutine pool generated at runtime, so
 *& the kit has no static dependency on abapGit or on the installed
 *& repositories - and the installed repositories none on the kit.
@@ -354,8 +355,7 @@ DATA gv_repo_key TYPE string.         " mode and URL for which the repository ch
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori step gets the mode's default
 
-" Single source: all labels are set in INITIALIZATION (no text pool, no
-" DDIC objects needed), so the report can be copied into any system.
+" All labels are set in INITIALIZATION (no text pool).
 " Order on the screen: project (entry repository, Load, repositories), mode, execution.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
@@ -514,495 +514,6 @@ SELECTION-SCREEN BEGIN OF SCREEN 2000 TITLE t_list.
 SELECTION-SCREEN END OF SCREEN 2000.
 
 
-" Installation descriptor (installer/installation-descriptor.json of the entry repository): the contract with
-" the project - the kit itself contains no project-specific values
-CLASS lcl_descriptor DEFINITION FINAL.
-  PUBLIC SECTION.
-    TYPES: BEGIN OF ty_pair,
-             abap_cloud    TYPE string,
-             standard_abap TYPE string,
-           END OF ty_pair,
-           BEGIN OF ty_package,
-             name             TYPE string,
-             parent           TYPE string,    " ROOT = root package
-             language_version TYPE string,    " abapCloud / standardAbap
-             description      TYPE string,
-           END OF ty_package,
-           BEGIN OF ty_repository,
-             name        TYPE string,
-             url         TYPE string,
-             package     TYPE string,
-             optional    TYPE abap_bool,
-             depends_on  TYPE string_table,
-             description TYPE string,
-           END OF ty_repository,
-           BEGIN OF ty_title,
-             langu    TYPE string,
-             title    TYPE string,
-             subtitle TYPE string,
-           END OF ty_title,
-           BEGIN OF ty_catalog,
-             id     TYPE string,
-             titles TYPE STANDARD TABLE OF ty_title WITH EMPTY KEY,
-           END OF ty_catalog,
-           BEGIN OF ty_launchpad,
-             catalogs         TYPE STANDARD TABLE OF ty_catalog WITH EMPTY KEY,
-             role             TYPE string,
-             role_description TYPE string,
-             business_catalog TYPE string,
-           END OF ty_launchpad,
-           " deployment data of an app or job catalog (keys apps / jobCatalogs): launchpad app and
-           " SU24 default values - what abapGit cannot deliver
-           BEGIN OF ty_launchpad_app,
-             catalog         TYPE string,
-             semantic_object TYPE string,
-             action          TYPE string,
-             ui5_app_id      TYPE string,
-             bsp             TYPE string,
-             texts           TYPE STANDARD TABLE OF ty_title WITH EMPTY KEY,
-           END OF ty_launchpad_app,
-           BEGIN OF ty_field,
-             field  TYPE string,
-             values TYPE string_table,
-           END OF ty_field,
-           BEGIN OF ty_authorization,
-             object TYPE string,
-             okflag TYPE string,
-             fields TYPE STANDARD TABLE OF ty_field WITH EMPTY KEY,
-           END OF ty_authorization,
-           BEGIN OF ty_su24,
-             object         TYPE string,    " G4BA (service group) or SAJC (job catalog)
-             name           TYPE string,
-             authorizations TYPE STANDARD TABLE OF ty_authorization WITH EMPTY KEY,
-           END OF ty_su24,
-           BEGIN OF ty_app,
-             service_binding TYPE string,
-             launchpad_app   TYPE ty_launchpad_app,
-             su24            TYPE ty_su24,
-           END OF ty_app,
-           BEGIN OF ty_job_catalog,
-             job_catalog TYPE string,
-             su24        TYPE ty_su24,
-           END OF ty_job_catalog,
-           BEGIN OF ty_descriptor,
-             schema_version      TYPE i,
-             root_package        TYPE string,
-             root_language_version TYPE string,  " abapCloud (default) / standardAbap
-             uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)
-             templates           TYPE ty_pair,
-             fiori_auth_content  TYPE ty_pair,   " packages for Fiori and authorization content
-             manual_content      TYPE ty_pair,   " earlier name of fioriAuthContent (still read)
-             packages            TYPE STANDARD TABLE OF ty_package WITH EMPTY KEY,
-             repositories        TYPE STANDARD TABLE OF ty_repository WITH EMPTY KEY,
-             launchpad           TYPE ty_launchpad,
-             apps                TYPE STANDARD TABLE OF ty_app WITH EMPTY KEY,
-             job_catalogs        TYPE STANDARD TABLE OF ty_job_catalog WITH EMPTY KEY,
-           END OF ty_descriptor.
-
-    CLASS-DATA gs        TYPE ty_descriptor READ-ONLY.
-    CLASS-DATA gv_error  TYPE string READ-ONLY.
-    CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
-
-    "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
-    CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
-    "! Reads and checks a descriptor like LOAD, without changing GS (e.g. the kit's own descriptor)
-    CLASS-METHODS read IMPORTING i_url    TYPE csequence
-                                 i_json   TYPE string
-                       EXPORTING es       TYPE ty_descriptor
-                                 e_error  TYPE string
-                                 e_source TYPE string.
-    "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch main);
-    "! a URL ending with .json is taken as it is
-    CLASS-METHODS raw_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
-    "! Checks the descriptor beyond the JSON syntax: unknown keys (typos), values, references, cycles
-    CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
-    "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
-    CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
-    "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
-    CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
-    "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
-    CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
-    "! A text file via HTTPS (descriptor, source of the app deployer)
-    CLASS-METHODS fetch IMPORTING i_url TYPE string EXPORTING e_json TYPE string e_error TYPE string.
-    "! A file of installer/ via the abapGit API (when HTTPS to raw.githubusercontent.com is not possible)
-    CLASS-METHODS fetch_abapgit IMPORTING i_repo   TYPE string
-                                          i_branch TYPE string DEFAULT `main`
-                                          i_file   TYPE string DEFAULT `installation-descriptor.json`
-                                EXPORTING e_json   TYPE string
-                                          e_error  TYPE string.
-    TYPES: BEGIN OF ty_git_file,
-             path     TYPE string,
-             filename TYPE string,
-             data     TYPE xstring,
-           END OF ty_git_file,
-           tt_git_file TYPE STANDARD TABLE OF ty_git_file WITH EMPTY KEY.
-    "! All files of a branch via the abapGit API (reads only, changes nothing)
-    CLASS-METHODS fetch_abapgit_files IMPORTING i_repo   TYPE string
-                                                i_branch TYPE string DEFAULT `main`
-                                      EXPORTING et_files TYPE tt_git_file
-                                                e_error  TYPE string.
-ENDCLASS.
-
-
-CLASS lcl_descriptor IMPLEMENTATION.
-
-  METHOD load.
-    " the descriptor of the project: kept in GS for the whole run
-    read( EXPORTING i_url = i_url i_json = i_json IMPORTING es = gs e_error = gv_error e_source = gv_source ).
-    " root $TMP: a descriptor of local tools (e.g. the kit's own), no project - an uninstall would work on $TMP
-    IF gv_error IS INITIAL AND gs-root_package = '$TMP'.
-      gv_error = |Installation descriptor { gv_source }: rootPackage $TMP - a descriptor of local tools, not of a project|.
-      CLEAR gs.
-    ENDIF.
-    r = xsdbool( gv_error IS INITIAL ).
-  ENDMETHOD.
-
-
-  METHOD read.
-    CLEAR: es, e_error, e_source.
-    DATA(lv_json) = i_json.
-    IF lv_json IS INITIAL AND i_url IS INITIAL.
-      e_error = `Enter the URL of the project's entry repository (P_URL, e.g. https://github.com/<owner>/<repository>)`.
-      RETURN.
-    ENDIF.
-    IF lv_json IS INITIAL.
-      e_source = raw_url( i_url ).
-      IF e_source IS INITIAL.
-        e_error = |Repository URL '{ i_url }' is not a GitHub repository (https://github.com/<owner>/<repository>)|.
-        RETURN.
-      ENDIF.
-      GET TIME STAMP FIELD DATA(lv_now).
-      fetch( EXPORTING i_url = |{ e_source }{ COND string( WHEN e_source CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
-             IMPORTING e_json = lv_json e_error = e_error ).
-      " not readable (e.g. the SSL setup does not trust raw.githubusercontent.com): through abapGit,
-      " which reads the repository from github.com like for every pull
-      IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
-        fetch_abapgit( EXPORTING i_repo  = condense( CONV string( i_url ) )
-                       IMPORTING e_json  = lv_json
-                                 e_error = DATA(lv_git_error) ).
-        IF lv_git_error IS INITIAL.
-          CLEAR e_error.
-          e_source = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
-        ELSE.
-          " the abapGit reason first: the HTTPS text is long and a finding keeps 255 characters
-          e_error = |Installation descriptor via abapGit not read: { lv_git_error } / via HTTPS: { e_error }|.
-        ENDIF.
-      ENDIF.
-      IF e_error IS NOT INITIAL.
-        RETURN.
-      ENDIF.
-    ELSE.
-      e_source = `P_DESC (JSON)`.
-    ENDIF.
-    TRY.
-        /ui2/cl_json=>deserialize( EXPORTING json        = lv_json
-                                             pretty_name = /ui2/cl_json=>pretty_mode-camel_case
-                                   CHANGING  data        = es ).
-      CATCH cx_root INTO DATA(lx_json).
-        e_error = |Installation descriptor { e_source } is no valid JSON: { lx_json->get_text( ) }|.
-        RETURN.
-    ENDTRY.
-    " uninstallable: a missing key means true - the JSON parser cannot tell missing from false
-    DATA(lv_uninstallable) = json_bool( i_json = lv_json i_key = `uninstallable` ).
-    es-uninstallable = xsdbool( lv_uninstallable <> `false` ).
-    IF es-schema_version <> 1.
-      e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
-    ELSEIF es-root_package IS INITIAL OR es-repositories IS INITIAL.
-      e_error = |Installation descriptor { e_source }: rootPackage or repositories missing|.
-    ELSEIF es-root_language_version IS NOT INITIAL
-       AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
-      e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
-                 |expected abapCloud or standardAbap|.
-    ELSEIF lv_uninstallable = `invalid`.
-      e_error = |Installation descriptor { e_source }: uninstallable - expected true or false (without quotes)|.
-    ENDIF.
-    " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
-    IF es-root_language_version IS INITIAL.
-      es-root_language_version = `abapCloud`.
-    ENDIF.
-    IF e_error IS NOT INITIAL.
-      CLEAR es.
-      RETURN.
-    ENDIF.
-    " package names in upper case, as in TDEVC
-    es-root_package = to_upper( condense( es-root_package ) ).
-    es-templates-abap_cloud         = to_upper( condense( es-templates-abap_cloud ) ).
-    es-templates-standard_abap      = to_upper( condense( es-templates-standard_abap ) ).
-    IF es-fiori_auth_content IS INITIAL.
-      es-fiori_auth_content = es-manual_content.   " descriptors written before the rename
-    ENDIF.
-    CLEAR es-manual_content.
-    es-fiori_auth_content-abap_cloud    = to_upper( condense( es-fiori_auth_content-abap_cloud ) ).
-    es-fiori_auth_content-standard_abap = to_upper( condense( es-fiori_auth_content-standard_abap ) ).
-    LOOP AT es-packages ASSIGNING FIELD-SYMBOL(<ls_package>).
-      <ls_package>-name   = to_upper( condense( <ls_package>-name ) ).
-      <ls_package>-parent = to_upper( condense( <ls_package>-parent ) ).
-    ENDLOOP.
-    LOOP AT es-repositories ASSIGNING FIELD-SYMBOL(<ls_repo>).
-      <ls_repo>-package = to_upper( condense( <ls_repo>-package ) ).
-    ENDLOOP.
-    LOOP AT es-apps ASSIGNING FIELD-SYMBOL(<ls_app>).
-      <ls_app>-service_binding = to_upper( condense( <ls_app>-service_binding ) ).
-    ENDLOOP.
-    LOOP AT es-job_catalogs ASSIGNING FIELD-SYMBOL(<ls_job>).
-      <ls_job>-job_catalog = to_upper( condense( <ls_job>-job_catalog ) ).
-    ENDLOOP.
-    DATA(lv_invalid) = validate( i_json = lv_json is_desc = es ).
-    IF lv_invalid IS NOT INITIAL.
-      e_error = |Installation descriptor { e_source }: { lv_invalid }|.
-      CLEAR es.
-      RETURN.
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD validate.
-    " the JSON parser ignores unknown keys and accepts any value: a typo would silently drop a setting
-    DATA lt_known   TYPE string_table.
-    DATA lt_unknown TYPE string_table.
-    known_keys( EXPORTING io_type = cl_abap_typedescr=>describe_by_data( is_desc ) CHANGING ct_keys = lt_known ).
-    TRY.
-        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
-        DO.
-          DATA(lo_node) = lo_reader->read_next_node( ).
-          IF lo_node IS INITIAL.
-            EXIT.
-          ENDIF.
-          IF lo_node->type = if_sxml_node=>co_nt_element_open.
-            DATA(lo_name) = CAST if_sxml_open_element( lo_node )->get_attribute_value( `name` ).
-            IF lo_name IS BOUND.
-              DATA(lv_key) = lo_name->get_value( ).
-              IF NOT line_exists( lt_known[ table_line = lv_key ] ) AND NOT line_exists( lt_unknown[ table_line = lv_key ] ).
-                APPEND lv_key TO lt_unknown.
-              ENDIF.
-            ENDIF.
-          ENDIF.
-        ENDDO.
-      CATCH cx_root INTO DATA(lx_sxml).
-        r = |not readable: { lx_sxml->get_text( ) }|.
-        RETURN.
-    ENDTRY.
-    IF lt_unknown IS NOT INITIAL.
-      r = |unknown key(s) { concat_lines_of( table = lt_unknown sep = `, ` ) } - check the spelling (or update the kit)|.
-      RETURN.
-    ENDIF.
-
-    LOOP AT is_desc-packages INTO DATA(ls_package).
-      IF ls_package-name IS INITIAL OR ls_package-parent IS INITIAL.
-        r = |packages: every entry needs name and parent|.
-        RETURN.
-      ENDIF.
-      IF ls_package-language_version IS NOT INITIAL
-         AND to_lower( ls_package-language_version ) <> `abapcloud` AND to_lower( ls_package-language_version ) <> `standardabap`.
-        r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
-        RETURN.
-      ENDIF.
-      " parent chain within the list: a cycle would create packages forever
-      DATA(lv_parent) = ls_package-parent.
-      DO lines( is_desc-packages ) + 1 TIMES.
-        READ TABLE is_desc-packages INTO DATA(ls_up) WITH KEY name = lv_parent.
-        IF sy-subrc <> 0.
-          EXIT.
-        ENDIF.
-        IF ls_up-name = ls_package-name.
-          r = |packages: package { ls_package-name } is its own parent (cycle via parent)|.
-          RETURN.
-        ENDIF.
-        lv_parent = ls_up-parent.
-      ENDDO.
-    ENDLOOP.
-
-    LOOP AT is_desc-repositories INTO DATA(ls_repo).
-      IF ls_repo-name IS INITIAL OR ls_repo-package IS INITIAL.
-        r = |repositories: every entry needs name and package|.
-        RETURN.
-      ENDIF.
-      " the URL also goes into generated code (abapGit user exit): GitHub repository URLs only
-      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_repo-url.
-      IF sy-subrc <> 0.
-        r = |repository { ls_repo-name }: url '{ ls_repo-url }' - expected https://github.com/<owner>/<repository>|.
-        RETURN.
-      ENDIF.
-      LOOP AT ls_repo-depends_on INTO DATA(lv_dep).
-        IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ).
-          r = |repository { ls_repo-name }: dependsOn '{ lv_dep }' is no repository of the descriptor|.
-          RETURN.
-        ENDIF.
-      ENDLOOP.
-    ENDLOOP.
-  ENDMETHOD.
-
-
-  METHOD json_bool.
-    " JSON-XML of the sXML reader: the top-level object is depth 1, its keys depth 2; a boolean is a
-    " <bool name="key">true|false</bool> element, any other element type is no boolean
-    DATA(lv_depth) = 0.
-    TRY.
-        DATA(lo_reader) = cl_sxml_string_reader=>create( cl_abap_codepage=>convert_to( i_json ) ).
-        DO.
-          DATA(lo_node) = lo_reader->read_next_node( ).
-          IF lo_node IS INITIAL.
-            EXIT.
-          ENDIF.
-          IF lo_node->type = if_sxml_node=>co_nt_element_close.
-            lv_depth -= 1.
-            CONTINUE.
-          ENDIF.
-          CHECK lo_node->type = if_sxml_node=>co_nt_element_open.
-          lv_depth += 1.
-          CHECK lv_depth = 2.
-          DATA(lo_open) = CAST if_sxml_open_element( lo_node ).
-          DATA(lo_name) = lo_open->get_attribute_value( `name` ).
-          CHECK lo_name IS BOUND AND lo_name->get_value( ) = i_key.
-          IF lo_open->qname-name <> `bool`.
-            r = `invalid`.
-            RETURN.
-          ENDIF.
-          DATA(lo_value) = lo_reader->read_next_node( ).
-          r = COND #( WHEN lo_value IS BOUND AND lo_value->type = if_sxml_node=>co_nt_value
-                      THEN CAST if_sxml_value_node( lo_value )->get_value( )
-                      ELSE `invalid` ).
-          RETURN.
-        ENDDO.
-      CATCH cx_root.
-        r = `invalid`.
-    ENDTRY.
-  ENDMETHOD.
-
-
-  METHOD known_keys.
-    " component FIELD_NAME -> JSON key fieldName (as /ui2/cl_json pretty_mode-camel_case)
-    CASE io_type->kind.
-      WHEN cl_abap_typedescr=>kind_struct.
-        LOOP AT CAST cl_abap_structdescr( io_type )->get_components( ) INTO DATA(ls_comp).
-          DATA(lv_key) = to_mixed( val = to_lower( ls_comp-name ) case = 'a' ).
-          IF NOT line_exists( ct_keys[ table_line = lv_key ] ).
-            APPEND lv_key TO ct_keys.
-          ENDIF.
-          known_keys( EXPORTING io_type = ls_comp-type CHANGING ct_keys = ct_keys ).
-        ENDLOOP.
-      WHEN cl_abap_typedescr=>kind_table.
-        known_keys( EXPORTING io_type = CAST cl_abap_tabledescr( io_type )->get_table_line_type( ) CHANGING ct_keys = ct_keys ).
-    ENDCASE.
-  ENDMETHOD.
-
-
-  METHOD raw_url.
-    DATA(lv_url) = condense( CONV string( i_url ) ).
-    IF to_lower( lv_url ) CP '*.json'.
-      r = lv_url.
-      RETURN.
-    ENDIF.
-    FIND PCRE `^https://github\.com/([^/]+)/([^/]+?)(\.git)?/?$` IN lv_url IGNORING CASE
-      SUBMATCHES DATA(lv_owner) DATA(lv_repo).
-    IF sy-subrc = 0.
-      r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/main/installer/installation-descriptor.json|.
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD package_kind.
-    r = COND #( WHEN to_lower( i_language_version ) = `standardabap` THEN space ELSE '5' ).
-  ENDMETHOD.
-
-
-  METHOD fetch.
-    DATA lo_client  TYPE REF TO if_http_client.
-    DATA lv_code    TYPE i.
-    DATA lv_reason  TYPE string.
-    DATA lv_message TYPE string.
-    CLEAR: e_json, e_error.
-    cl_http_client=>create_by_url( EXPORTING  url    = i_url
-                                   IMPORTING  client = lo_client
-                                   EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0 OR lo_client IS NOT BOUND.
-      e_error = |HTTP client for { i_url } not created (rc { sy-subrc })|.
-      RETURN.
-    ENDIF.
-    lo_client->request->set_method( 'GET' ).
-    " raw.githubusercontent.com caches a file for some minutes: right after a push the old descriptor
-    " came back. A query parameter per call and no-cache ask the CDN for the current version
-    lo_client->request->set_header_field( name = 'Cache-Control' value = 'no-cache' ).
-    lo_client->request->set_header_field( name = 'Pragma'        value = 'no-cache' ).
-    lo_client->send( EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc = 0.
-      lo_client->receive( EXCEPTIONS OTHERS = 1 ).
-    ENDIF.
-    IF sy-subrc <> 0.
-      lo_client->get_last_error( IMPORTING message = lv_message ).
-      e_error = |Installation descriptor not read from { i_url }: { lv_message } (SSL client certificates as | &&
-                |for abapGit, STRUST)|.
-      lo_client->close( EXCEPTIONS OTHERS = 1 ).
-      RETURN.
-    ENDIF.
-    lo_client->response->get_status( IMPORTING code = lv_code reason = lv_reason ).
-    e_json = lo_client->response->get_cdata( ).
-    lo_client->close( EXCEPTIONS OTHERS = 1 ).
-    IF lv_code <> 200.
-      e_error = |Installation descriptor not found: HTTP { lv_code } { lv_reason } for { i_url } - the repository | &&
-                |needs installer/installation-descriptor.json on branch main (private repository: SM59 | &&
-                |destination with a GitHub token in P_GITDST)|.
-      CLEAR e_json.
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD fetch_abapgit.
-    " a file of installer/ in branch I_BRANCH
-    CLEAR: e_json, e_error.
-    fetch_abapgit_files( EXPORTING i_repo = i_repo i_branch = i_branch
-                         IMPORTING et_files = DATA(lt_files) e_error = e_error ).
-    CHECK e_error IS INITIAL.
-    READ TABLE lt_files INTO DATA(ls_file) WITH KEY path = `/installer/` filename = i_file.
-    IF sy-subrc = 0.
-      e_json = cl_abap_codepage=>convert_from( ls_file-data ).
-    ELSE.
-      e_error = |installer/{ i_file } not in { i_repo } (branch { i_branch })|.
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD fetch_abapgit_files.
-    " abapGit API (ZCL_ABAPGIT_GIT_PORCELAIN=>PULL_BY_BRANCH), called dynamically: the kit has no
-    " static dependency on abapGit. Reads the files of the branch without changing anything
-    DATA lr_result TYPE REF TO data.
-    DATA(lv_branch) = |refs/heads/{ i_branch }|.
-    DATA lv_repo   TYPE string.
-    FIELD-SYMBOLS: <ls_result> TYPE any,
-                   <lt_files>  TYPE ANY TABLE,
-                   <ls_file>   TYPE any,
-                   <lv_path>   TYPE any,
-                   <lv_name>   TYPE any,
-                   <lv_data>   TYPE xstring.
-    CLEAR: et_files, e_error.
-    lv_repo = i_repo.
-    TRY.
-        CREATE DATA lr_result TYPE ('ZCL_ABAPGIT_GIT_PORCELAIN=>TY_PULL_RESULT').
-        ASSIGN lr_result->* TO <ls_result>.
-        DATA(lt_parameters) = VALUE abap_parmbind_tab(
-          ( name = 'IV_URL'         kind = cl_abap_objectdescr=>exporting value = REF #( lv_repo ) )
-          ( name = 'IV_BRANCH_NAME' kind = cl_abap_objectdescr=>exporting value = REF #( lv_branch ) )
-          ( name = 'RS_RESULT'      kind = cl_abap_objectdescr=>receiving value = lr_result ) ).
-        CALL METHOD ('ZCL_ABAPGIT_GIT_PORCELAIN')=>('PULL_BY_BRANCH') PARAMETER-TABLE lt_parameters.
-        ASSIGN COMPONENT 'FILES' OF STRUCTURE <ls_result> TO <lt_files>.
-        IF sy-subrc = 0.
-          LOOP AT <lt_files> ASSIGNING <ls_file>.
-            ASSIGN COMPONENT 'PATH' OF STRUCTURE <ls_file> TO <lv_path>.
-            CHECK sy-subrc = 0.
-            ASSIGN COMPONENT 'FILENAME' OF STRUCTURE <ls_file> TO <lv_name>.
-            CHECK sy-subrc = 0.
-            ASSIGN COMPONENT 'DATA' OF STRUCTURE <ls_file> TO <lv_data>.
-            CHECK sy-subrc = 0.
-            APPEND VALUE #( path = <lv_path> filename = <lv_name> data = <lv_data> ) TO et_files.
-          ENDLOOP.
-        ENDIF.
-      CATCH cx_root INTO DATA(lx_git).
-        e_error = |{ lx_git->get_text( ) } (abapGit developer version needed)|.
-    ENDTRY.
-  ENDMETHOD.
-
-ENDCLASS.
-
 
 " ABAP Unit results of one run (VERIFY_UNIT): number of test methods and failures, first texts
 CLASS lcl_aunit_listener DEFINITION FINAL.
@@ -1134,43 +645,6 @@ CLASS lcl_kit DEFINITION FINAL.
              ctext    TYPE as4text,
            END OF ty_repo_text,
            tt_repo_text TYPE SORTED TABLE OF ty_repo_text WITH UNIQUE KEY devclass,
-           " rows of the run log (tables ZAIK_RUN and ZAIK_RUN_ITEM, written dynamically)
-           BEGIN OF ty_run,
-             run_id      TYPE sysuuid_x16,
-             parent_id   TYPE sysuuid_x16,
-             system_id   TYPE sysysid,
-             repo_url    TYPE c LENGTH 132,
-             run_mode    TYPE c LENGTH 10,
-             stage       TYPE c LENGTH 3,
-             test_run    TYPE c LENGTH 1,
-             started_at  TYPE timestampl,
-             finished_at TYPE timestampl,
-             verdict     TYPE c LENGTH 1,
-             errors      TYPE i,
-             warnings    TYPE i,
-             open_steps  TYPE i,
-             summary     TYPE c LENGTH 255,
-             run_user    TYPE xubname,
-             job_name    TYPE btcjob,
-             job_count   TYPE btcjobcnt,
-             trkorr      TYPE trkorr,
-           END OF ty_run,
-           BEGIN OF ty_run_item,
-             run_id   TYPE sysuuid_x16,
-             line_no  TYPE i,
-             prio     TYPE i,
-             status   TYPE c LENGTH 10,
-             kind     TYPE c LENGTH 12,
-             category TYPE c LENGTH 14,
-             object   TYPE trobjtype,
-             obj_name TYPE sobj_name,
-             devclass TYPE devclass,
-             info     TYPE c LENGTH 255,
-             action   TYPE c LENGTH 30,
-             result_text TYPE c LENGTH 255,
-             risk     TYPE c LENGTH 8,
-             duration_ms TYPE i,
-           END OF ty_run_item,
            BEGIN OF ty_repo,
              step     TYPE i,
              name     TYPE string,
@@ -1327,7 +801,6 @@ CLASS lcl_kit DEFINITION FINAL.
     " release-dependent packages (suffix _YYYY) and transport routes
     METHODS system_release RETURNING VALUE(r) TYPE i.
     METHODS required_release IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE i.
-    CLASS-METHODS release_of_year IMPORTING i_year TYPE csequence RETURNING VALUE(r) TYPE i.
     METHODS release_packages IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE string_table.
     METHODS release_tree RETURNING VALUE(rt) TYPE tt_devclass.
     METHODS transport_mix IMPORTING i_root TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -1441,8 +914,6 @@ CLASS lcl_kit DEFINITION FINAL.
                c_kit_repo TYPE string VALUE `https://github.com/brandeis-consulting/abapgit-installation-kit`,
                c_kit_url  TYPE string
                  VALUE `https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/src/zaik_install_and_repair.prog.abap`,
-               c_run_tab  TYPE tabname VALUE 'ZAIK_RUN',
-               c_item_tab TYPE tabname VALUE 'ZAIK_RUN_ITEM',
                " abapGit calls exactly this class as its user exit (one per system)
                c_git_exit TYPE seoclsname VALUE 'ZCL_ABAPGIT_USER_EXIT'.
     DATA mt_kit_src   TYPE tt_d_line.
@@ -1471,7 +942,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     METHODS find_kit.
     " the kit's tools: repositories of its own descriptor (KIT_UPDATE), each in a local package
-    TYPES tt_tool TYPE STANDARD TABLE OF lcl_descriptor=>ty_repository WITH EMPTY KEY.
+    TYPES tt_tool TYPE STANDARD TABLE OF zcl_aik_descriptor=>ty_repository WITH EMPTY KEY.
     DATA mt_tools       TYPE tt_tool.
     DATA mv_tools_read  TYPE abap_bool.
     DATA mv_tools_error TYPE string.
@@ -1707,7 +1178,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD apply_defaults.
     " empty settings take the values of the installation descriptor. Role and business catalog are
     " proposals: on the screen they are filled once, an emptied field means "no such step"
-    DATA(ls_desc) = lcl_descriptor=>gs.
+    DATA(ls_desc) = zcl_aik_descriptor=>gs.
     IF p_all IS INITIAL.
       p_all = ls_desc-root_package.
     ENDIF.
@@ -1742,22 +1213,22 @@ CLASS lcl_kit IMPLEMENTATION.
     " only when requested ("Load" or Enter): the screen starts without repositories
     IF gv_load = abap_true AND gv_desc_url <> p_url.
       gv_desc_url = p_url.
-      IF lcl_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
+      IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
         apply_defaults( abap_true ).
       ELSE.
-        MESSAGE lcl_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
+        MESSAGE zcl_aik_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
       ENDIF.
     ENDIF.
     " a project that is not uninstalled with the kit (descriptor uninstallable false): install mode only
-    DATA(lv_no_uninstall) = xsdbool( lcl_descriptor=>gs-root_package IS NOT INITIAL
-                                     AND lcl_descriptor=>gs-uninstallable = abap_false ).
+    DATA(lv_no_uninstall) = xsdbool( zcl_aik_descriptor=>gs-root_package IS NOT INITIAL
+                                     AND zcl_aik_descriptor=>gs-uninstallable = abap_false ).
     IF lv_no_uninstall = abap_true AND p_uninst = abap_true.
       p_uninst = abap_false.
       p_inst   = abap_true.
     ENDIF.
     " the root package is the descriptor's (read-only field below), also after an earlier screen
-    IF gv_desc_url IS NOT INITIAL AND lcl_descriptor=>gs-root_package IS NOT INITIAL.
-      p_all = lcl_descriptor=>gs-root_package.
+    IF gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gs-root_package IS NOT INITIAL.
+      p_all = zcl_aik_descriptor=>gs-root_package.
     ENDIF.
     " Fiori block: install deploys up to a step, uninstall removes up to a step - by default
     " everything (role and assignment too); set when the user switches the mode, not for SUBMIT
@@ -1787,7 +1258,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " repositories of the descriptor as check boxes: defaults once per mode and URL (install: the
     " required ones; uninstall: the installed ones), the labels every time - in uninstall mode with
     " the state read from the repository's package tree
-    DATA(lt_repos) = COND #( WHEN gv_load = abap_true THEN lcl_descriptor=>gs-repositories ).
+    DATA(lt_repos) = COND #( WHEN gv_load = abap_true THEN zcl_aik_descriptor=>gs-repositories ).
     DATA(lv_repo_key) = |{ p_uninst }{ p_url }|.
     DO 8 TIMES.
       DATA(lv_index) = sy-index.
@@ -1928,7 +1399,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " what goes, in the user's words; the default answer is Cancel
     DATA lt_names TYPE string_table.
     DATA lv_answer TYPE c LENGTH 1.
-    DATA(lt_repos) = lcl_descriptor=>gs-repositories.
+    DATA(lt_repos) = zcl_aik_descriptor=>gs-repositories.
     DO 8 TIMES.
       DATA(lv_index) = sy-index.
       DATA(lv_check_name) = |P_R{ lv_index }|.
@@ -2159,6 +1630,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_last_signature TYPE string.
     DATA(lv_dialog) = xsdbool( sy-batch = abap_false AND p_nodisp = abap_false ).
     GET TIME STAMP FIELD mv_started.
+    " load the kit's classes before KIT_UPDATE pulls new versions of them: the run goes on with the
+    " loaded versions (a class loaded first after the pull may no longer fit this report)
+    zcl_aik_descriptor=>raw_url( p_url ).
+    zcl_aik_abapgit=>release_of_year( sy-saprl ).
     " inventory before anything happens - also for a run that stops early (blocker, restart)
     mv_obj_start = count_objects( ).
     " run log head right away (checklist #71): a run that dumps still leaves its record
@@ -2227,9 +1702,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
 
     " installation descriptor: read again for every run (the screen may show an older state)
-    IF lcl_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_false.
+    IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_false.
       add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = lcl_descriptor=>gv_error ).
+           i_info = zcl_aik_descriptor=>gv_error ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
@@ -2242,9 +1717,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " the project declares that it is not uninstalled with the kit (uninstallable false): stop
     " before anything is checked or changed (the screen does not offer it, a SUBMIT still can)
-    IF p_uninst = abap_true AND lcl_descriptor=>gs-uninstallable = abap_false.
+    IF p_uninst = abap_true AND zcl_aik_descriptor=>gs-uninstallable = abap_false.
       add( i_prio = 0 i_kind = c_uninst i_category = 'NO_UNINSTALL' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Installation descriptor { lcl_descriptor=>gv_source }: uninstallable false - | &&
+           i_info = |Installation descriptor { zcl_aik_descriptor=>gv_source }: uninstallable false - | &&
                     |the project is not uninstalled with the kit, nothing was changed| ).
       add_summary( ).
       save( ).
@@ -2260,7 +1735,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " private repositories: every repository of the descriptor through the destination (the entry
     " repository was enough to read the descriptor)
     IF p_gitdst IS NOT INITIAL.
-      find_git_login( it_urls     = VALUE #( FOR ls_git_repo IN lcl_descriptor=>gs-repositories
+      find_git_login( it_urls     = VALUE #( FOR ls_git_repo IN zcl_aik_descriptor=>gs-repositories
                                              ( CONV #( ls_git_repo-url ) ) )
                       i_dest_test = abap_false ).
       LOOP AT mt_issues ASSIGNING <ls_git> WHERE category = 'GIT_EXIT' AND action IS NOT INITIAL
@@ -2391,11 +1866,11 @@ CLASS lcl_kit IMPLEMENTATION.
     INSERT LINES OF lt_history INTO mt_issues INDEX 1.
     " a root package from an earlier screen or a caller that is not the descriptor's: the run built
     " or removed another tree than the descriptor describes
-    IF p_all <> lcl_descriptor=>gs-root_package.
+    IF p_all <> zcl_aik_descriptor=>gs-root_package.
       add( i_prio = 1 i_kind = c_struct i_category = 'KIT_CHECK' i_object = 'DEVC' i_name = CONV #( p_all )
            i_warn = abap_true
-           i_info = |Root package { p_all } differs from rootPackage { lcl_descriptor=>gs-root_package } of the | &&
-                    |installation descriptor ({ lcl_descriptor=>gv_source }) - check P_ALL| ).
+           i_info = |Root package { p_all } differs from rootPackage { zcl_aik_descriptor=>gs-root_package } of the | &&
+                    |installation descriptor ({ zcl_aik_descriptor=>gv_source }) - check P_ALL| ).
     ENDIF.
 
     " log rows of several rounds: each message once
@@ -2429,13 +1904,13 @@ CLASS lcl_kit IMPLEMENTATION.
     " no popups: the repositories come from the check boxes of the screen, the Basis steps (role)
     " from P_LPBAS/P_LPUSR, the go for CRITICAL steps from P_FULL / S_GO
     IF s_repo[] IS INITIAL.
-      DO lines( lcl_descriptor=>gs-repositories ) TIMES.
+      DO lines( zcl_aik_descriptor=>gs-repositories ) TIMES.
         CHECK sy-index <= 8.
         DATA(lv_index) = sy-index.
         DATA(lv_check_name) = |P_R{ lv_index }|.
         ASSIGN (lv_check_name) TO FIELD-SYMBOL(<lv_check>).
         IF sy-subrc = 0 AND <lv_check> = abap_true.
-          APPEND VALUE #( sign = 'I' option = 'EQ' low = lcl_descriptor=>gs-repositories[ lv_index ]-name ) TO s_repo.
+          APPEND VALUE #( sign = 'I' option = 'EQ' low = zcl_aik_descriptor=>gs-repositories[ lv_index ]-name ) TO s_repo.
         ENDIF.
       ENDDO.
       " uninstall: none checked means none (S_REPO empty would mean all)
@@ -2458,7 +1933,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     DELETE lr_names WHERE low IS INITIAL.
     DATA(lv_install) = xsdbool( p_uninst = abap_false ).
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo).
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       DATA(lv_upper) = to_upper( ls_repo-name ).
       DATA(lv_required) = xsdbool( lv_install = abap_true AND ls_repo-optional = abap_false ).
       DATA(lv_named) = xsdbool( lr_names IS NOT INITIAL AND lv_upper IN lr_names ).
@@ -2474,8 +1949,8 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND to_upper( condense( ls_row-name ) ) TO mt_repo_sel.
     ENDLOOP.
     IF lv_install = abap_true.
-      DO lines( lcl_descriptor=>gs-repositories ) TIMES.
-        LOOP AT lcl_descriptor=>gs-repositories INTO ls_repo.
+      DO lines( zcl_aik_descriptor=>gs-repositories ) TIMES.
+        LOOP AT zcl_aik_descriptor=>gs-repositories INTO ls_repo.
           CHECK line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
           LOOP AT ls_repo-depends_on INTO DATA(lv_depends).
             IF NOT line_exists( mt_repo_sel[ table_line = to_upper( lv_depends ) ] ).
@@ -2491,7 +1966,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD all_selected.
     r = abap_true.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo).
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       IF NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
         r = abap_false.
         RETURN.
@@ -2634,7 +2109,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " installation with their state at the end of the run - green check = as the mode wants it
     " (install: there, uninstall: gone). Built at the end: a new installation has the service
     " bindings and job catalogs only after the pull; an uninstall read them before it deleted anything
-    CHECK lcl_descriptor=>gs-repositories IS NOT INITIAL.
+    CHECK zcl_aik_descriptor=>gs-repositories IS NOT INITIAL.
     read_descriptors( ).
     DATA(lv_want) = xsdbool( p_uninst = abap_false ).
     DATA lt_plan TYPE tt_issue.
@@ -2654,7 +2129,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
     ENDLOOP.
-    LOOP AT lcl_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
+    LOOP AT zcl_aik_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
       SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_catalog-id INTO @DATA(lv_catalog).
       DATA(lv_cat_exists) = xsdbool( sy-subrc = 0 ).
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
@@ -2707,7 +2182,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CLEAR lv_su24.
     ENDLOOP.
     IF mt_descriptors IS INITIAL.
-      DATA(lv_listed) = lines( lcl_descriptor=>gs-apps ) + lines( lcl_descriptor=>gs-job_catalogs ).
+      DATA(lv_listed) = lines( zcl_aik_descriptor=>gs-apps ) + lines( zcl_aik_descriptor=>gs-job_catalogs ).
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_APP' object = 'DEVC' obj_name = p_all status = c_hint
                       info = COND #( WHEN lv_listed = 0
                                        THEN `Apps and job catalogs: none in the installation descriptor ` &&
@@ -3763,13 +3238,13 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT lt_objects INTO DATA(ls_object).
       CLEAR ls_result.
       IF ls_object-object = 'SRVB'.
-        READ TABLE lcl_descriptor=>gs-apps INTO DATA(ls_app)
+        READ TABLE zcl_aik_descriptor=>gs-apps INTO DATA(ls_app)
              WITH KEY service_binding = CONV string( ls_object-obj_name ).
         CHECK sy-subrc = 0.
         MOVE-CORRESPONDING ls_app-launchpad_app TO ls_result-launchpad_app EXPANDING NESTED TABLES.
         MOVE-CORRESPONDING ls_app-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
       ELSE.
-        READ TABLE lcl_descriptor=>gs-job_catalogs INTO DATA(ls_job)
+        READ TABLE zcl_aik_descriptor=>gs-job_catalogs INTO DATA(ls_job)
              WITH KEY job_catalog = CONV string( ls_object-obj_name ).
         CHECK sy-subrc = 0.
         MOVE-CORRESPONDING ls_job-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
@@ -3820,7 +3295,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     LOOP AT es_content-apps INTO DATA(ls_app) WHERE catalog IS NOT INITIAL.
       CHECK NOT line_exists( es_content-catalogs[ id = ls_app-catalog ] ).
-      READ TABLE lcl_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog) WITH KEY id = ls_app-catalog.
+      READ TABLE zcl_aik_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog) WITH KEY id = ls_app-catalog.
       IF sy-subrc <> 0.
         " titles unknown: an error only if the catalog is missing in the system as well
         SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_app-catalog INTO @DATA(lv_cat_exists).
@@ -3845,7 +3320,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " uninstall of the whole installation: catalogs of the installation descriptor that are left
     " (e.g. no app of the last repository pointed to them any more) go with the root tree
     IF p_uninst = abap_true AND i_root = p_all.
-      LOOP AT lcl_descriptor=>gs-launchpad-catalogs INTO ls_catalog.
+      LOOP AT zcl_aik_descriptor=>gs-launchpad-catalogs INTO ls_catalog.
         CHECK NOT line_exists( es_content-catalogs[ id = ls_catalog-id ] ).
         APPEND CORRESPONDING #( ls_catalog ) TO es_content-catalogs.
       ENDLOOP.
@@ -4293,7 +3768,7 @@ CLASS lcl_kit IMPLEMENTATION.
       mv_kit_read = abap_true.
       DATA(lv_url) = COND string( WHEN p_kitsrc IS NOT INITIAL THEN p_kitsrc ELSE c_kit_url ).
       GET TIME STAMP FIELD DATA(lv_now).
-      lcl_descriptor=>fetch( EXPORTING i_url   = |{ lv_url }{ COND string( WHEN lv_url CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
+      zcl_aik_descriptor=>fetch( EXPORTING i_url   = |{ lv_url }{ COND string( WHEN lv_url CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
       IF mv_kit_error IS NOT INITIAL.
@@ -4308,7 +3783,7 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_git_branch = lt_part[ 6 ].
           lv_git_file   = lt_part[ 8 ].
         ENDIF.
-        lcl_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_git_repo
+        zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_git_repo
                                                  i_branch = lv_git_branch
                                                  i_file   = lv_git_file
                                        IMPORTING e_json   = lv_source
@@ -4349,7 +3824,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " readable: the kit's repository alone (KIT_DESCRIPTOR)
     IF mv_tools_read = abap_false.
       mv_tools_read = abap_true.
-      lcl_descriptor=>read( EXPORTING i_url   = kit_url( )
+      zcl_aik_descriptor=>read( EXPORTING i_url   = kit_url( )
                                       i_json  = ``
                             IMPORTING es      = DATA(ls_desc)
                                       e_error = mv_tools_error ).
@@ -4829,7 +4304,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD check_root.
     " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
-    DATA(lv_want) = lcl_descriptor=>package_kind( lcl_descriptor=>gs-root_language_version ).
+    DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
     DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
     DATA(lv_root_exists) = xsdbool( sy-subrc = 0 ).
@@ -4876,7 +4351,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " on the next pull, the deletion fails and the whole pull stops - stop before
     CHECK p_fac IS INITIAL OR p_facnac IS INITIAL.
     DATA lr_repo_tree TYPE RANGE OF devclass.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       lr_repo_tree = VALUE #( BASE lr_repo_tree FOR lv_sub IN subtree( CONV #( ls_repo-package ) )
                               ( sign = 'I' option = 'EQ' low = lv_sub ) ).
     ENDLOOP.
@@ -4919,7 +4394,7 @@ CLASS lcl_kit IMPLEMENTATION.
                     |service groups and SU22 values in the repository packages, the next pull stops on them| ).
     ELSE.
       " first installation: no object in the system yet, but the descriptor names service bindings
-      LOOP AT lcl_descriptor=>gs-apps INTO DATA(ls_app) WHERE service_binding IS NOT INITIAL.
+      LOOP AT zcl_aik_descriptor=>gs-apps INTO DATA(ls_app) WHERE service_binding IS NOT INITIAL.
         add( i_prio = 1 i_kind = c_struct i_category = 'FAC_MISSING' i_object = 'SRVB'
              i_name = CONV #( ls_app-service_binding ) i_warn = abap_true
              i_info = |The installation descriptor names service bindings (apps, e.g. { ls_app-service_binding }) | &&
@@ -4972,16 +4447,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lv_len > 5.
     DATA(lv_year) = substring( val = lv_name off = lv_len - 4 len = 4 ).
     CHECK substring( val = lv_name off = lv_len - 5 len = 1 ) = '_' AND lv_year CO '0123456789'.
-    r = release_of_year( lv_year ).
-  ENDMETHOD.
-
-
-  METHOD release_of_year.
-    " the one mapping year -> SAP_BASIS release, also generated into the subroutine pool
-    " (repo_exclude_remote); 0 = no requirement
-    r = SWITCH #( i_year WHEN '2020' THEN 755 WHEN '2021' THEN 756 WHEN '2022' THEN 757
-                         WHEN '2023' THEN 758 WHEN '2025' THEN 816
-                         ELSE COND #( WHEN i_year > '2025' THEN 817 ) ).
+    r = zcl_aik_abapgit=>release_of_year( lv_year ).
   ENDMETHOD.
 
 
@@ -5055,21 +4521,21 @@ CLASS lcl_kit IMPLEMENTATION.
     " (in no repository) - the descriptor lists them only to give another parent or text. Its
     " "packages" then only need what abapGit cannot create right: a package with another ABAP
     " language version than its parent (abapGit takes the parent's), e.g. Standard ABAP below ABAP Cloud
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
-      CHECK NOT line_exists( lcl_descriptor=>gs-packages[ name = ls_repo-package ] ).
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      CHECK NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = ls_repo-package ] ).
       APPEND VALUE #( devclass = ls_repo-package parentcl = p_all
                       text_en  = |{ ls_repo-name } ({ p_all })| ) TO rt.
     ENDLOOP.
-    IF p_fac IS NOT INITIAL AND NOT line_exists( lcl_descriptor=>gs-packages[ name = CONV string( p_fac ) ] ).
+    IF p_fac IS NOT INITIAL AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_fac ) ] ).
       APPEND VALUE #( devclass = p_fac parentcl = p_all
                       text_en  = 'Fiori and authorization content (not in a repository)' ) TO rt.
     ENDIF.
     IF p_facnac IS NOT INITIAL AND p_facnac <> p_fac
-       AND NOT line_exists( lcl_descriptor=>gs-packages[ name = CONV string( p_facnac ) ] ).
+       AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_facnac ) ] ).
       APPEND VALUE #( devclass = p_facnac parentcl = COND #( WHEN p_fac IS NOT INITIAL THEN p_fac ELSE p_all )
                       text_en  = 'Fiori and authorization content - Standard ABAP' ) TO rt.
     ENDIF.
-    LOOP AT lcl_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
       APPEND VALUE #( devclass = ls_package-name
                       parentcl = COND #( WHEN ls_package-parent = `ROOT` THEN p_all ELSE CONV devclass( ls_package-parent ) )
                       text_en  = condense( ls_package-description ) ) TO rt.
@@ -5088,7 +4554,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " such a parent: rootLanguageVersion of the descriptor (default ABAP for Cloud Development)
     DATA lv_parent TYPE devclass.
     " the root's language version (descriptor rootLanguageVersion): for the root and as last resort
-    r = lcl_descriptor=>package_kind( lcl_descriptor=>gs-root_language_version ).
+    r = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
     DATA(lv_pack) = i_devclass.
     DO 30 TIMES.
       IF lv_pack = p_tplnac OR lv_pack = p_facnac.
@@ -5100,9 +4566,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF lv_pack = p_all.
         RETURN.
       ENDIF.
-      READ TABLE lcl_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( lv_pack ).
+      READ TABLE zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( lv_pack ).
       IF sy-subrc = 0.
-        r = lcl_descriptor=>package_kind( ls_package-language_version ).
+        r = zcl_aik_descriptor=>package_kind( ls_package-language_version ).
         RETURN.
       ENDIF.
       CLEAR lv_parent.
@@ -5547,8 +5013,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     mv_repo_texts_read = abap_true.
     CHECK abapgit_installed( ) = abap_true.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL AND url IS NOT INITIAL.
-      lcl_descriptor=>fetch_abapgit_files( EXPORTING i_repo   = ls_repo-url
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL AND url IS NOT INITIAL.
+      zcl_aik_descriptor=>fetch_abapgit_files( EXPORTING i_repo   = ls_repo-url
                                            IMPORTING et_files = DATA(lt_files) e_error = DATA(lv_error) ).
       CHECK lv_error IS INITIAL.
       " starting folder and folder logic from .abapgit.xml (defaults of abapGit: /src/, PREFIX)
@@ -5662,7 +5128,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD set_root_language.
     " the root package to the descriptor's rootLanguageVersion (ROOT_LANG, CRITICAL): package API like
     " PKG_LANG, then read back - SAP refuses a version that does not fit the content
-    DATA(lv_want) = lcl_descriptor=>package_kind( lcl_descriptor=>gs-root_language_version ).
+    DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
     DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
     DATA(lv_trkorr) = COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ).
     IF i_test = abap_true.
@@ -5721,7 +5187,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " next pull would miss it and create it again (#83). Launchpad apps (UIAD) only from outside the
     " repositories: a project may deliver them by abapGit
     DATA lr_repo_tree TYPE RANGE OF devclass.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       lr_repo_tree = VALUE #( BASE lr_repo_tree FOR lv_sub IN subtree( CONV #( ls_repo-package ) )
                               ( sign = 'I' option = 'EQ' low = lv_sub ) ).
     ENDLOOP.
@@ -5744,7 +5210,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " packages of an earlier name (*_MANUAL) once FIORI_AUTH moved their content. Read from the
     " system, not from names: only the topmost package of an empty subtree is listed, the deletion
     " takes its subpackages along. Without a descriptor nothing is known to be obsolete
-    CHECK lcl_descriptor=>gs-repositories IS NOT INITIAL.
+    CHECK zcl_aik_descriptor=>gs-repositories IS NOT INITIAL.
     DATA lr_keep TYPE RANGE OF devclass.
     DATA lr_sub  TYPE RANGE OF devclass.
     DATA lt_candidates TYPE tt_devclass.
@@ -5781,7 +5247,7 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT expected_packages( ) INTO DATA(ls_expected).
       APPEND ls_expected-devclass TO rt.
     ENDLOOP.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       APPEND LINES OF subtree( CONV #( ls_repo-package ) ) TO rt.
     ENDLOOP.
     SORT rt BY table_line.
@@ -6012,7 +5478,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " installation order = order of the installation descriptor (ABAP-PRC: tools first - decoupled,
     " nothing depends on them -, core, demos and tests); selected in the repository popup or S_REPO
     DATA(lv_step) = 0.
-    LOOP AT lcl_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       lv_step += 1.
       APPEND VALUE #( step     = lv_step
                       name     = condense( ls_repo-name )
@@ -6325,504 +5791,12 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD git_pool.
-    " The abapGit API is called statically typed from a subroutine pool generated at runtime:
-    " the kit stays a single source without a static dependency on abapGit. Only the abapGit API
-    " is used (repository service, pull with checks) - no own (de)serialization.
-    DATA lv_message TYPE c LENGTH 240.
-    DATA lv_line    TYPE i.
-
+    " the abapGit API through the subroutine pool of ZCL_AIK_ABAPGIT, generated once per run
     IF mv_pool IS NOT INITIAL OR mv_pool_error IS NOT INITIAL.
       r = mv_pool.
       RETURN.
     ENDIF.
-
-    DATA(lt_code) = VALUE string_table(
-      ( `PROGRAM.` )
-      ( `FORM get_repo USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `             CHANGING ci_repo TYPE REF TO zif_abapgit_repo cv_error TYPE string.` )
-      ( `  DATA lt_list   TYPE zif_abapgit_repo_srv=>ty_repo_list.` )
-      ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA li_online TYPE REF TO zif_abapgit_repo_online.` )
-      ( `  DATA lv_url    TYPE string.` )
-      ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
-      ( `  CLEAR ci_repo.` )
-      ( `  TRY.` )
-      ( `      lt_list = zcl_abapgit_repo_srv=>get_instance( )->list( ).` )
-      ( `      LOOP AT lt_list INTO li_repo.` )
-      ( `        IF li_repo->get_package( ) = iv_package AND li_repo->is_offline( ) = abap_false.` )
-      ( `          ci_repo = li_repo.` )
-      ( `          EXIT.` )
-      ( `        ENDIF.` )
-      ( `      ENDLOOP.` )
-      ( `      IF ci_repo IS BOUND AND iv_token IS NOT INITIAL.` )
-      ( `        li_online ?= ci_repo.` )
-      ( `        lv_url = li_online->get_url( ).` )
-      ( `        zcl_abapgit_login_manager=>set_basic( iv_uri = lv_url iv_username = iv_user iv_password = iv_token ).` )
-      ( `      ENDIF.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_info USING iv_package TYPE devclass` )
-      ( `              CHANGING cv_found TYPE abap_bool cv_url TYPE string cv_branch TYPE string cv_error TYPE string.` )
-      ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA li_online TYPE REF TO zif_abapgit_repo_online.` )
-      ( `  DATA lv_empty  TYPE string.` )
-      ( `  PERFORM get_repo USING iv_package lv_empty lv_empty CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS BOUND.` )
-      ( `    li_online ?= li_repo.` )
-      ( `    cv_found  = abap_true.` )
-      ( `    cv_url    = li_online->get_url( ).` )
-      ( `    cv_branch = li_online->get_selected_branch( ).` )
-      ( `  ENDIF.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_register USING iv_package TYPE devclass iv_url TYPE string iv_user TYPE string iv_token TYPE string` )
-      ( `                  CHANGING cv_error TYPE string.` )
-      ( `  DATA lx_error TYPE REF TO zcx_abapgit_exception.` )
-      ( `  TRY.` )
-      ( `      IF iv_token IS NOT INITIAL.` )
-      ( `        zcl_abapgit_login_manager=>set_basic( iv_uri = iv_url iv_username = iv_user iv_password = iv_token ).` )
-      ( `      ENDIF.` )
-      ( `      zcl_abapgit_repo_srv=>get_instance( )->new_online(` )
-      ( `        iv_url            = iv_url` )
-      ( `        iv_branch_name    = 'refs/heads/main'` )
-      ( `        iv_package        = iv_package` )
-      ( `        iv_folder_logic   = zif_abapgit_dot_abapgit=>c_folder_logic-full` )
-      ( `        iv_abap_lang_vers = zif_abapgit_dot_abapgit=>c_abap_language_version-undefined ).` )
-      ( `      COMMIT WORK.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_exclude USING iv_package TYPE devclass it_sub TYPE string_table iv_apply TYPE abap_bool` )
-      ( `                 CHANGING ct_missing TYPE string_table cv_error TYPE string.` )
-      ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA ls_settings TYPE zif_abapgit_persistence=>ty_repo-local_settings.` )
-      ( `  DATA lv_sub      TYPE string.` )
-      ( `  DATA lv_devclass TYPE devclass.` )
-      ( `  DATA lv_path     TYPE string.` )
-      ( `  DATA lv_empty    TYPE string.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  CLEAR ct_missing.` )
-      ( `  PERFORM get_repo USING iv_package lv_empty lv_empty CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      ls_settings = li_repo->get_local_settings( ).` )
-      ( `      LOOP AT it_sub INTO lv_sub.` )
-      ( `        lv_devclass = lv_sub.` )
-      ( `        lv_path = zcl_abapgit_folder_logic=>get_instance( )->package_to_path(` )
-      ( `          iv_top = iv_package io_dot = li_repo->get_dot_abapgit( ) iv_package = lv_devclass ).` )
-      ( `        CONCATENATE lv_path '*' INTO lv_path.` )
-      ( `        READ TABLE ls_settings-exclude_remote_paths WITH KEY table_line = lv_path TRANSPORTING NO FIELDS.` )
-      ( `        IF sy-subrc <> 0.` )
-      ( `          APPEND lv_path TO ct_missing.` )
-      ( `          APPEND lv_path TO ls_settings-exclude_remote_paths.` )
-      ( `        ENDIF.` )
-      ( `      ENDLOOP.` )
-      ( `      IF iv_apply = abap_true AND ct_missing IS NOT INITIAL.` )
-      ( `        li_repo->set_local_settings( ls_settings ).` )
-      ( `        COMMIT WORK.` )
-      ( `      ENDIF.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      ( `FORM objects_delete USING it_objects TYPE string_table iv_trkorr TYPE trkorr` )
-      ( `                   CHANGING ct_messages TYPE string_table cv_error TYPE string.` )
-      ( `  DATA lt_tadir    TYPE zif_abapgit_definitions=>ty_tadir_tt.` )
-      ( `  DATA ls_tadir    TYPE zif_abapgit_definitions=>ty_tadir.` )
-      ( `  DATA ls_checks   TYPE zif_abapgit_definitions=>ty_delete_checks.` )
-      ( `  DATA li_log      TYPE REF TO zif_abapgit_log.` )
-      ( `  DATA lt_messages TYPE zif_abapgit_log=>ty_log_outs.` )
-      ( `  DATA ls_message  TYPE zif_abapgit_log=>ty_log_out.` )
-      ( `  DATA lv_entry    TYPE string.` )
-      ( `  DATA lv_line     TYPE string.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  LOOP AT it_objects INTO lv_entry.` )
-      ( `    CLEAR ls_tadir.` )
-      ( `    ls_tadir-pgmid = 'R3TR'.` )
-      ( `    SPLIT lv_entry AT '|' INTO ls_tadir-object ls_tadir-obj_name ls_tadir-devclass.` )
-      ( `    INSERT ls_tadir INTO TABLE lt_tadir.` )
-      ( `  ENDLOOP.` )
-      ( `  IF iv_trkorr IS NOT INITIAL.` )
-      ( `    ls_checks-transport-required  = abap_true.` )
-      ( `    ls_checks-transport-transport = iv_trkorr.` )
-      ( `  ENDIF.` )
-      ( `  CREATE OBJECT li_log TYPE zcl_abapgit_log.` )
-      ( `  TRY.` )
-      ( `      zcl_abapgit_objects=>delete( it_tadir = lt_tadir is_checks = ls_checks ii_log = li_log ).` )
-      ( `      COMMIT WORK.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `  lt_messages = li_log->get_messages( ).` )
-      ( `  LOOP AT lt_messages INTO ls_message WHERE type CA 'EWA'.` )
-      ( `    CONCATENATE ls_message-type ls_message-obj_type ls_message-obj_name ls_message-text` )
-      ( `      INTO lv_line SEPARATED BY space.` )
-      ( `    APPEND lv_line TO ct_messages.` )
-      ( `  ENDLOOP.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_changes USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                 CHANGING cv_count TYPE i cv_i18n TYPE i cv_error TYPE string ct_files TYPE string_table.` )
-      ( `  DATA li_repo    TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lt_results TYPE zif_abapgit_definitions=>ty_results_tt.` )
-      ( `  DATA ls_result  TYPE zif_abapgit_definitions=>ty_result.` )
-      ( `  DATA lx_error   TYPE REF TO zcx_abapgit_exception.` )
-      ( `  DATA lv_file    TYPE string.` )
-      ( `  CLEAR: cv_count, cv_i18n, ct_files.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      li_repo->refresh( iv_drop_cache = abap_true ).` )
-      ( `      lt_results = zcl_abapgit_repo_status=>calculate( li_repo ).` )
-      " lstate D: deleted in the system while the repository stayed registered (e.g. an uninstall
-      " that kept authorization objects for roles) - GitHub did not change, the pull restores it
-      ( `      LOOP AT lt_results INTO ls_result WHERE rstate IS NOT INITIAL OR lstate = 'D'.` )
-      ( `        IF ls_result-filename CP '*.i18n.*'.` )
-      ( `          cv_i18n = cv_i18n + 1.` )
-      ( `        ELSE.` )
-      ( `          cv_count = cv_count + 1.` )
-      ( `          CONCATENATE ls_result-path ls_result-filename INTO lv_file.` )
-      ( `          APPEND lv_file TO ct_files.` )
-      ( `        ENDIF.` )
-      ( `      ENDLOOP.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      " parent of a subpackage from the remote folders (folder logic FULL: folder = package name,
-      " the start folder /src/ = the repository package)
-      ( `FORM repo_package_parent USING iv_package TYPE devclass iv_sub TYPE devclass iv_user TYPE string` )
-      ( `                               iv_token TYPE string CHANGING cv_parent TYPE devclass.` )
-      ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lv_error TYPE string.` )
-      ( `  DATA lt_parts TYPE string_table.` )
-      ( `  DATA lv_count TYPE i.` )
-      ( `  DATA lv_last  TYPE string.` )
-      ( `  DATA lv_prev  TYPE string.` )
-      ( `  DATA lv_sub   TYPE string.` )
-      ( `  CLEAR cv_parent.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo lv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  lv_sub = to_lower( iv_sub ).` )
-      ( `  TRY.` )
-      ( `      DATA(lt_files) = li_repo->get_files_remote( ).` )
-      ( `    CATCH zcx_abapgit_exception.` )
-      ( `      RETURN.` )
-      ( `  ENDTRY.` )
-      ( `  LOOP AT lt_files ASSIGNING FIELD-SYMBOL(<ls_file>) WHERE filename = 'package.devc.xml'.` )
-      ( `    SPLIT <ls_file>-path AT '/' INTO TABLE lt_parts.` )
-      ( `    DELETE lt_parts WHERE table_line IS INITIAL.` )
-      ( `    lv_count = lines( lt_parts ).` )
-      ( `    IF lv_count < 2.` )
-      ( `      CONTINUE.` )
-      ( `    ENDIF.` )
-      ( `    READ TABLE lt_parts INDEX lv_count INTO lv_last.` )
-      ( `    IF lv_last <> lv_sub.` )
-      ( `      CONTINUE.` )
-      ( `    ENDIF.` )
-      ( `    READ TABLE lt_parts INDEX lv_count - 1 INTO lv_prev.` )
-      ( `    IF lv_count = 2.` )
-      ( `      cv_parent = iv_package.` )
-      ( `    ELSE.` )
-      ( `      cv_parent = to_upper( lv_prev ).` )
-      ( `    ENDIF.` )
-      ( `    RETURN.` )
-      ( `  ENDLOOP.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
-      ( `                     iv_takeover TYPE abap_bool` )
-      ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string.` )
-      ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA li_pull     TYPE REF TO zif_abapgit_repo_pull.` )
-      ( `  DATA ls_checks   TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
-      ( `  DATA li_log      TYPE REF TO zif_abapgit_log.` )
-      ( `  DATA lt_messages TYPE zif_abapgit_log=>ty_log_outs.` )
-      ( `  DATA ls_message  TYPE zif_abapgit_log=>ty_log_out.` )
-      ( `  DATA lo_settings TYPE REF TO zcl_abapgit_settings.` )
-      ( `  DATA lv_popup    TYPE abap_bool.` )
-      ( `  DATA lv_line     TYPE string.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      li_repo->refresh( iv_drop_cache = abap_true ).` )
-      ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
-      ( `      ls_checks = li_pull->checks( ).` )
-      " objects changed in the system or found in another package: only with a go (REPO_TAKEOVER)
-      ( `      CLEAR lv_line.` )
-      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
-      ( `        lv_line = 'X'.` )
-      ( `      ENDLOOP.` )
-      ( `      IF iv_takeover = abap_false AND ( lv_line IS NOT INITIAL OR ls_checks-warning_package IS NOT INITIAL ).` )
-      ( `        cv_error = 'Not pulled: it would overwrite objects changed in the system or in another package (REPO_TAKEOVER)'.` )
-      ( `        RETURN.` )
-      ( `      ENDIF.` )
-      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item>.` )
-      ( `        <ls_item>-decision = zif_abapgit_definitions=>c_yes.` )
-      ( `      ENDLOOP.` )
-      ( `      LOOP AT ls_checks-warning_package ASSIGNING <ls_item>.` )
-      ( `        <ls_item>-decision = zif_abapgit_definitions=>c_yes.` )
-      ( `      ENDLOOP.` )
-      ( `      LOOP AT ls_checks-data_loss ASSIGNING <ls_item>.` )
-      ( `        <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
-      ( `        CONCATENATE 'W' <ls_item>-obj_type <ls_item>-obj_name 'skipped: data loss' INTO lv_line SEPARATED BY space.` )
-      ( `        APPEND lv_line TO ct_messages.` )
-      ( `      ENDLOOP.` )
-      ( `      LOOP AT ls_checks-delete_tabl_with_data ASSIGNING <ls_item>.` )
-      ( `        <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
-      ( `        CONCATENATE 'W' <ls_item>-obj_type <ls_item>-obj_name 'not deleted: table has data' INTO lv_line SEPARATED BY space.` )
-      ( `        APPEND lv_line TO ct_messages.` )
-      ( `      ENDLOOP.` )
-      ( `      ls_checks-requirements-decision = zif_abapgit_definitions=>c_yes.` )
-      ( `      ls_checks-dependencies-decision = zif_abapgit_definitions=>c_yes.` )
-      ( `      IF ls_checks-transport-required = abap_true AND iv_trkorr IS INITIAL.` )
-      ( `        cv_error = 'The packages record changes: enter a request (P_TRKORR)'.` )
-      ( `        RETURN.` )
-      ( `      ENDIF.` )
-      " abapGit asks for a request only when the root package of the repository records changes;
-      " subpackages that record (Standard ABAP in HOME) need it as well - given request always
-      ( `      IF iv_trkorr IS NOT INITIAL.` )
-      ( `        ls_checks-transport-required  = abap_true.` )
-      ( `        ls_checks-transport-transport = iv_trkorr.` )
-      ( `      ENDIF.` )
-      ( `      IF ls_checks-customizing-required = abap_true.` )
-      ( `        ls_checks-customizing-transport = iv_trkorr.` )
-      ( `      ENDIF.` )
-      ( `      lo_settings = zcl_abapgit_persist_factory=>get_settings( )->read( ).` )
-      ( `      lv_popup = lo_settings->get_activate_wo_popup( ).` )
-      ( `      lo_settings->set_activate_wo_popup( abap_true ).` )
-      ( `      CREATE OBJECT li_log TYPE zcl_abapgit_log.` )
-      ( `      li_pull->pull( is_checks = ls_checks ii_log = li_log ).` )
-      ( `      COMMIT WORK.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `  IF lo_settings IS BOUND.` )
-      ( `    lo_settings->set_activate_wo_popup( lv_popup ).` )
-      ( `  ENDIF.` )
-      ( `  " the abapGit log also after an exception: it names the objects that failed` )
-      ( `  IF li_log IS BOUND.` )
-      ( `    cv_status = li_log->get_status( ).` )
-      ( `    lt_messages = li_log->get_messages( ).` )
-      ( `    LOOP AT lt_messages INTO ls_message WHERE type CA 'EWA'.` )
-      ( `      CONCATENATE ls_message-type ls_message-obj_type ls_message-obj_name ls_message-text` )
-      ( `        INTO lv_line SEPARATED BY space.` )
-      ( `      APPEND lv_line TO ct_messages.` )
-      ( `    ENDLOOP.` )
-      ( `  ENDIF.` )
-      ( `ENDFORM.` )
-      " what a pull would overwrite: objects changed in the system, same-named objects in other packages
-      ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                   CHANGING ct_items TYPE string_table cv_error TYPE string.` )
-      ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
-      ( `  DATA ls_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
-      ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
-      ( `  DATA lv_line   TYPE string.` )
-      ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
-      ( `  CLEAR ct_items.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
-      ( `      ls_checks = li_pull->checks( ).` )
-      " new objects (add) and plain updates of unchanged objects (update) replace nothing
-      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
-      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'differs in the system' INTO lv_line SEPARATED BY space.` )
-      ( `        IF <ls_item>-changed_by IS NOT INITIAL.` )
-      ( `          CONCATENATE lv_line '(last changed by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
-      ( `          CONCATENATE lv_line ')' INTO lv_line.` )
-      ( `        ENDIF.` )
-      ( `        APPEND lv_line TO ct_items.` )
-      ( `      ENDLOOP.` )
-      ( `      LOOP AT ls_checks-warning_package ASSIGNING <ls_item>.` )
-      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'in package' <ls_item>-devclass INTO lv_line SEPARATED BY space.` )
-      ( `        APPEND lv_line TO ct_items.` )
-      ( `      ENDLOOP.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_purge USING iv_package TYPE devclass iv_trkorr TYPE trkorr` )
-      ( `               CHANGING ct_messages TYPE string_table cv_error TYPE string.` )
-      ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA ls_checks   TYPE zif_abapgit_definitions=>ty_delete_checks.` )
-      ( `  DATA li_log      TYPE REF TO zif_abapgit_log.` )
-      ( `  DATA lt_messages TYPE zif_abapgit_log=>ty_log_outs.` )
-      ( `  DATA ls_message  TYPE zif_abapgit_log=>ty_log_out.` )
-      ( `  DATA lv_line     TYPE string.` )
-      ( `  DATA lv_empty    TYPE string.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  PERFORM get_repo USING iv_package lv_empty lv_empty CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  IF iv_trkorr IS NOT INITIAL.` )
-      ( `    ls_checks-transport-required  = abap_true.` )
-      ( `    ls_checks-transport-transport = iv_trkorr.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      li_log = zcl_abapgit_repo_srv=>get_instance( )->purge( ii_repo = li_repo is_checks = ls_checks` )
-      ( `                                                             iv_keep_repo = abap_false ).` )
-      ( `      COMMIT WORK.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `  IF li_log IS BOUND.` )
-      ( `    lt_messages = li_log->get_messages( ).` )
-      ( `    LOOP AT lt_messages INTO ls_message WHERE type CA 'EWA'.` )
-      ( `      CONCATENATE ls_message-type ls_message-obj_type ls_message-obj_name ls_message-text` )
-      ( `        INTO lv_line SEPARATED BY space.` )
-      ( `      APPEND lv_line TO ct_messages.` )
-      ( `    ENDLOOP.` )
-      ( `  ENDIF.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_exclude_remote USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                               iv_release TYPE i iv_apply TYPE abap_bool` )
-      ( `                         CHANGING ct_missing TYPE string_table cv_error TYPE string.` )
-      ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lt_files    TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
-      ( `  DATA ls_file     TYPE zif_abapgit_git_definitions=>ty_file.` )
-      ( `  DATA ls_settings TYPE zif_abapgit_persistence=>ty_repo-local_settings.` )
-      ( `  DATA lt_parts    TYPE string_table.` )
-      ( `  DATA lv_part     TYPE string.` )
-      ( `  DATA lv_path     TYPE string.` )
-      ( `  DATA lv_pattern  TYPE string.` )
-      ( `  DATA lv_len      TYPE i.` )
-      ( `  DATA lv_off      TYPE i.` )
-      ( `  DATA lv_year     TYPE string.` )
-      ( `  DATA lv_sep      TYPE string.` )
-      ( `  DATA lv_need     TYPE i.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  CLEAR ct_missing.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      lt_files = li_repo->get_files_remote( ).` )
-      ( `      ls_settings = li_repo->get_local_settings( ).` )
-      ( `      LOOP AT lt_files INTO ls_file.` )
-      ( `        SPLIT ls_file-path AT '/' INTO TABLE lt_parts.` )
-      ( `        CLEAR lv_path.` )
-      ( `        LOOP AT lt_parts INTO lv_part.` )
-      ( `          IF lv_part IS INITIAL.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          CONCATENATE lv_path '/' lv_part INTO lv_path.` )
-      ( `          lv_len = strlen( lv_part ).` )
-      ( `          IF lv_len <= 5.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          lv_off = lv_len - 4.` )
-      ( `          lv_year = lv_part+lv_off(4).` )
-      ( `          lv_off = lv_len - 5.` )
-      ( `          lv_sep = lv_part+lv_off(1).` )
-      ( `          IF lv_sep <> '_' OR lv_year CN '0123456789'.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          CASE lv_year.` )
-      ( `*RELEASE_OF_YEAR*` )
-      ( `            WHEN OTHERS. lv_need = 0.` )
-      ( `          ENDCASE.` )
-      ( `          IF lv_need > iv_release.` )
-      ( `            CONCATENATE lv_path '/*' INTO lv_pattern.` )
-      ( `            READ TABLE ls_settings-exclude_remote_paths WITH KEY table_line = lv_pattern TRANSPORTING NO FIELDS.` )
-      ( `            IF sy-subrc <> 0.` )
-      ( `              APPEND lv_pattern TO ls_settings-exclude_remote_paths.` )
-      ( `              APPEND lv_pattern TO ct_missing.` )
-      ( `            ENDIF.` )
-      ( `            EXIT.` )
-      ( `          ENDIF.` )
-      ( `        ENDLOOP.` )
-      ( `      ENDLOOP.` )
-      ( `      IF iv_apply = abap_true AND ct_missing IS NOT INITIAL.` )
-      ( `        li_repo->set_local_settings( ls_settings ).` )
-      ( `        COMMIT WORK.` )
-      ( `      ENDIF.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
-      " names of the objects in the remote repository (file name = object name, '#' for '/')
-      ( `FORM repo_object_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                       CHANGING ct_names TYPE string_table ct_keys TYPE string_table.` )
-      ( `  DATA lv_type  TYPE string.` )
-      ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lv_error TYPE string.` )
-      ( `  DATA lv_name  TYPE string.` )
-      ( `  DATA lv_rest  TYPE string.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo lv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      DATA(lt_files) = li_repo->get_files_remote( ).` )
-      ( `    CATCH zcx_abapgit_exception.` )
-      ( `      RETURN.` )
-      ( `  ENDTRY.` )
-      ( `  LOOP AT lt_files ASSIGNING FIELD-SYMBOL(<ls_file>) WHERE filename CP '*.*'.` )
-      ( `    SPLIT <ls_file>-filename AT '.' INTO lv_name lv_rest.` )
-      ( `    IF lv_name IS INITIAL OR lv_name = 'package'.` )
-      ( `      CONTINUE.` )
-      ( `    ENDIF.` )
-      ( `    TRANSLATE lv_name USING '#/'.` )
-      ( `    lv_name = to_upper( lv_name ).` )
-      ( `    SPLIT lv_rest AT '.' INTO lv_type lv_rest.` )
-      ( `    APPEND |{ to_upper( lv_type ) } { lv_name }| TO ct_keys.` )
-      ( `    READ TABLE ct_names TRANSPORTING NO FIELDS WITH KEY table_line = lv_name.` )
-      ( `    IF sy-subrc <> 0.` )
-      ( `      APPEND lv_name TO ct_names.` )
-      ( `    ENDIF.` )
-      ( `  ENDLOOP.` )
-      ( `ENDFORM.` )
-      ( `FORM repo_delete USING iv_package TYPE devclass CHANGING cv_error TYPE string.` )
-      ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lv_empty TYPE string.` )
-      ( `  DATA lx_error TYPE REF TO zcx_abapgit_exception.` )
-      ( `  PERFORM get_repo USING iv_package lv_empty lv_empty CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      zcl_abapgit_repo_srv=>get_instance( )->delete( li_repo ).` )
-      ( `      COMMIT WORK.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` ) ).
-
-    " the release mapping of the kit (RELEASE_OF_YEAR), not a copy of it
-    DATA(lv_map_at) = line_index( lt_code[ table_line = `*RELEASE_OF_YEAR*` ] ).
-    IF lv_map_at > 0.
-      DELETE lt_code INDEX lv_map_at.
-      DATA(lv_year) = 2100.
-      WHILE lv_year > 2000.
-        lv_year -= 1.
-        DATA(lv_need) = release_of_year( |{ lv_year }| ).
-        IF lv_need > 0.
-          INSERT |            WHEN '{ lv_year }'. lv_need = { lv_need }.| INTO lt_code INDEX lv_map_at.
-        ENDIF.
-      ENDWHILE.
-    ENDIF.
-
-    GENERATE SUBROUTINE POOL lt_code NAME mv_pool MESSAGE lv_message LINE lv_line.
-    IF sy-subrc <> 0.
-      mv_pool_error = |abapGit API not usable (generated line { lv_line }): { lv_message }|.
-      CLEAR mv_pool.
-    ENDIF.
+    mv_pool = zcl_aik_abapgit=>generate_pool( IMPORTING e_error = mv_pool_error ).
     r = mv_pool.
   ENDMETHOD.
 
@@ -8995,30 +7969,19 @@ CLASS lcl_kit IMPLEMENTATION.
     " findings for callers (SUBMIT ... AND RETURN, e.g. from a test) - also without run log
     EXPORT issues = mt_issues TO MEMORY ID c_memory.
 
-    " run log (tables ZAIK_RUN, ZAIK_RUN_ITEM of the kit's package): optional - as a single source the
-    " report also runs without them, so no static reference. One row per run, one item per finding
-    DATA lr_head  TYPE REF TO data.
-    DATA lr_items TYPE REF TO data.
+    " run log (ZCL_AIK_RUN_LOG: tables ZAIK_RUN, ZAIK_RUN_ITEM): one row per run, one item per finding
     DATA lv_name  TYPE btcjob.
     DATA lv_count TYPE btcjobcnt.
-    FIELD-SYMBOLS <ls_head>  TYPE any.
-    FIELD-SYMBOLS <lt_items> TYPE STANDARD TABLE.
+    DATA lt_items TYPE zcl_aik_run_log=>tt_run_item.
 
-    SELECT COUNT(*) FROM dd02l
-      WHERE ( tabname = @c_run_tab OR tabname = @c_item_tab ) AND as4local = 'A'
-      INTO @DATA(lv_tables).
-    CHECK lv_tables = 2.
-    TRY.
-        CREATE DATA lr_head TYPE (c_run_tab).
-        CREATE DATA lr_items TYPE STANDARD TABLE OF (c_item_tab).
-        IF mv_run_id IS INITIAL.
+    CHECK zcl_aik_run_log=>available( ) = abap_true.
+    IF mv_run_id IS INITIAL.
+      TRY.
           mv_run_id = cl_system_uuid=>create_uuid_x16_static( ).
-        ENDIF.
-      CATCH cx_sy_create_data_error cx_uuid_error.
-        RETURN.
-    ENDTRY.
-    ASSIGN lr_head->* TO <ls_head>.
-    ASSIGN lr_items->* TO <lt_items>.
+        CATCH cx_uuid_error.
+          RETURN.
+      ENDTRY.
+    ENDIF.
     IF sy-batch = abap_true.
       CALL FUNCTION 'GET_JOB_RUNTIME_INFO'
         IMPORTING
@@ -9036,11 +7999,11 @@ CLASS lcl_kit IMPLEMENTATION.
                          THEN |Running{ COND string( WHEN i_round > 0 THEN | - after round { i_round }| ) } | &&
                               |(no end time yet: a run without one that no longer runs stopped there)|
                          ELSE VALUE #( mt_issues[ category = 'SUMMARY' ]-info OPTIONAL ) ).
-    DATA(ls_run) = VALUE ty_run( run_id      = mv_run_id
-                                 parent_id   = p_parent
-                                 system_id   = sy-sysid
-                                 repo_url    = COND #( WHEN p_kitonl = abap_true THEN kit_url( ) ELSE p_url )
-                                 run_mode    = COND #( WHEN p_kitonl = abap_true THEN 'KIT_UPDATE'
+    DATA(ls_run) = VALUE zcl_aik_run_log=>ty_run( run_id      = mv_run_id
+                                                  parent_id   = p_parent
+                                                  system_id   = sy-sysid
+                                                  repo_url    = COND #( WHEN p_kitonl = abap_true THEN kit_url( ) ELSE p_url )
+                                                  run_mode    = COND #( WHEN p_kitonl = abap_true THEN 'KIT_UPDATE'
                                                        WHEN p_uninst = abap_true THEN 'UNINSTALL' ELSE 'INSTALL' )
                                  stage       = COND #( WHEN p_lpusr = abap_true THEN 'USR'
                                                        WHEN p_lpbas = abap_true THEN 'BAS' ELSE 'DEV' )
@@ -9056,77 +8019,32 @@ CLASS lcl_kit IMPLEMENTATION.
                                  job_name    = lv_name
                                  job_count   = lv_count
                                  trkorr      = p_trkorr ).
-    MOVE-CORRESPONDING ls_run TO <ls_head>.
     " single abapGit messages already moved out of the list are saved as well (after the findings)
     DATA(lt_all) = it_before.
     APPEND LINES OF mt_issues TO lt_all.
     APPEND LINES OF mt_log_details TO lt_all.
     LOOP AT lt_all INTO DATA(ls_issue).
       DATA(lv_line) = sy-tabix.
-      APPEND INITIAL LINE TO <lt_items> ASSIGNING FIELD-SYMBOL(<ls_item>).
-      DATA(ls_item) = VALUE ty_run_item( run_id   = mv_run_id
-                                         line_no  = lv_line
-                                         prio     = ls_issue-prio
-                                         status   = status_text( ls_issue )
-                                         kind     = ls_issue-kind
-                                         category = ls_issue-category
-                                         object   = ls_issue-object
-                                         obj_name = ls_issue-obj_name
-                                         devclass = ls_issue-devclass
-                                         info     = ls_issue-info
-                                         action   = ls_issue-action
-                                         result_text = ls_issue-result
-                                         risk     = ls_issue-risk
-                                         duration_ms = COND #( WHEN ls_issue-status = c_done OR ls_issue-status = c_failed
-                                                               THEN VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-duration OPTIONAL ) ) ).
-      MOVE-CORRESPONDING ls_item TO <ls_item>.
+      APPEND VALUE zcl_aik_run_log=>ty_run_item( run_id   = mv_run_id
+                                                 line_no  = lv_line
+                                                 prio     = ls_issue-prio
+                                                 status   = status_text( ls_issue )
+                                                 kind     = ls_issue-kind
+                                                 category = ls_issue-category
+                                                 object   = ls_issue-object
+                                                 obj_name = ls_issue-obj_name
+                                                 devclass = ls_issue-devclass
+                                                 info     = ls_issue-info
+                                                 action   = ls_issue-action
+                                                 result_text = ls_issue-result
+                                                 risk     = ls_issue-risk
+                                                 duration_ms = COND #( WHEN ls_issue-status = c_done OR ls_issue-status = c_failed
+                                                                       THEN VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-duration OPTIONAL ) ) ) TO lt_items.
     ENDLOOP.
-    " a run that pulls the run log tables themselves (KIT_UPDATE with a new field) holds a type in this
-    " session whose length differs from the runtime dictionary: INSERT would dump
-    " (DDIC_TYPELENG_INCONSISTENT, not catchable). Then that table is not written in this run - the
-    " next run writes it again
-    DATA(lv_head_ok) = log_type_ok( i_tab = c_run_tab
-                                    i_length = cl_abap_typedescr=>describe_by_data( <ls_head> )->length ).
-    DATA(lo_items) = CAST cl_abap_tabledescr( cl_abap_typedescr=>describe_by_data( <lt_items> ) ).
-    DATA(lv_items_ok) = log_type_ok( i_tab = c_item_tab i_length = lo_items->get_table_line_type( )->length ).
-    CHECK lv_head_ok = abap_true.
-    IF lv_items_ok = abap_false.
-      ASSIGN COMPONENT 'SUMMARY' OF STRUCTURE <ls_head> TO FIELD-SYMBOL(<lv_summary>).
-      IF sy-subrc = 0.
-        <lv_summary> = |{ c_item_tab } changed during this run (kit update): its rows are not saved, the next | &&
-                       |run saves them. { lv_summary }|.
-      ENDIF.
-    ENDIF.
-    TRY.
-        " a click on a row saves the run again: same run, new state
-        IF lv_items_ok = abap_true.
-          DELETE FROM (c_item_tab) WHERE run_id = @mv_run_id.
-        ENDIF.
-        DELETE FROM (c_run_tab) WHERE run_id = @mv_run_id.
-        INSERT (c_run_tab) FROM @<ls_head>.
-        IF lv_items_ok = abap_true.
-          INSERT (c_item_tab) FROM TABLE @<lt_items>.
-        ENDIF.
-        COMMIT WORK.
-      CATCH cx_sy_dynamic_osql_error.
-        ROLLBACK WORK.
-    ENDTRY.
+    zcl_aik_run_log=>write( is_run = ls_run it_items = lt_items ).
   ENDMETHOD.
 
 
-  METHOD log_type_ok.
-    " length of the row type in this session = length in the runtime dictionary (nametab)
-    DATA ls_x030l TYPE x030l.
-    CALL FUNCTION 'DDIF_NAMETAB_GET'
-      EXPORTING
-        tabname   = i_tab
-      IMPORTING
-        x030l_wa  = ls_x030l
-      EXCEPTIONS
-        not_found = 1
-        OTHERS    = 2.
-    r = xsdbool( sy-subrc = 0 AND CONV i( ls_x030l-tablen ) = i_length ).
-  ENDMETHOD.
 
 
   METHOD last_message.
