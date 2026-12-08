@@ -82,7 +82,7 @@
 *&                rootLanguageVersion of the descriptor (default abapCloud);
 *&                the root belongs to the customer: set it in SE21/ADT
 *&  ABAPGIT_ABSENT abapGit developer version not installed
-*&  NO_REQUEST    real run without P_TRKORR, but a package of the root
+*&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
 *&                recording): stop before anything is changed
 *&  FAC_MISSING   Fiori and authorization content (G4BA, SUSH, ...) in a
@@ -3057,7 +3057,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'NO_REQUEST' THEN `Stops the real run before anything changes: packages of the root tree record changes, ` &&
                                  `so every step needs a request. Without one the package API and abapGit fail late with ` &&
                                  `misleading messages ("already exists in the buffer") and abapGit creates missing ` &&
-                                 `packages itself (without parent, component HOME). Enter a workbench request in P_TRKORR.`
+                                 `packages itself (without parent, component HOME); an uninstall leaves abapGit's object locks behind ` &&
+                                 `("is open or being edited by a user"). Enter a workbench request in P_TRKORR.`
       WHEN 'FAC_MISSING'    THEN `Stops the run: Fiori and authorization content (service group G4BA, SU22 values SUSH, ` &&
                                  `catalog, app) lies in a repository package, and the installation descriptor names no ` &&
                                  `package for it ("fioriAuthContent": {"abapCloud": ..., "standardAbap": ...}). abapGit ` &&
@@ -7637,6 +7638,27 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = COND #( WHEN mv_pool_error IS NOT INITIAL THEN mv_pool_error
                             ELSE `abapGit developer version missing (github.com/abapGit/abapGit)` ) ).
       RETURN.
+    ENDIF.
+
+    " a real uninstall in packages that record changes needs a request (#41): without one abapGit's
+    " delete fails on the transport entry after it locked the object (MSAG: RS_ACCESS_PERMISSION,
+    " released only on success) - the lock stays for the rest of the job and the next round's purge
+    " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
+    IF p_test = abap_false AND p_trkorr IS INITIAL.
+      DATA lr_record TYPE RANGE OF devclass.
+      lr_record = VALUE #( FOR lv_rec IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
+                           ( sign = 'I' option = 'EQ' low = lv_rec ) ).
+      IF lr_record IS NOT INITIAL.
+        SELECT devclass FROM tdevc WHERE devclass IN @lr_record AND korrflag = @abap_true
+          INTO TABLE @DATA(lt_record) UP TO 1 ROWS.
+        IF lt_record IS NOT INITIAL.
+          add( i_prio = 0 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
+               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the uninstall records every | &&
+                        |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
+                        |or start a test run| ).
+          RETURN.
+        ENDIF.
+      ENDIF.
     ENDIF.
 
     " locks in other requests: per repository below (UNINST_LOCKED), it stops before anything is deleted

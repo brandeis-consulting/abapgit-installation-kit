@@ -75,6 +75,8 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
 - Authorization objects that a role still uses stay (warning `UNINST_AUTH_KEPT`). The kit itself stays.
 - The kit checks every selected repository first. If one of the following applies to any of them, it is an
   error and the uninstall deletes **nothing at all** – fix it, then start again:
+  - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
+    changes in request" – the uninstall records every deletion, like an installation.
   - **Objects locked in another user's request** (`UNINST_LOCKED`): release the request in SE09. Sort and
     compress a request with duplicate entries first.
   - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
