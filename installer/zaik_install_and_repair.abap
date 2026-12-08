@@ -6584,9 +6584,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item>.` )
-      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'changed in the system' INTO lv_line SEPARATED BY space.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name 'differs in the system' INTO lv_line SEPARATED BY space.` )
       ( `        IF <ls_item>-changed_by IS NOT INITIAL.` )
-      ( `          CONCATENATE lv_line 'by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
+      ( `          CONCATENATE lv_line '(last changed by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
+      ( `          CONCATENATE lv_line ')' INTO lv_line.` )
       ( `        ENDIF.` )
       ( `        APPEND lv_line TO ct_items.` )
       ( `      ENDLOOP.` )
@@ -7989,6 +7990,23 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " fewer objects left = progress: the next round goes on (an object may only go once another
     " one is gone, e.g. an authorization field after its authorization object); none = error
+    " no object left before: the purge only had the packages and the registration to remove. Check
+    " that they are gone - a package locked in another request stays, and the next round would run
+    " the same purge again (ERC on 2025: 15 times "removed", NOT_FINISHED)
+    IF lv_before = 0.
+      DATA(lv_reg_left)  = repo_registered( lv_package ).
+      DATA(lv_pkgs_left) = COND i( WHEN package_exists( lv_package ) = abap_true THEN lines( subtree( lv_package ) ) ).
+      IF lv_reg_left = abap_true OR lv_pkgs_left > 0.
+        DATA(lv_pkg_locks) = tree_locks( lv_package ).
+        r = fail( |ERROR: the purge left { lv_pkgs_left } package(s)| &&
+                  COND string( WHEN lv_reg_left = abap_true THEN ` and the abapGit registration` ) &&
+                  COND string( WHEN lv_pkg_locks IS NOT INITIAL
+                               THEN |: { lv_pkg_locks } - release it in SE09 (or enter it as request)| ) &&
+                  COND string( WHEN lv_error IS NOT INITIAL THEN |, { lv_error }| ) &&
+                  COND string( WHEN lv_pkg_locks IS INITIAL AND lv_error IS INITIAL THEN ` (see UNINST_LOG)` ) ).
+        RETURN.
+      ENDIF.
+    ENDIF.
     DATA(lv_locks) = COND string( WHEN lv_left >= lv_before AND lv_left > 0 THEN tree_locks( lv_package ) ).
     IF lv_locks IS NOT INITIAL.
       r = fail( |ERROR: nothing deleted - { lv_locks }: release it in SE09 (or enter it as request) and | &&

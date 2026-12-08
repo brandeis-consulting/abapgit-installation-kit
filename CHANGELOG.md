@@ -34,6 +34,9 @@ First version with a version number (`c_version` in the report, shown in the res
 ! A test run without a request shows `NO_REQUEST` as a warning and plans on, like the real run would stop
 ! A syntax error found after a pull (`REPO_SYNTAX`) no longer counts as resolved when a later round
   pulls nothing: the run checks those repositories again at the end
+! The uninstall purge of a repository without objects checks that its packages and registration are
+  gone: a package locked in another request is an error with the request, not 15 rounds of "removed"
+! `REPO_TAKEOVER` says "differs in the system (last changed by …)" instead of "changed in the system by …"
 ! The uninstall row no longer says "0 object(s) deleted" after a purge
 ! Content and deployment data are read again after a round that pulled
 ! Static SQL in `set_language_version`; quoted names in `delete_object_tables`
