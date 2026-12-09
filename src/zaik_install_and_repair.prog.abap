@@ -995,6 +995,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_kit_quick TYPE abap_bool.    " screen start: short timeout, no abapGit fallback (#92 K40)
     DATA mv_step_no    TYPE i.           " progress of a real dialog run: step count of the round (#92 K43)
     DATA mv_step_total TYPE i.
+    DATA mt_plan_what  TYPE string_table.   " what the plan headline names (ADD_PLAN)
+    DATA mt_what_start TYPE string_table.   " ... at the start of a real run: what it then did (#92 K46)
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     "! raw URL of this report on GitHub: P_KITSRC, else on the branch P_KITPKG is registered with
     "! in abapGit (KIT_CHECK compares with what KIT_UPDATE pulls), else on main
@@ -2189,6 +2191,12 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_finished) = abap_false.    " the last detection found nothing open: the run reached its goal
 
     resolve_packages( ).
+    " a real run: what is to do at the start, so the headline can say what was done (#92 K46)
+    IF p_test = abap_false AND p_kitonl = abap_false.
+      add_plan( ).
+      mt_what_start = mt_plan_what.
+      DELETE mt_issues WHERE kind = 'Plan'.
+    ENDIF.
     WHILE lv_round < lv_rounds.
       lv_round += 1.
       IF lv_round > 1.
@@ -2285,7 +2293,10 @@ CLASS lcl_kit IMPLEMENTATION.
       IF line_exists( mt_issues[ category = <ls_hist>-category obj_name = <ls_hist>-obj_name ] ).
         DELETE lt_history.
       ELSEIF is_error( <ls_hist> ) = abap_true.
-        <ls_hist>-result = |{ c_resolved } { <ls_hist>-result }|.
+        " an uninstall step that left objects and a later round deleted them (#92 K46)
+        <ls_hist>-result = COND #( WHEN <ls_hist>-category CP 'UNINST_*'
+                                   THEN |Deleted in a later round - the first try: { <ls_hist>-result }|
+                                   ELSE |{ c_resolved } { <ls_hist>-result }| ).
         <ls_hist>-status = c_done.
       ENDIF.
     ENDLOOP.
@@ -2651,6 +2662,7 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
                 WHEN i_exists = abap_false AND i_want = abap_true  THEN |to be { i_verb }|
                 WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
+                WHEN p_uninst = abap_true                          THEN `gone`
                 ELSE `not there` ).
   ENDMETHOD.
 
@@ -2788,8 +2800,16 @@ CLASS lcl_kit IMPLEMENTATION.
     " step Basis, not with the launchpad developer step P_LPDEV)
     IF lv_part = abap_false AND p_lpdev = abap_false.
       DATA(lv_bcat) = zcl_aik_descriptor=>gs-launchpad-business_catalog.
-      IF lv_bcat IS NOT INITIAL AND lv_want = abap_false.
-        APPEND |business catalog { lv_bcat }| TO lt_what.
+      IF lv_bcat IS NOT INITIAL.
+        " local or cross-client, as the app deployer checks it (#92 K46: listed after it was deleted)
+        DATA(lv_bcat_page) = |X-SAP-UI2-CATALOGPAGE:{ lv_bcat }|.
+        SELECT SINGLE @abap_true FROM /ui2/pb_c_pagem WHERE id = @lv_bcat_page INTO @DATA(lv_bcat_exists).
+        IF sy-subrc <> 0.
+          SELECT SINGLE @abap_true FROM /ui2/pb_c_page WHERE id = @lv_bcat_page INTO @lv_bcat_exists.
+        ENDIF.
+        IF lv_bcat_exists <> lv_want.
+          APPEND |business catalog { lv_bcat }| TO lt_what.
+        ENDIF.
       ENDIF.
       IF p_role IS NOT INITIAL.
         SELECT SINGLE @abap_true FROM agr_define WHERE agr_name = @p_role INTO @DATA(lv_role).
@@ -2807,6 +2827,21 @@ CLASS lcl_kit IMPLEMENTATION.
                                    THEN COND #( WHEN lv_want = abap_true THEN `Nothing to install: everything is there`
                                                 ELSE `Nothing to delete: nothing of the project is installed` )
                                    ELSE |{ lv_verb }: { concat_lines_of( table = lt_what sep = `, ` ) }| ).
+    mt_plan_what = lt_what.
+    " after a real run: what it did, from the start of the run, and what is still open (#92 K46)
+    IF p_test = abap_false AND mt_what_start IS NOT INITIAL.
+      DATA(lt_done) = mt_what_start.
+      LOOP AT lt_what INTO DATA(lv_open).
+        DELETE lt_done WHERE table_line = lv_open.
+      ENDLOOP.
+      lv_what = COND #( WHEN lt_done IS NOT INITIAL
+                          THEN |{ COND string( WHEN lv_want = abap_true THEN `Installed` ELSE `Deleted` ) }: | &&
+                               |{ concat_lines_of( table = lt_done sep = `, ` ) }| ) &&
+                COND #( WHEN lt_what IS NOT INITIAL
+                          THEN |{ COND string( WHEN lt_done IS NOT INITIAL THEN `; ` ) }still to | &&
+                               |{ COND string( WHEN lv_want = abap_true THEN `install` ELSE `delete` ) }: | &&
+                               |{ concat_lines_of( table = lt_what sep = `, ` ) }| ).
+    ENDIF.
     INSERT VALUE #( prio = -2 kind = 'Plan' category = 'PLAN_WHAT' object = 'DEVC' obj_name = p_all status = c_hint
                     info = COND #( WHEN strlen( lv_what ) > 255 THEN |{ substring( val = lv_what len = 252 ) }...|
                                    ELSE lv_what )
@@ -6891,7 +6926,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_left > 0.
       auth_in_use( EXPORTING i_package = CONV #( i_name ) IMPORTING et_objects = lt_kept ).
     ENDIF.
-    IF lv_left <= lines( lt_kept ) AND lt_messages IS NOT INITIAL.
+    IF lv_left = 0.
+      " every object is gone: abapGit's messages about objects deleted in a later pass say nothing (#92 K46)
+    ELSEIF lv_left <= lines( lt_kept ) AND lt_messages IS NOT INITIAL.
       add( i_prio = 2 i_kind = c_install i_category = 'PULL_LOG' i_object = 'DEVC' i_name = i_name
            i_info = |{ lines( lt_messages ) } abapGit message(s) on objects deleted in a later pass | &&
                     |or with their parent object ignored (harmless: nothing left| &&
@@ -8827,13 +8864,20 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_keep-obj_name = p_all.
       ls_keep-object   = 'DEVC'.
       CLEAR ls_keep-result.
-      ls_keep-info = |{ ls_count-count } { SWITCH string( ls_count-category
+      ls_keep-info = |{ ls_count-count } { COND string( WHEN p_uninst = abap_true AND ls_count-category CP 'PLAN_*'
+                       THEN SWITCH string( ls_count-category
+                              WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values removed`
+                              WHEN 'PLAN_REPO'    THEN `repositories: uninstalled`
+                              WHEN 'PLAN_CATALOG' THEN `catalogs: removed`
+                              WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values removed`
+                              ELSE |rows { ls_count-category }: gone| )
+                       ELSE SWITCH string( ls_count-category
                        WHEN 'APP_AUTH'     THEN `apps and job catalogs: the user has all authorizations`
                        WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values as wanted`
                        WHEN 'PLAN_REPO'    THEN `repositories: as wanted`
                        WHEN 'PLAN_CATALOG' THEN `catalogs: as wanted`
                        WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
-                       ELSE |rows { ls_count-category }: fine| ) } - click for the list|.
+                       ELSE |rows { ls_count-category }: fine| ) ) } - click for the list|.
       ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.

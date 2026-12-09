@@ -103,6 +103,10 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   Update kit always a message: updated from X to Y and restarted, already up to date, or failed with the reason
 - Uninstall confirmation (#92 K45): it did not appear when the report was started from SE38/SA38 or restarted by
   Update kit (SY-CALLD set); now every real uninstall started from the screen asks, as do the other screen checks
+- Result of a real run (#92 K46): the headline says what the run did ("Deleted: 599 objects of Core, …, business
+  catalog …") and what is still open; uninstall plan rows say "gone"/"removed"; an uninstall step finished in a later
+  round reads "Deleted in a later round"; no abapGit message row when every object is gone; the business catalog
+  counts only when it exists
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
