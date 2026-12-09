@@ -641,6 +641,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the list on the screen (#92 K41): fine rows of a category as one row, the verdict on top - the
     "! run log keeps every row (saved before)
     METHODS compact_list.
+    "! F4 on P_GITDST: HTTP destinations to an external server (type G), GitHub first (#92 K48)
+    CLASS-METHODS f4_git_destination.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
@@ -6275,6 +6277,53 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD f4_git_destination.
+    " the standard value help of RFCDEST did not list GIT_GENERAL (Marcel, #92 K48: „wertehilfe für sm59
+    " findet kein GIT_GENERAL“): own list of the type G destinations with description and target host
+    TYPES: BEGIN OF ty_f4,
+             rfcdest TYPE rfcdest,
+             host    TYPE c LENGTH 60,
+             text    TYPE c LENGTH 60,
+           END OF ty_f4.
+    DATA lt_f4     TYPE STANDARD TABLE OF ty_f4 WITH EMPTY KEY.
+    DATA lt_return TYPE STANDARD TABLE OF ddshretval WITH EMPTY KEY.
+    SELECT rfcdest, rfcoptions FROM rfcdes WHERE rfctype = 'G' INTO TABLE @DATA(lt_dest).
+    LOOP AT lt_dest INTO DATA(ls_dest).
+      DATA(ls_f4) = VALUE ty_f4( rfcdest = ls_dest-rfcdest ).
+      FIND PCRE `H=([^,]*)` IN ls_dest-rfcoptions SUBMATCHES DATA(lv_host).
+      IF sy-subrc = 0.
+        ls_f4-host = lv_host.
+      ENDIF.
+      SELECT SINGLE rfcdoc1 FROM rfcdoc WHERE rfcdest = @ls_dest-rfcdest AND rfclang = @sy-langu INTO @ls_f4-text.
+      APPEND ls_f4 TO lt_f4.
+      CLEAR lv_host.
+    ENDLOOP.
+    " GitHub targets first, then by name
+    SORT lt_f4 BY rfcdest.
+    DATA lt_github LIKE lt_f4.
+    LOOP AT lt_f4 INTO ls_f4 WHERE host CS 'github'.
+      APPEND ls_f4 TO lt_github.
+      DELETE lt_f4.
+    ENDLOOP.
+    INSERT LINES OF lt_github INTO lt_f4 INDEX 1.
+    CALL FUNCTION 'F4IF_INT_TABLE_VALUE_REQUEST'
+      EXPORTING
+        retfield        = 'RFCDEST'
+        value_org       = 'S'
+        dynpprog        = sy-repid
+        dynpnr          = sy-dynnr
+        dynprofield     = 'P_GITDST'
+      TABLES
+        value_tab       = lt_f4
+        return_tab      = lt_return
+      EXCEPTIONS
+        OTHERS          = 1.
+    IF sy-subrc = 0 AND lt_return IS NOT INITIAL.
+      p_gitdst = lt_return[ 1 ]-fieldval.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD git_login_memory.
     " ABAP memory belongs to this run (and the programs it calls): another session or user never sees it
     FREE MEMORY ID c_git_memory.
@@ -9382,6 +9431,9 @@ AT SELECTION-SCREEN.
   ENDIF.
 
 " F1: what happens, critical, reversible, transported
+AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_gitdst.
+  lcl_kit=>f4_git_destination( ).
+
 AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_trkorr.
   lcl_kit=>f4_request( EXPORTING i_functions = 'KS' CHANGING c_request = p_trkorr ).
 
