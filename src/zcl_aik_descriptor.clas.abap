@@ -110,8 +110,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
-    CLASS-METHODS fetch IMPORTING i_url   TYPE string
-                                  i_what  TYPE string DEFAULT `Installation descriptor`
+    CLASS-METHODS fetch IMPORTING i_url     TYPE string
+                                  i_what    TYPE string DEFAULT `Installation descriptor`
+                                  i_timeout TYPE i DEFAULT 0    " seconds, 0 = the system default
                         EXPORTING e_json  TYPE string
                                   e_error TYPE string.
     "! A file of the repository (default installer/) via the abapGit API (when HTTPS to
@@ -447,7 +448,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     " came back. A query parameter per call and no-cache ask the CDN for the current version
     lo_client->request->set_header_field( name = 'Cache-Control' value = 'no-cache' ).
     lo_client->request->set_header_field( name = 'Pragma'        value = 'no-cache' ).
-    lo_client->send( EXCEPTIONS OTHERS = 1 ).
+    lo_client->send( EXPORTING timeout = i_timeout EXCEPTIONS OTHERS = 1 ).
     IF sy-subrc = 0.
       lo_client->receive( EXCEPTIONS OTHERS = 1 ).
     ENDIF.

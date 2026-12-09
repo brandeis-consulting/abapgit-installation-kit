@@ -225,8 +225,9 @@
 *& The kit itself (prio 0, every run):
 *&  KIT_OUTDATED  this report differs from src/
 *&                zaik_install_and_repair.prog.abap on GitHub (P_KITSRC):
-*&                warning - KIT_UPDATE pulls the new version, this run
-*&                goes on with the loaded one (P_KITCHK = space: no check)
+*&                warning; the selection screen checks it when it opens
+*&                and offers "Update kit" (pull, restart - #92 K40)
+*&                (P_KITCHK = space: no check)
 *&  KIT_UPDATE    its tools are the repositories of the kit's own
 *&                installation descriptor (installer/ of P_KITURL), each
 *&                in a local package below $TMP: the kit's repository
@@ -359,10 +360,17 @@ DATA gv_repo_key TYPE string.         " mode and URL for which the repository ch
 DATA gt_repo_prev TYPE string_table.  " check boxes P_R1..P_R8 as the last PBO left them (#92 K37)
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
-DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori step gets the mode's default
+DATA gv_mode_click TYPE abap_bool.
+DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked    " the user switched the mode: the Fiori step gets the mode's default
 
 " All labels are set in INITIALIZATION (no text pool).
-" Order on the screen: project (entry repository, Load, repositories), mode, execution.
+" Order on the screen: kit version line, project (entry repository, Load, repositories), mode, execution.
+" the kit compares itself with GitHub when the screen opens (#92 K40, Marcel: „sollte der check, ob das
+" tool aktuell ist, nicht ganz am anfang kommen?“) - a newer one is pulled only with the button
+SELECTION-SCREEN BEGIN OF LINE.
+  SELECTION-SCREEN COMMENT 1(60) t_kitnew MODIF ID kit.
+  SELECTION-SCREEN PUSHBUTTON 62(20) b_kitupd USER-COMMAND kitupd.
+SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_url FOR FIELD p_url.
@@ -611,6 +619,10 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
+    "! the kit against GitHub at the screen start, short timeout, never blocking (#92 K40)
+    CLASS-METHODS kit_screen.
+    "! button "Update kit": the kit-only run (KIT_UPDATE), then the report again on the new version
+    CLASS-METHODS kit_update_restart.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_sync.
@@ -963,6 +975,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_deployer IMPORTING i_kind TYPE string.
     " the kit itself: this report against GitHub, its package P_KITPKG (abapGit repository P_KITURL)
     METHODS kit_state RETURNING VALUE(r) TYPE string.
+    DATA mv_kit_quick TYPE abap_bool.    " screen start: short timeout, no abapGit fallback (#92 K40)
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     "! raw URL of this report on GitHub: P_KITSRC, else on the branch P_KITPKG is registered with
     "! in abapGit (KIT_CHECK compares with what KIT_UPDATE pulls), else on main
@@ -1174,6 +1187,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_b00    = 'Project'.
     t_url    = 'Entry repository (GitHub)'.
     b_load   = '@42@Load'.
+    b_kitupd = '@2L@Update kit'.
     t_all    = 'Root package (all below)'.
     t_b01    = 'Mode'.
     t_inst   = 'Install, update or repair'.
@@ -1383,8 +1397,15 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_cust_rec = abap_false.
       CLEAR p_rltrk.    " a value kept from another client or session would be recorded for nothing
     ENDIF.
+    kit_screen( ).
     LOOP AT SCREEN INTO DATA(ls_screen).
-      IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'.
+      " kit line only when there is something to say (outdated, or not checked)
+      IF ls_screen-group1 = 'KIT' AND gv_kit_state <> 'O' AND gv_kit_state <> 'E'.
+        ls_screen-active = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
+      IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
+         AND ls_screen-name <> 'B_KITUPD'.
         ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
@@ -1439,6 +1460,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ELSEIF sscrfields-ucomm = 'MODE'.
       gv_mode_click = abap_true.    " PBO sets the Fiori step of the new mode
       RETURN.
+    ELSEIF sscrfields-ucomm = 'KITUPD'.
+      kit_update_restart( ).    " back here only when the update failed
+      RETURN.
     ELSEIF sscrfields-ucomm = 'REPO'.
       repo_box_sync( ).    " uninstall: required repositories only with the whole project (#92 K37)
       RETURN.
@@ -1448,7 +1472,6 @@ CLASS lcl_kit IMPLEMENTATION.
       gv_load = abap_true.    " Enter
     ENDIF.
     " a run needs the repositories of the descriptor on the screen
-    " (SUBMIT and jobs pass S_REPO instead)
     " (SUBMIT and jobs pass S_REPO instead). Load again after the URL or the destination changed,
     " and only a readable descriptor allows a run (Marcel, #92 K25)
     IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND screen_ready( ) = abap_false
@@ -1561,6 +1584,45 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD descriptor_missing.
     " abapGit read the repository (no login needed) and the descriptor file is not in it
     r = xsdbool( zcl_aik_descriptor=>gv_error CS `installation-descriptor.json not in ` ).
+  ENDMETHOD.
+
+
+  METHOD kit_screen.
+    " once per screen session, dialog only; offline or without SSL a hint and the screen goes on
+    CHECK gv_kit_state IS INITIAL AND sy-batch = abap_false AND p_kitchk = abap_true.
+    DATA(lo_kit) = NEW lcl_kit( ).
+    lo_kit->mv_kit_quick = abap_true.
+    DATA(lv_state) = lo_kit->kit_state( ).
+    IF lv_state IS NOT INITIAL.
+      gv_kit_state = 'O'.
+      t_kitnew = '@0S@ A newer kit is available on GitHub:'.
+    ELSEIF lo_kit->mv_kit_error IS NOT INITIAL.
+      gv_kit_state = 'E'.
+      t_kitnew = 'Kit version not checked (GitHub not reachable)'.
+    ELSE.
+      gv_kit_state = 'C'.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD kit_update_restart.
+    " the same as a run with KIT_UPDATE only (P_KITONL): the kit's packages are pulled (no request,
+    " local), then the report starts again - the new version builds the screen
+    DATA lt_issues TYPE tt_issue.
+    SUBMIT (sy-repid) WITH p_kitonl = abap_true
+                      WITH p_test   = abap_false
+                      WITH p_safe   = abap_true
+                      WITH p_full   = abap_false
+                      WITH p_nodisp = abap_true
+                      AND RETURN.
+    IMPORT issues = lt_issues FROM MEMORY ID c_memory.
+    DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
+    IF ls_summary IS INITIAL OR ls_summary-status = c_red.
+      MESSAGE |Kit not updated: { COND string( WHEN ls_summary IS INITIAL THEN `no result` ELSE CONV string( ls_summary-info ) ) }| &&
+              ` - see the run log (ZAIK_RUN)` TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
+    SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url.
   ENDMETHOD.
 
 
@@ -2234,6 +2296,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_first) = ``.    " the first red row: the summary names it (#73)
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
+    DATA lt_crit TYPE string_table.    " what the CRITICAL steps do, each once (#92 K38)
     " every row of the list is counted once (#92 K22): plan rows and log rows separately, so that
     " the numbers add up to the rows above the summary
     DATA(lv_plan)  = 0.
@@ -2279,6 +2342,10 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_steps += 1.
           IF is_critical( ls_issue-category ) = abap_true.
             lv_crit += 1.
+            DATA(lv_crit_text) = to_lower( condense( CONV string( ls_issue-action ) ) ).
+            IF NOT line_exists( lt_crit[ table_line = lv_crit_text ] ).
+              APPEND lv_crit_text TO lt_crit.
+            ENDIF.
           ENDIF.
         ENDIF.
       ENDIF.
@@ -2303,10 +2370,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                                      |it says what to do (column EXPLAIN), then run again|
                               WHEN lv_restart IS NOT INITIAL THEN lv_restart
                               WHEN p_test = abap_true AND lv_steps > 0
-                                THEN |{ lv_steps } step(s) would run| &&
-                                     COND string( WHEN lv_crit > 0 THEN |, { lv_crit } of them CRITICAL| ) &&
-                                     | - next: choose "{ COND string( WHEN lv_crit > 0 THEN `Run all steps` ELSE `Run safe steps` ) }" | &&
-                                     |and run again, or click single rows (column ACTION)|
+                                " the next action first (#92 K38): what to choose, then what it does
+                                THEN |next - run again with "{ COND string( WHEN lv_crit > 0 THEN `Run all steps`
+                                                                             ELSE `Run safe steps` ) }" | &&
+                                     |({ lv_steps } step(s)| &&
+                                     COND string( WHEN lv_crit > 0
+                                                  THEN |, { lv_crit } CRITICAL: { concat_lines_of( table = lt_crit sep = `, ` ) }| ) &&
+                                     |) or click single rows (column ACTION)|
                               WHEN lv_go > 0
                                 THEN |{ lv_go } CRITICAL step(s) wait for your go - click the row (column ACTION) | &&
                                      |or run again with "Run all steps"| &&
@@ -2343,17 +2413,28 @@ CLASS lcl_kit IMPLEMENTATION.
                                     THEN |; objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
                                          |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
                                          |{ lv_obj_end - mv_obj_start })| ).
-    DATA(lv_room) = 255 - strlen( lv_numbers ) - 2.
-    DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= lv_room THEN mv_verdict
-                                  WHEN lv_room > 3 THEN |{ substring( val = mv_verdict len = lv_room - 3 ) }...| ).
+    " the summary row holds the verdict only (#92 K38: the next action must not be cut off); the numbers,
+    " request, repositories and the descriptor source are in its details and in the row SUMMARY_MORE
+    DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= 255 THEN mv_verdict
+                                  ELSE |{ substring( val = mv_verdict len = 252 ) }...| ).
+    DATA(lv_more) = |{ requests_used( ) }; repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                    |; { descriptor_read( ) }|.
+    " kit housekeeping last (#92 K38): rows about the kit itself are no part of the project's plan
+    DATA lt_kit TYPE tt_issue.
+    LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
+      ls_kit-kind = 'Kit itself'.
+      APPEND ls_kit TO lt_kit.
+      DELETE mt_issues.
+    ENDLOOP.
+    APPEND LINES OF lt_kit TO mt_issues.
     APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
-                    info = |{ requests_used( ) }; repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
-                           |; { descriptor_read( ) }| &&
-                           COND string( WHEN lv_short <> mv_verdict THEN |. Verdict in full: { mv_verdict }| ) )
+                    info = COND #( WHEN strlen( lv_more ) > 255 THEN |{ substring( val = lv_more len = 252 ) }...|
+                                   ELSE lv_more )
+                    explain = |{ lv_more }. { lv_numbers }| )
            TO mt_issues.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
-                    " a shortened verdict already ends with "..."
-                    info = |{ lv_short }{ COND string( WHEN lv_short CP '*...' THEN ` ` ELSE `. ` ) }{ lv_numbers }| )
+                    info = lv_short
+                    explain = |{ mv_verdict }. { lv_numbers }. { lv_more }| )
            TO mt_issues.
   ENDMETHOD.
 
@@ -2417,6 +2498,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
     ENDIF.
     DATA lt_plan TYPE tt_issue.
+    " the headline (#92 K38, Marcel: „mit dem ergebnis bin ich etwas überfordert“): what the run
+    " installs or deletes, in one row above the plan
+    DATA lt_what TYPE string_table.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       " install: complete only with package and registration; uninstall: gone only without either
       DATA(lv_installed) = COND abap_bool( WHEN lv_want = abap_true
@@ -2436,6 +2520,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
+      IF ls_repo-selected = abap_true AND lv_installed <> lv_want.
+        APPEND COND string( WHEN lv_want = abap_true THEN |repository { ls_repo-name }|
+                            ELSE |{ lines( release_content( ls_repo-package ) ) } objects of { ls_repo-name }| ) TO lt_what.
+      ENDIF.
     ENDLOOP.
     LOOP AT zcl_aik_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
       SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_catalog-id INTO @DATA(lv_catalog).
@@ -2446,6 +2534,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
                              plan_word( i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
+      IF lv_cat_exists <> lv_cat_want.
+        APPEND |catalog { ls_catalog-id }| TO lt_what.
+      ENDIF.
       CLEAR lv_catalog.
     ENDLOOP.
     LOOP AT mt_descriptors INTO DATA(ls_desc).
@@ -2479,6 +2570,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                              i_verb = `deployed` ) }, { lv_su24_text }|
                         explain = |{ ls_app-ui5_app_id }: BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
                                   |{ ls_app-action } in catalog { ls_app-catalog }, SU24 { lv_objects }| ) TO lt_plan.
+        IF lv_app_exists <> lv_obj_want.
+          APPEND |launchpad app "{ ls_text-title }"| TO lt_what.
+        ENDIF.
         CLEAR lv_app.
       ELSE.
         " a job catalog, or a service binding without launchpad app (SU24 only)
@@ -2511,6 +2605,33 @@ CLASS lcl_kit IMPLEMENTATION.
       <ls_plan>-explain = COND #( WHEN <ls_plan>-explain IS INITIAL THEN explain( <ls_plan>-category )
                                   ELSE |{ <ls_plan>-explain }. { explain( <ls_plan>-category ) }| ).
     ENDLOOP.
+    " business catalog and role of the launchpad: they go with the whole project only (the deployer's
+    " step Basis, not with the launchpad developer step P_LPDEV)
+    IF lv_part = abap_false AND p_lpdev = abap_false.
+      DATA(lv_bcat) = zcl_aik_descriptor=>gs-launchpad-business_catalog.
+      IF lv_bcat IS NOT INITIAL AND lv_want = abap_false.
+        APPEND |business catalog { lv_bcat }| TO lt_what.
+      ENDIF.
+      IF p_role IS NOT INITIAL.
+        SELECT SINGLE @abap_true FROM agr_define WHERE agr_name = @p_role INTO @DATA(lv_role).
+        SELECT COUNT( * ) FROM agr_users WHERE agr_name = @p_role INTO @DATA(lv_users).
+        IF lv_role <> lv_want.
+          APPEND |role { p_role }{ COND string( WHEN lv_users > 0 THEN | (+{ lv_users } user assignment(s))| ) }| TO lt_what.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    DATA(lv_verb) = COND string( WHEN p_test = abap_true AND lv_want = abap_true THEN `Would install`
+                                 WHEN p_test = abap_true THEN `Would delete`
+                                 WHEN lv_want = abap_true THEN `Planned to install`
+                                 ELSE `Planned to delete` ).
+    DATA(lv_what) = COND string( WHEN lt_what IS INITIAL
+                                   THEN COND #( WHEN lv_want = abap_true THEN `Nothing to install: everything is there`
+                                                ELSE `Nothing to delete: nothing of the project is installed` )
+                                   ELSE |{ lv_verb }: { concat_lines_of( table = lt_what sep = `, ` ) }| ).
+    INSERT VALUE #( prio = -2 kind = 'Plan' category = 'PLAN_WHAT' object = 'DEVC' obj_name = p_all status = c_hint
+                    info = COND #( WHEN strlen( lv_what ) > 255 THEN |{ substring( val = lv_what len = 252 ) }...|
+                                   ELSE lv_what )
+                    explain = |{ lv_what }. { explain( 'PLAN_WHAT' ) }| ) INTO lt_plan INDEX 1.
     INSERT LINES OF lt_plan INTO mt_issues INDEX 1.
   ENDMETHOD.
 
@@ -2840,6 +2961,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " one text per category for human and AI alike: what the repair does, how it reaches a
     " transport landscape, its long-term effect and whether it can be undone
     r = SWITCH #( i_category
+      WHEN 'PLAN_WHAT'      THEN `Plan (read only): in one line what the run installs or deletes - repositories (with ` &&
+                                 `their number of objects for an uninstall), launchpad apps and catalogs, business ` &&
+                                 `catalog and role with their user assignments. The rows below show each part.`
       WHEN 'PLAN_REPO'      THEN `Plan (read only): a repository of the installation descriptor - URL, package, whether ` &&
                                  `it is selected and installed. Changes nothing.`
       WHEN 'PLAN_CATALOG'   THEN `Plan (read only): a technical launchpad catalog of the installation descriptor and ` &&
@@ -3027,17 +3151,19 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `descriptor and comes with step KIT_UPDATE (local package $ZAFD); the launchpad and SU24 ` &&
                                  `steps run in it.`
       WHEN 'KIT_OUTDATED'   THEN `Warning: this report differs from src/zaik_install_and_repair.prog.abap on GitHub ` &&
-                                 `(branch main, or P_KITSRC). The report is part of the kit's repository ($ZAIK): KIT_UPDATE ` &&
-                                 `pulls the new version in this run, the run goes on with the version loaded at its start. ` &&
-                                 `Start again to use the new one. Switch off: P_KITCHK = space.`
+                                 `(branch main, or P_KITSRC). The selection screen checks this when it opens and offers the button ` &&
+                                 `"Update kit": it pulls the kit's repository ($ZAIK) and its tools and starts the kit again ` &&
+                                 `(#92 K40). A run on the old version goes on as it is - no step of the project. Switch off: ` &&
+                                 `P_KITCHK = space.`
       WHEN 'KIT_CHECK'      THEN `Warning: the version of the kit on GitHub could not be read - this report was not ` &&
                                  `compared and runs as it is.`
       WHEN 'KIT_UPDATE'     THEN `One row per tool of the kit's own descriptor (installer/installation-descriptor.json of ` &&
                                  `P_KITURL): creates its local package below $TMP if missing, registers its repository ` &&
                                  `(branch main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: this ` &&
                                  `report and the run log tables ZAIK_RUN and ZAIK_RUN_ITEM; a pasted copy of the report in ` &&
-                                 `$TMP is moved there), the app deployer ZAFD_APP_DEPLOYER in $ZAFD. Every ` &&
-                                 `run does it first (P_KITUPD). Local objects: not transported, nothing of the installed ` &&
+                                 `$TMP is moved there), the app deployer ZAFD_APP_DEPLOYER in $ZAFD. A project run creates ` &&
+                                 `a missing tool first (P_KITUPD); an outdated one is only a warning - "Update kit" on the ` &&
+                                 `selection screen pulls it (#92 K40). Local objects: not transported, nothing of the installed ` &&
                                  `projects depends on them; an uninstall of a project does not touch them. Reversible: ` &&
                                  `abapGit uninstall of the package (for $ZAIK it deletes the run log).`
       WHEN 'KIT_DESCRIPTOR' THEN `Warning: the kit's own descriptor could not be read, or a tool in it has no URL or no ` &&
@@ -4120,9 +4246,10 @@ CLASS lcl_kit IMPLEMENTATION.
       GET TIME STAMP FIELD DATA(lv_now).
       zcl_aik_descriptor=>fetch( EXPORTING i_url   = |{ lv_url }{ COND string( WHEN lv_url CS '?' THEN `&` ELSE `?` ) }t={ lv_now }|
                                        i_what  = `Kit source`
+                                       i_timeout = COND #( WHEN mv_kit_quick = abap_true THEN 5 )
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
-      IF mv_kit_error IS NOT INITIAL.
+      IF mv_kit_error IS NOT INITIAL AND mv_kit_quick = abap_false.
         " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit - repository, branch and
         " folder from the raw URL (the report lies in src/, #92 K19: the fallback looked in installer/)
         DATA(lv_git_repo)   = c_kit_repo.
@@ -4299,11 +4426,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_state IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
              i_info = |{ sy-repid } differs from { kit_src_url( ) }: | &&
-                      COND string( WHEN p_kitupd = abap_true OR p_kitonl = abap_true
-                                   THEN |KIT_UPDATE pulls the new version into { p_kitpkg } - this run goes on with the | &&
-                                        |loaded one, start again to use it|
-                                   ELSE |pull the repository { p_kitpkg } in abapGit (or run with KIT_UPDATE), then | &&
-                                        |start again| ) ).
+                      COND string( WHEN p_kitonl = abap_true
+                                   THEN |KIT_UPDATE pulls the new version into { p_kitpkg } - start the kit again to use it|
+                                   ELSE |update it first: "Update kit" on the selection screen (it restarts the kit)| ) ).
       ELSEIF mv_kit_error IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_CHECK' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
              i_info = |Version on GitHub not readable ({ mv_kit_error }) - not compared| ).
@@ -4337,6 +4462,10 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |Tool { ls_tool-name } of the kit's descriptor skipped: needs a URL and a local package ($...)| ).
         CONTINUE.
       ENDIF.
+      " a project run installs a missing tool (the launchpad steps need the deployer); an outdated one
+      " is the button "Update kit" on the screen, no step of the project's plan (#92 K40)
+      DATA(lv_tool_there) = xsdbool( package_exists( lv_tool_package ) = abap_true
+                                     AND repo_registered( lv_tool_package ) = abap_true ).
       CLEAR mv_failed.
       DATA(lv_package) = tool_package_state( lv_tool_package ).
       DATA(lv_package_failed) = mv_failed.
@@ -4347,6 +4476,12 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_package_failed = abap_true.
         add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
              i_warn = abap_true i_info = |Tool { ls_tool-name } of the kit ({ ls_tool-url }): { lv_package }| ).
+        CONTINUE.
+      ENDIF.
+      IF p_kitonl = abap_false AND lv_tool_there = abap_true.
+        add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
+             i_warn = abap_true
+             i_info = |Tool { ls_tool-name } of the kit: { lv_package } - "Update kit" on the selection screen| ).
         CONTINUE.
       ENDIF.
       add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
@@ -8238,7 +8373,8 @@ CLASS lcl_kit IMPLEMENTATION.
     lv_summary = COND #( WHEN i_running = abap_true
                          THEN |Running{ COND string( WHEN i_round > 0 THEN | - after round { i_round }| ) } | &&
                               |(no end time yet: a run without one that no longer runs stopped there)|
-                         ELSE VALUE #( mt_issues[ category = 'SUMMARY' ]-info OPTIONAL ) ).
+                         " verdict and the row numbers, as before #92 K38 (the list row shows the verdict only)
+                         ELSE VALUE #( mt_issues[ category = 'SUMMARY' ]-explain OPTIONAL ) ).
     DATA(ls_run) = VALUE zcl_aik_run_log=>ty_run( run_id      = mv_run_id
                                                   parent_id   = p_parent
                                                   system_id   = sy-sysid
@@ -8340,6 +8476,10 @@ CLASS lcl_kit IMPLEMENTATION.
       <ls_row> = CORRESPONDING #( ls_issue ).
       " the list shows a short finding; the full text stays in the run log and in the details (#92 K26)
       <ls_row>-info = short_finding( ls_issue ).
+      " a plan row that the run changes is no hint to read: no icon, the text says what happens (#92 K38)
+      IF ls_issue-category CP 'PLAN_*' AND ls_issue-status = c_hint.
+        CLEAR <ls_row>-status.
+      ENDIF.
       DATA(ls_color) = VALUE lvc_s_colo( ).
       IF ls_issue-category = 'SUMMARY'.
         ls_color = VALUE #( col = SWITCH #( ls_issue-status WHEN c_red    THEN col_negative

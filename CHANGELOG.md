@@ -71,6 +71,13 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - Private repositories: the kit no longer creates abapGit's user exit (it applies to every user) - abapGit asks for
   the GitHub login itself, dialog runs only. An exit kit 0.1 created is offered for deletion (`GIT_EXIT_DEL`,
   CRITICAL); `P_GITDST`, `GIT_DEST` and `GIT_EXIT` are gone (#92 K39)
+- Result list: a headline row `PLAN_WHAT` says what the run installs or deletes (repositories with their number of
+  objects, apps, catalogs, business catalog, role with user assignments); the summary row starts with the next
+  action (and names what the CRITICAL steps do), the row counts moved to its details; rows about the kit itself come
+  last; plan rows that the run changes show no info icon (#92 K38)
+- Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
+  "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
+  no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

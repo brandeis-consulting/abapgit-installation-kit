@@ -59,20 +59,27 @@ Update or repair later: the same run again.
 
 ## Reading the result
 
+- **First row** `PLAN_WHAT`: what the run installs or deletes, in one line – e.g. "Would delete: 9 objects of UX test,
+  launchpad app "UX Test Data", catalog ZABAP_UXT, business catalog ZBC_ABAP_UXT, role ZABAP_UXT (+1 user
+  assignment(s))". The plan rows below show each part; a part the run changes has no icon.
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
   step waiting for your go, or "start it again" when another run was active), **green** = nothing open. Light and
-  numbers come from the same rows. Title and summary start with **TEST RUN (nothing changed)** or **REAL RUN**.
-- **Numbers:** `Rows: 3 plan, 2 done, 0 open, …` counts every row of the list once (plan rows, steps by status,
-  log rows), so they add up to the rows above the two summary rows.
+  numbers come from the same rows. Title and summary start with **TEST RUN (nothing changed)** or **REAL RUN**,
+  followed by the next action, e.g. `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad
+  content (api))`.
+- **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
+  the list once (plan rows, steps by status, log rows), so they add up to the rows above the two summary rows.
+- **The kit itself:** rows about the kit (`KIT_*`, e.g. an outdated kit) come last, before the summary – they are
+  no part of the project's plan.
 - **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
   and its risk, the result, what the step does, the object and the abapGit messages.
 - **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
   red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
-- **Objects:** the summary row counts the objects of the project before and after the run
+- **Objects:** the details of the summary row count the objects of the project before and after the run
   (`objects in ZROOT: 0 at start, 25 at end (+25)`). The row `SUMMARY_MORE` just above it names the requests
   that were used – or why none was needed (test run, packages that record no changes, a client that records no
-  customizing changes) – and the repositories; the summary row stays the last row and fits the 255 characters of the run log.
+  customizing changes) – and the repositories; the summary row stays the last row.
 - **Checks:** after a real installation the kit runs the unit tests and ATC of every repository. ATC uses the
   system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot run at
   all: the kit leaves ATC out with a row that says how to fix the setting, instead of ending with a short dump.
@@ -114,8 +121,12 @@ asks for confirmation first. A project whose installation descriptor says
 
 ## Update the kit
 
-Nothing to do: every run pulls the kit's repository `$ZAIK` first (`KIT_UPDATE`). When a newer version came in, the
-warning `KIT_OUTDATED` says so: the run goes on with the version loaded at its start – start again to use the new one.
+The selection screen compares the kit with GitHub when it opens (5 seconds at most; offline it says "Kit version not
+checked" and goes on). When a newer version is there, the top line says **A newer kit is available**: the button
+**Update kit** pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
+version. Nothing is updated without the click. A run on the old version goes on and shows the warning
+`KIT_OUTDATED` at the end of the list; only a missing tool (e.g. the app deployer on a new system) is installed by
+the run itself.
 
 **From the pasted 0.1 Beta** (its result list shows `1.0.0`): a report `ZAIK_INSTALL_AND_REPAIR` pasted into `$TMP` updates itself the same way: its
 next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. Start it again afterwards.
