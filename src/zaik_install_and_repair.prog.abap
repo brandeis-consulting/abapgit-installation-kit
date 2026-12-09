@@ -618,6 +618,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
+    CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
@@ -1490,6 +1491,25 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD descriptor_read.
+    " how the descriptor (and so the repositories) was read - a private repository needs a login
+    " (Marcel, #92 K36: a private repository was read without the destination field)
+    DATA(lv_source) = zcl_aik_descriptor=>gv_source.
+    IF lv_source CS `(abapGit`.
+      SELECT SINGLE @abap_true FROM seoclass WHERE clsname = @c_git_exit INTO @DATA(lv_exit).
+      r = |descriptor read via abapGit| &&
+          COND string( WHEN p_gitdst IS NOT INITIAL THEN |, login through destination { p_gitdst }|
+                       WHEN lv_exit = abap_true THEN |, login through abapGit's user exit { c_git_exit } (set up earlier)|
+                       ELSE `, without login` ).
+    ELSEIF lv_source IS INITIAL.
+      r = `descriptor not read`.
+    ELSE.
+      r = |descriptor read via HTTPS (public)| &&
+          COND string( WHEN p_gitdst IS NOT INITIAL THEN |, destination { p_gitdst } for the pulls| ).
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD descriptor_missing.
     " abapGit read the repository (no login needed) and the descriptor file is not in it
     r = xsdbool( zcl_aik_descriptor=>gv_error CS `installation-descriptor.json not in ` ).
@@ -2288,6 +2308,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                   WHEN lv_room > 3 THEN |{ substring( val = mv_verdict len = lv_room - 3 ) }...| ).
     APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
                     info = |{ requests_used( ) }; repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                           |; { descriptor_read( ) }| &&
                            COND string( WHEN lv_short <> mv_verdict THEN |. Verdict in full: { mv_verdict }| ) )
            TO mt_issues.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
@@ -2298,9 +2319,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD requests_used.
-    " which requests the run used, or why none was needed (#92 K22) - for the row SUMMARY_MORE
+    " which requests the run used, or why none was needed (#92 K22) - for the row SUMMARY_MORE; a test
+    " run records nothing: it names what a real run would use (#92 K36)
     IF p_trkorr IS NOT INITIAL.
-      r = |Workbench request { p_trkorr }|.
+      r = |{ COND string( WHEN p_test = abap_true THEN `Test run, nothing recorded - a real run would use: ` ) }| &&
+          |Workbench request { p_trkorr }|.
     ELSEIF p_test = abap_true.
       r = `Workbench request: none (test run)`.
     ELSEIF tree_recording( ) = abap_true.
@@ -2309,10 +2332,13 @@ CLASS lcl_kit IMPLEMENTATION.
       r = |Workbench request: none needed (packages of { p_all } record no changes)|.
     ENDIF.
     CHECK p_lpdev = abap_false AND p_role IS NOT INITIAL.
+    SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_recording).
     IF p_rltrk IS NOT INITIAL.
-      r = |{ r }; role { p_role } in customizing request { p_rltrk }|.
+      " a request on the screen (entered or kept from earlier in the session) - not required when the
+      " client records no customizing changes
+      r = |{ r }; role { p_role } in customizing request { p_rltrk }| &&
+          COND string( WHEN lv_recording <> '1' THEN | (not required: client { sy-mandt } records no customizing)| ).
     ELSE.
-      SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_recording).
       r = |{ r }; role { p_role }: no customizing request| &&
           COND string( WHEN p_test = abap_true THEN ` (test run)`
                        WHEN lv_recording <> '1' THEN | needed (client { sy-mandt } records no customizing changes)| ).
@@ -8549,7 +8575,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " dialog: the list above, the details of the chosen row below (screen 2000, see LIST_OUTPUT)
     go_list = me.
-    t_list = |ABAP Installation Kit { c_version } Beta - { mv_verdict }|.
+    " the window title keeps about 70 characters: the short verdict first, the kit after it when it fits (#92 K36)
+    t_list = COND #( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
+    IF strlen( t_list ) + strlen( |ABAP Installation Kit { c_version } - | ) <= 70.
+      t_list = |ABAP Installation Kit { c_version } - { t_list }|.
+    ENDIF.
     CALL SELECTION-SCREEN 2000.
     IF mo_dock IS BOUND.
       mo_dock->free( EXCEPTIONS OTHERS = 1 ).
