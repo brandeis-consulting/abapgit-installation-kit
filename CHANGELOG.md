@@ -55,6 +55,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! After Load the Execute button is offered again (it stayed hidden, #92 K30)
 * Value help (F4) for the workbench request and the customizing request for roles: your modifiable requests
   with their descriptions, from the transport organizer (#92 K31)
+! Load of a repository without installation descriptor (e.g. a test repository of a project): a short hint to
+  enter the entry repository instead of the technical error, and no destination field for it (#92 K32)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

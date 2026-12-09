@@ -615,6 +615,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
+    CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
@@ -1248,6 +1249,11 @@ CLASS lcl_kit IMPLEMENTATION.
       gv_desc_dest = p_gitdst.
       IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
         apply_defaults( abap_true ).
+      ELSEIF descriptor_missing( ) = abap_true.
+        " the repository was readable, the file is not in it: another repository of a project (e.g. a
+        " test repository) - a short hint what to enter; F1 on the URL explains the entry repository (#92 K32)
+        MESSAGE `No installation descriptor in this repository - enter the entry repository of the project ` &&
+                `(it holds installer/installation-descriptor.json)` TYPE 'S' DISPLAY LIKE 'W'.
       ELSE.
         MESSAGE zcl_aik_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
       ENDIF.
@@ -1384,8 +1390,10 @@ CLASS lcl_kit IMPLEMENTATION.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " GitHub destination: only for a private repository - filled, or the descriptor was not readable
+      " (not when abapGit read the repository and the file is simply not in it: public, no descriptor - #92 K32)
       IF ls_screen-group1 = 'GIT' AND p_gitdst IS INITIAL
-         AND NOT ( gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gv_error IS NOT INITIAL ).
+         AND NOT ( gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gv_error IS NOT INITIAL
+                   AND descriptor_missing( ) = abap_false ).
         ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
@@ -1470,6 +1478,12 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_request IS NOT INITIAL.
       c_request = lv_request.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD descriptor_missing.
+    " abapGit read the repository (no login needed) and the descriptor file is not in it
+    r = xsdbool( zcl_aik_descriptor=>gv_error CS `installation-descriptor.json not in ` ).
   ENDMETHOD.
 
 
