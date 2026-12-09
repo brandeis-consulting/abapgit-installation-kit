@@ -1540,7 +1540,9 @@ CLASS lcl_kit IMPLEMENTATION.
         CLEAR p_gitdst.
       ENDIF.
       CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
-      zcl_aik_descriptor=>reset( ).    " no repository rows of the previous project
+      " no repository rows of the previous project: a load without URL clears the descriptor (its error
+      " "Enter the URL ..." keeps the screen not ready until the next Load)
+      zcl_aik_descriptor=>load( i_url = `` i_json = `` ).
       gv_load = xsdbool( sscrfields-ucomm = 'LOAD' OR sscrfields-ucomm IS INITIAL ).
     ENDIF.
     IF sscrfields-ucomm = 'LOAD'.

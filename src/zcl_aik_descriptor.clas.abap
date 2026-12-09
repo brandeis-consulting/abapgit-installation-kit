@@ -92,8 +92,6 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
     CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
-    "! forget the loaded descriptor (another URL on the screen, #92 K53)
-    CLASS-METHODS reset.
     "! Reads and checks a descriptor like LOAD, without changing GS (e.g. the kit's own descriptor)
     CLASS-METHODS read IMPORTING i_url    TYPE csequence
                                  i_json   TYPE string
@@ -148,11 +146,6 @@ ENDCLASS.
 
 
 CLASS zcl_aik_descriptor IMPLEMENTATION.
-
-  METHOD reset.
-    CLEAR: gs, gv_error, gv_source, gv_no_uninstall.
-  ENDMETHOD.
-
 
   METHOD load.
     " the descriptor of the project: kept in GS for the whole run
