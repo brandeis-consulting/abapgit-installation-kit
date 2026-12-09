@@ -530,9 +530,11 @@ CLASS lcl_aunit_listener DEFINITION FINAL.
     INTERFACES if_aunit_listener.
     DATA mv_methods  TYPE i READ-ONLY.
     DATA mv_failures TYPE i READ-ONLY.
-    " severity low: skipped (prerequisite missing, e.g. a feature of a newer release) or tolerable
+    " severity low: the test skipped itself (a prerequisite is missing, e.g. a feature of a newer
+    " release) - not a failure; the first reasons go into the details of the row (#92 K27)
     DATA mv_skipped  TYPE i READ-ONLY.
     DATA mt_texts    TYPE string_table READ-ONLY.
+    DATA mt_skip_texts TYPE string_table READ-ONLY.
   PRIVATE SECTION.
     DATA mv_class  TYPE string.
     DATA mv_method TYPE string.
@@ -574,13 +576,16 @@ CLASS lcl_aunit_listener IMPLEMENTATION.
   METHOD if_aunit_listener~execution_event.
   ENDMETHOD.
   METHOD add_failure.
+    DATA(ls_header) = i_failure->get_header_description( ).
     IF i_failure->get_level( ) = '0'.    " IF_ABAP_UNIT_CONSTANT=>SEVERITY-LOW
       mv_skipped += 1.
+      IF lines( mt_skip_texts ) < 5.
+        APPEND |{ mv_class }->{ mv_method }: { concat_lines_of( table = ls_header-params sep = ` ` ) }| TO mt_skip_texts.
+      ENDIF.
       RETURN.
     ENDIF.
     mv_failures += 1.
     CHECK lines( mt_texts ) < 3.
-    DATA(ls_header) = i_failure->get_header_description( ).
     APPEND |{ mv_class }->{ mv_method }: { concat_lines_of( table = ls_header-params sep = ` ` ) }| TO mt_texts.
   ENDMETHOD.
 ENDCLASS.
@@ -5569,7 +5574,8 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_inst = abap_true AND p_test = abap_false AND p_verify = abap_true.
     " packages or installation not in order (POSTPONED): the checks follow with the run that completes it
     CHECK NOT line_exists( mt_issues[ category = 'POSTPONED' ] ).
-    LOOP AT repo_catalog( ) INTO DATA(ls_repo).
+    " only the repositories selected for this run: the others were not touched (#92 K27)
+    LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
       CHECK package_exists( ls_repo-package ) = abap_true.
       " a repository that waits for another one or whose pull failed has nothing complete to check -
       " its own row (REPO_WAITING, REPO_PULL) is the finding, not an empty or broken ATC object set
@@ -5623,9 +5629,13 @@ CLASS lcl_kit IMPLEMENTATION.
                             THEN |{ is_repo-name }: { lo_listener->mv_methods } unit test(s) passed | &&
                                  |({ lv_classes } test class(es))| &&
                                  COND string( WHEN lo_listener->mv_skipped > 0
-                                              THEN |, { lo_listener->mv_skipped } skipped or tolerable| )
+                                              THEN |, { lo_listener->mv_skipped } skipped by the test itself | &&
+                                                   `(prerequisite missing - reason in the details)` )
                           ELSE |{ is_repo-name }: { lo_listener->mv_failures } failure(s) in | &&
                                |{ lo_listener->mv_methods } unit test(s)| ) ).
+    IF lv_failed = abap_false AND lo_listener->mt_skip_texts IS NOT INITIAL.
+      mt_issues[ lines( mt_issues ) ]-result = |Skipped: { concat_lines_of( table = lo_listener->mt_skip_texts sep = ` / ` ) }|.
+    ENDIF.
     IF lv_failed = abap_true.
       ASSIGN mt_issues[ lines( mt_issues ) ] TO FIELD-SYMBOL(<ls_unit>).
       <ls_unit>-result = COND #( WHEN lv_error IS NOT INITIAL THEN |ERROR: { lv_error }|
@@ -5718,14 +5728,19 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_p3 += 1.
       ENDCASE.
     ENDLOOP.
+    " priority 1 in Standard ABAP objects (_NAC packages) comes from cloud rules that do not apply to
+    " them (e.g. a not released API) - shown, but no warning (#92 K27)
+    DATA(lv_p1_cloud) = lv_p1 - lv_p1_std.
     add( i_kind = c_install i_category = 'VERIFY_ATC' i_object = 'DEVC' i_name = CONV #( is_repo-package )
-         i_ok   = xsdbool( lv_error IS INITIAL AND lv_p1 = 0 )
-         i_warn = xsdbool( lv_error IS INITIAL AND lv_p1 > 0 )
+         i_ok   = xsdbool( lv_error IS INITIAL AND lv_p1_cloud = 0 )
+         i_warn = xsdbool( lv_error IS INITIAL AND lv_p1_cloud > 0 )
          i_info = COND #( WHEN lv_error IS NOT INITIAL
                             THEN |{ is_repo-name }: ATC could not run|
-                          ELSE |{ is_repo-name }: ATC (check variant { lv_variant }) { lv_p1 } priority 1| &&
-                               COND string( WHEN lv_p1_std > 0 THEN | ({ lv_p1_std } in Standard ABAP objects)| ) &&
-                               |, { lv_p2 } priority 2, { lv_p3 } priority 3 in { lv_objects } object(s)| &&
+                          ELSE |{ is_repo-name }: ATC { COND string( WHEN lv_p1_cloud = 0 THEN `OK` ELSE |{ lv_p1_cloud } priority 1| ) }| &&
+                               | (check variant { lv_variant })| &&
+                               COND string( WHEN lv_p1_std > 0
+                                            THEN | - plus { lv_p1_std } in Standard ABAP objects, not counted: cloud rules do not apply there| ) &&
+                               |; { lv_p2 } priority 2, { lv_p3 } priority 3 in { lv_objects } object(s)| &&
                                COND string( WHEN lt_p1_objects IS NOT INITIAL
                                             THEN |; priority 1 in { concat_lines_of( table = lt_p1_objects sep = `, ` ) }| ) &&
                                lv_fallback ) ).
