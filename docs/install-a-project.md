@@ -51,6 +51,8 @@ is critical, reversible and transported.
    - In a system that was changed by hand, you can also run single steps with a click in the action column of
      the test run's list.
 
+After a real run the screen offers a test run again: every real run is chosen on purpose.
+
 Update or repair later: the same run again.
 
 ## Reading the result
@@ -58,16 +60,20 @@ Update or repair later: the same run again.
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
   step waiting for your go, or "start it again" when another run was active), **green** = nothing open. Light and
-  numbers come from the same rows.
+  numbers come from the same rows. Title and summary start with **TEST RUN (nothing changed)** or **REAL RUN**.
+- **Numbers:** `Rows: 3 plan, 2 done, 0 open, …` counts every row of the list once (plan rows, steps by status,
+  log rows), so they add up to the rows above the two summary rows.
 - **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
   and its risk, the result, what the step does, the object and the abapGit messages.
 - **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
   red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
 - **Objects:** the summary row counts the objects of the project before and after the run
-  (`objects in ZROOT: 0 at start, 25 at end (+25)`). Request and repositories stand in the row `SUMMARY_MORE`
-  just above it; the summary row stays the last row and fits the 255 characters of the run log.
-- **Checks:** after a real installation the kit runs the unit tests and ATC (system default check variant) of
-  every repository.
+  (`objects in ZROOT: 0 at start, 25 at end (+25)`). The row `SUMMARY_MORE` just above it names the requests
+  that were used – or why none was needed (test run, packages that record no changes, a client that records no
+  customizing changes) – and the repositories; the summary row stays the last row and fits the 255 characters of the run log.
+- **Checks:** after a real installation the kit runs the unit tests and ATC of every repository. ATC uses the
+  system default check variant; if that is missing or broken, `ABAP_CLOUD_DEVELOPMENT_DEFAULT` or `DEFAULT`, and
+  the row names the variant that ran.
 
 ## Uninstall
 

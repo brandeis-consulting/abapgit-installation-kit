@@ -114,12 +114,22 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
                                   i_what  TYPE string DEFAULT `Installation descriptor`
                         EXPORTING e_json  TYPE string
                                   e_error TYPE string.
-    "! A file of installer/ via the abapGit API (when HTTPS to raw.githubusercontent.com is not possible)
+    "! A file of the repository (default installer/) via the abapGit API (when HTTPS to
+    "! raw.githubusercontent.com is not possible)
     CLASS-METHODS fetch_abapgit IMPORTING i_repo   TYPE string
                                           i_branch TYPE string DEFAULT `main`
+                                          i_path   TYPE string DEFAULT `/installer/`
                                           i_file   TYPE string DEFAULT `installation-descriptor.json`
                                 EXPORTING e_json   TYPE string
                                           e_error  TYPE string.
+    "! Parts of https://raw.githubusercontent.com/<owner>/<repository>/<branch>/<path>/<file>: repository
+    "! URL, branch, folder (/path/) and file name - false for any other URL
+    CLASS-METHODS split_raw_url IMPORTING i_url       TYPE string
+                                EXPORTING e_repo      TYPE string
+                                          e_branch    TYPE string
+                                          e_path      TYPE string
+                                          e_file      TYPE string
+                                RETURNING VALUE(r)    TYPE abap_bool.
     TYPES: BEGIN OF ty_git_file,
              path     TYPE string,
              filename TYPE string,
@@ -162,13 +172,40 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
              IMPORTING e_json = lv_json e_error = e_error ).
       " not readable (e.g. the SSL setup does not trust raw.githubusercontent.com): through abapGit,
       " which reads the repository from github.com like for every pull
+      " A raw file URL (P_URL ending .json) is read through abapGit from its repository, branch
+      " and folder (#92 K19)
+      DATA lv_git_error TYPE string.
+      DATA(lv_raw_repo) = ``.
+      DATA(lv_raw_branch) = ``.
+      DATA(lv_raw_path) = ``.
+      DATA(lv_raw_file) = ``.
+      DATA(lv_is_raw) = abap_false.
+      IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) CP '*.json'.
+        split_raw_url( EXPORTING i_url    = CONV #( i_url )
+                       IMPORTING e_repo   = lv_raw_repo
+                                 e_branch = lv_raw_branch
+                                 e_path   = lv_raw_path
+                                 e_file   = lv_raw_file
+                       RECEIVING r        = lv_is_raw ).
+      ENDIF.
       IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
         fetch_abapgit( EXPORTING i_repo  = condense( CONV string( i_url ) )
                        IMPORTING e_json  = lv_json
-                                 e_error = DATA(lv_git_error) ).
+                                 e_error = lv_git_error ).
+        lv_raw_repo = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
+      ELSEIF lv_is_raw = abap_true.
+        fetch_abapgit( EXPORTING i_repo   = lv_raw_repo
+                                 i_branch = lv_raw_branch
+                                 i_path   = lv_raw_path
+                                 i_file   = lv_raw_file
+                       IMPORTING e_json   = lv_json
+                                 e_error  = lv_git_error ).
+        lv_raw_repo = |{ lv_raw_repo } (abapGit, branch { lv_raw_branch }, { lv_raw_path }{ lv_raw_file })|.
+      ENDIF.
+      IF e_error IS NOT INITIAL AND lv_raw_repo IS NOT INITIAL.
         IF lv_git_error IS INITIAL.
           CLEAR e_error.
-          e_source = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
+          e_source = lv_raw_repo.
         ELSE.
           " the abapGit reason first: the HTTPS text is long and a finding keeps 255 characters
           e_error = |Installation descriptor via abapGit not read: { lv_git_error } / via HTTPS: { e_error }|.
@@ -435,17 +472,34 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
 
 
   METHOD fetch_abapgit.
-    " a file of installer/ in branch I_BRANCH
+    " a file of folder I_PATH (default installer/) in branch I_BRANCH
     CLEAR: e_json, e_error.
     fetch_abapgit_files( EXPORTING i_repo = i_repo i_branch = i_branch
                          IMPORTING et_files = DATA(lt_files) e_error = e_error ).
     CHECK e_error IS INITIAL.
-    READ TABLE lt_files INTO DATA(ls_file) WITH KEY path = `/installer/` filename = i_file.
+    READ TABLE lt_files INTO DATA(ls_file) WITH KEY path = i_path filename = i_file.
     IF sy-subrc = 0.
       e_json = cl_abap_codepage=>convert_from( ls_file-data ).
     ELSE.
-      e_error = |installer/{ i_file } not in { i_repo } (branch { i_branch })|.
+      e_error = |{ substring_after( val = i_path sub = `/` ) }{ i_file } not in { i_repo } (branch { i_branch })|.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD split_raw_url.
+    " https://raw.githubusercontent.com/<owner>/<repository>/<branch>/<folder>/.../<file>
+    CLEAR: e_repo, e_branch, e_path, e_file.
+    DATA(lv_url) = segment( val = condense( i_url ) index = 1 sep = `?` ).
+    SPLIT lv_url AT `/` INTO TABLE DATA(lt_part).
+    CHECK lines( lt_part ) >= 7 AND to_lower( lt_part[ 3 ] ) = `raw.githubusercontent.com`.
+    e_repo   = |https://github.com/{ lt_part[ 4 ] }/{ lt_part[ 5 ] }|.
+    e_branch = lt_part[ 6 ].
+    e_file   = lt_part[ lines( lt_part ) ].
+    e_path   = `/`.
+    LOOP AT lt_part INTO DATA(lv_part) FROM 7 TO lines( lt_part ) - 1.
+      e_path = |{ e_path }{ lv_part }/|.
+    ENDLOOP.
+    r = abap_true.
   ENDMETHOD.
 
 

@@ -838,6 +838,7 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
+    METHODS requests_used RETURNING VALUE(r) TYPE string.
     METHODS find_role_request.
     METHODS find_fac_missing.
     METHODS add IMPORTING i_prio     TYPE i DEFAULT 3
@@ -1223,6 +1224,15 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_output.
     " the installation descriptor of the entry repository gives the defaults - read once per URL, and
     " only when requested ("Load" or Enter): the screen starts without repositories
+    " after a real run the screen offers a test run again (#92 K22)
+    DATA lv_real_run TYPE abap_bool.
+    IMPORT real_run = lv_real_run FROM MEMORY ID 'ZAIK_REAL_RUN'.
+    IF lv_real_run = abap_true.
+      FREE MEMORY ID 'ZAIK_REAL_RUN'.
+      p_test = abap_true.
+      p_safe = abap_false.
+      p_full = abap_false.
+    ENDIF.
     IF gv_load = abap_true AND gv_desc_url <> p_url.
       gv_desc_url = p_url.
       IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
@@ -2060,6 +2070,17 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_first) = ``.    " the first red row: the summary names it (#73)
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
+    " every row of the list is counted once (#92 K22): plan rows and log rows separately, so that
+    " the numbers add up to the rows above the summary
+    DATA(lv_plan)  = 0.
+    DATA(lv_log)   = 0.
+    LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE category CP 'PLAN_*'.
+      lv_plan += 1.
+    ENDLOOP.
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE category = 'PULL_LOG' OR category = 'UNINST_LOG' OR category = 'LOG_DETAIL'.
+      lv_log += 1.
+    ENDLOOP.
     LOOP AT mt_issues INTO DATA(ls_issue) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG' AND category <> 'LOG_DETAIL'
                                             AND category NP 'PLAN_*'.
       " traffic light and numbers from the same rows: red = at least one error, yellow = something open.
@@ -2106,7 +2127,8 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_errors   = lv_error.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
-    mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `Test run` ELSE `Run` ) }| &&
+    " test or real run unmistakable at the start of title and summary (#92 K22)
+    mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN (nothing changed)` ELSE `REAL RUN` ) }| &&
                  |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
                                 THEN `not complete - the red row NOT_FINISHED says why` &&
@@ -2137,8 +2159,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " stays the last row (#71 finding 5)
     " a test run changes nothing, so no step says GO NEEDED yet: its CRITICAL steps are the ones that will
     DATA(lv_need_go) = COND i( WHEN p_test = abap_true THEN lv_crit ELSE lv_go ).
-    DATA(lv_numbers) = |{ lv_done } done, { lv_open } open, { lv_need_go } need an explicit go, | &&
+    DATA(lv_numbers) = |Rows: { lv_plan } plan, { lv_done } done, { lv_open } open, { lv_need_go } need a go, | &&
                        |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s)| &&
+                       COND string( WHEN lv_log > 0 THEN |, { lv_log } log| ) &&
                        COND string( WHEN p_all IS NOT INITIAL
                                     THEN |; objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
                                          |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
@@ -2147,14 +2170,39 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= lv_room THEN mv_verdict
                                   WHEN lv_room > 3 THEN |{ substring( val = mv_verdict len = lv_room - 3 ) }...| ).
     APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
-                    info = |Request { COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }; | &&
-                           |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                    info = |{ requests_used( ) }; repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
                            COND string( WHEN lv_short <> mv_verdict THEN |. Verdict in full: { mv_verdict }| ) )
            TO mt_issues.
     APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
                     " a shortened verdict already ends with "..."
                     info = |{ lv_short }{ COND string( WHEN lv_short CP '*...' THEN ` ` ELSE `. ` ) }{ lv_numbers }| )
            TO mt_issues.
+  ENDMETHOD.
+
+
+  METHOD requests_used.
+    " which requests the run used, or why none was needed (#92 K22) - for the row SUMMARY_MORE
+    IF p_trkorr IS NOT INITIAL.
+      r = |Workbench request { p_trkorr }|.
+    ELSEIF p_test = abap_true.
+      r = `Workbench request: none (test run)`.
+    ELSEIF tree_recording( ) = abap_true.
+      r = `Workbench request: none - but the packages record changes`.
+    ELSE.
+      r = |Workbench request: none needed (packages of { p_all } record no changes)|.
+    ENDIF.
+    CHECK p_lpdev = abap_false AND p_role IS NOT INITIAL.
+    IF p_rltrk IS NOT INITIAL.
+      r = |{ r }; role { p_role } in customizing request { p_rltrk }|.
+    ELSE.
+      SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_recording).
+      r = |{ r }; role { p_role }: no customizing request| &&
+          COND string( WHEN p_test = abap_true THEN ` (test run)`
+                       WHEN lv_recording <> '1' THEN | needed (client { sy-mandt } records no customizing changes)| ).
+    ENDIF.
+    IF p_bcat IS NOT INITIAL.
+      r = |{ r }; business catalog { p_bcat } local in client { sy-mandt } (never in a request)|.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -3887,19 +3935,28 @@ CLASS lcl_kit IMPLEMENTATION.
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
       IF mv_kit_error IS NOT INITIAL.
-        " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit; repository and branch
-        " from the raw URL https://raw.githubusercontent.com/<owner>/<repository>/<branch>/installer/<file>
-        SPLIT lv_url AT `/` INTO TABLE DATA(lt_part).
+        " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit - repository, branch and
+        " folder from the raw URL (the report lies in src/, #92 K19: the fallback looked in installer/)
         DATA(lv_git_repo)   = c_kit_repo.
         DATA(lv_git_branch) = `main`.
+        DATA(lv_git_path)   = `/src/`.
         DATA(lv_git_file)   = `zaik_install_and_repair.prog.abap`.
-        IF lines( lt_part ) = 8 AND lt_part[ 3 ] = `raw.githubusercontent.com`.
-          lv_git_repo   = |https://github.com/{ lt_part[ 4 ] }/{ lt_part[ 5 ] }|.
-          lv_git_branch = lt_part[ 6 ].
-          lv_git_file   = lt_part[ 8 ].
+        DATA(lv_is_raw) = abap_false.
+        zcl_aik_descriptor=>split_raw_url( EXPORTING i_url    = lv_url
+                                           IMPORTING e_repo   = DATA(lv_raw_repo)
+                                                     e_branch = DATA(lv_raw_branch)
+                                                     e_path   = DATA(lv_raw_path)
+                                                     e_file   = DATA(lv_raw_file)
+                                           RECEIVING r        = lv_is_raw ).
+        IF lv_is_raw = abap_true.
+          lv_git_repo   = lv_raw_repo.
+          lv_git_branch = lv_raw_branch.
+          lv_git_path   = lv_raw_path.
+          lv_git_file   = lv_raw_file.
         ENDIF.
         zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_git_repo
                                                  i_branch = lv_git_branch
+                                                 i_path   = lv_git_path
                                                  i_file   = lv_git_file
                                        IMPORTING e_json   = lv_source
                                                  e_error  = DATA(lv_git_error) ).
@@ -5531,6 +5588,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     DATA(lv_error) = ``.
     DATA(lv_variant_error) = ``.
+    DATA(lv_variant) = ``.
+    DATA(lv_fallback) = ``.
     DATA(lv_objects) = 0.
     TRY.
         " released ATC API: works with check variants of SCI and of type CHKV (newer releases); the
@@ -5538,17 +5597,35 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lo_api) = cl_satc_api=>create_api_factory( ).
         " the API ends with a short dump (no exception) when the system default variant is missing or
         " broken: check it first and leave ATC out with a hint - a system setting, not the installation
-        CAST if_satc_ac_config_ci( NEW cl_satc_ac_config_ci( ) )->get_ci_check_variant( IMPORTING e_name = DATA(lv_variant) ).
-        TRY.
-            lo_api->get_check_variant_by_name( lv_variant ).
-          CATCH cx_satc_api INTO DATA(lx_variant).
-            lv_variant_error = |System default check variant { lv_variant } not usable ({ exception_text( lx_variant ) }) | &&
-                               `- ATC left out; set a valid default variant in transaction ATC (Setup)`.
-        ENDTRY.
+        CAST if_satc_ac_config_ci( NEW cl_satc_ac_config_ci( ) )->get_ci_check_variant( IMPORTING e_name = DATA(lv_default) ).
+        " the system default first; when it is missing or broken (2025: ZABAP_CLOUD_DEVELOPMENT, #92 K22)
+        " the SAP variants that every system has - the row names the variant that ran
+        DATA lo_variant TYPE REF TO cl_satc_api_check_variant.
+        DATA(lv_tried) = ``.
+        LOOP AT VALUE string_table( ( CONV string( lv_default ) ) ( `ABAP_CLOUD_DEVELOPMENT_DEFAULT` ) ( `DEFAULT` ) )
+             INTO DATA(lv_candidate) WHERE table_line IS NOT INITIAL.
+          TRY.
+              lo_variant = lo_api->get_check_variant_by_name( CONV #( lv_candidate ) ).
+              lv_variant = lv_candidate.
+              EXIT.
+            CATCH cx_satc_api INTO DATA(lx_variant).
+              lv_tried = |{ lv_tried }{ COND string( WHEN lv_tried IS NOT INITIAL THEN `, ` ) }{ lv_candidate } | &&
+                         |({ exception_text( lx_variant ) })|.
+          ENDTRY.
+        ENDLOOP.
+        IF lo_variant IS NOT BOUND.
+          lv_variant_error = |no usable check variant - tried { lv_tried }. ATC left out: set a valid default | &&
+                             `variant in transaction ATC (Setup, Configure ATC), then run again`.
+        ELSEIF lv_variant <> lv_default.
+          lv_fallback = |; system default { COND string( WHEN lv_default IS INITIAL THEN `(none)`
+                                                         ELSE CONV string( lv_default ) ) } not usable - | &&
+                        `set a valid default in transaction ATC (Setup)`.
+        ENDIF.
         IF lv_variant_error IS INITIAL.
           DATA(lo_set) = lo_api->create_object_set_for_list( lt_keys ).
           lv_objects = lines( lo_set->get_object_keys( ) ).
           DATA(lo_config) = lo_api->create_run_configuration( lo_set ).
+          lo_config->set_check_variant( lo_variant ).
           lo_config->set_description( CONV #( |ABAP Installation Kit: { is_repo-name }| ) ).
           lt_findings = lo_api->create_run( lo_config )->run( )->get_findings( ).
         ENDIF.
@@ -5586,11 +5663,12 @@ CLASS lcl_kit IMPLEMENTATION.
          i_warn = xsdbool( lv_error IS INITIAL AND lv_p1 > 0 )
          i_info = COND #( WHEN lv_error IS NOT INITIAL
                             THEN |{ is_repo-name }: ATC could not run|
-                          ELSE |{ is_repo-name }: ATC { lv_p1 } priority 1| &&
+                          ELSE |{ is_repo-name }: ATC (check variant { lv_variant }) { lv_p1 } priority 1| &&
                                COND string( WHEN lv_p1_std > 0 THEN | ({ lv_p1_std } in Standard ABAP objects)| ) &&
                                |, { lv_p2 } priority 2, { lv_p3 } priority 3 in { lv_objects } object(s)| &&
                                COND string( WHEN lt_p1_objects IS NOT INITIAL
-                                            THEN |; priority 1 in { concat_lines_of( table = lt_p1_objects sep = `, ` ) }| ) ) ).
+                                            THEN |; priority 1 in { concat_lines_of( table = lt_p1_objects sep = `, ` ) }| ) &&
+                               lv_fallback ) ).
     IF lv_error IS NOT INITIAL.
       ASSIGN mt_issues[ lines( mt_issues ) ] TO FIELD-SYMBOL(<ls_atc>).
       <ls_atc>-result = |ERROR: { lv_error }|.
@@ -8794,3 +8872,8 @@ START-OF-SELECTION.
   DATA(go_kit) = NEW lcl_kit( ).
   go_kit->run( ).
   go_kit->unlock_run( ).
+  " back on the screen after a real run, the execution mode is a test run again: a second real run
+  " is always chosen on purpose (#92 K22)
+  IF p_test = abap_false AND sy-batch = abap_false AND p_nodisp = abap_false.
+    EXPORT real_run = abap_true TO MEMORY ID 'ZAIK_REAL_RUN'.
+  ENDIF.
