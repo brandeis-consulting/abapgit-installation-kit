@@ -131,6 +131,10 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- "Show result" next to the line "Last run": the result list of the last run from the run log, also of a
+  background run (#92 K62)
+- "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
+  (#92 K63)
 - Background (popup button or F9): the kit schedules the job itself - no SAP print parameters popup; the list goes
   to the spool only, also without a default output device (#92 K60)
 - Back from the result list the kit is checked again; a locked screen always shows "update first" in the kit

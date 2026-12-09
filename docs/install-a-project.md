@@ -49,9 +49,12 @@ is critical, reversible and transported.
    client); the user assignment is user master data and is never transported.
 5. **Test run – change nothing** (default; it only writes its [run log](#run-log)), F8. The list starts with a plan (repositories, catalogs, apps, job
    catalogs) and shows every step: what it would do, whether it is critical, reversible and transported.
-6. **Run it:** choose one and press F8 again. The status bar shows each step. A big run in the dialog (an uninstall
-   of more than 100 objects, or a repository that is not installed yet) asks first whether to run in background: a
-   dialog step has a time limit (often 10 minutes), a job has none – its result is in the [run log](#run-log).
+6. **Run it:** choose one and press F8 again. The status bar shows each step. A long run in the dialog (an
+   uninstall of more than 100 objects, a repository that is not installed yet, a last run of 5 minutes or more, or
+   more than 300 objects checked with unit tests and ATC) asks first whether to run in background: a dialog step
+   has a time limit (often 10 minutes), a job has none. The line **Last run** in the kit block shows whether the job
+   is still running (Enter refreshes) and its verdict; **Show result** opens the same result list as a run in the
+   dialog, from the [run log](#run-log).
    - **Run all steps – including critical ones:** no popups, all steps run.
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click on
      their row. Critical are, for example, a pull that would overwrite objects changed in your system or move

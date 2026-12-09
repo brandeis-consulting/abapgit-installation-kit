@@ -381,7 +381,9 @@ SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
     SELECTION-SCREEN PUSHBUTTON 59(20) b_kitupd USER-COMMAND kitupd MODIF ID kup.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    SELECTION-SCREEN COMMENT 1(79) t_kitrun MODIF ID kit.    " the last run of the kit (#92 K51)
+    SELECTION-SCREEN COMMENT 1(57) t_kitrun MODIF ID kit.    " the last run of the kit (#92 K51)
+    " its result list, also of a background run (#92 K62)
+    SELECTION-SCREEN PUSHBUTTON 59(20) b_kitres USER-COMMAND kitres MODIF ID kit.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK bk.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
@@ -1117,6 +1119,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
     CLASS-METHODS start_job.
+    CLASS-METHODS show_last_run.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
@@ -1241,6 +1244,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_url    = 'Entry repository (GitHub)'.
     b_load   = '@42@Load'.
     b_kitupd = '@2L@Update kit'.
+    b_kitres = '@16@Show result'.
     t_all    = 'Root package (all below)'.
     t_b01    = 'Mode'.
     t_inst   = 'Install, update or repair'.
@@ -1549,6 +1553,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD screen_check.
+    " the kit-only run that "Update kit" submits has no project: no project field check may stop it
+    " before the pull (#92 K63: "Press Load first" stopped it on 2025 - the same pattern as K56)
+    CHECK p_kitonl = abap_false.
+    " the result of the last run: always, also while the kit is outdated (#92 K62)
+    IF sscrfields-ucomm = 'KITRES' AND sy-batch = abap_false.
+      show_last_run( ).
+      RETURN.
+    ENDIF.
     " "Load": read the descriptor again and give the repository check boxes their defaults (PBO)
     " the settings that came from the previous descriptor go as well (another project, other packages)
     " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
@@ -1650,6 +1662,38 @@ CLASS lcl_kit IMPLEMENTATION.
       start_job( ).
       CLEAR sscrfields-ucomm.    " no SAP background dialog, no run in the dialog: the screen stays
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD show_last_run.
+    " the result list of the newest run (the one of the line "Last run") from the run log - the same
+    " list as after a run in the dialog, also for a background run (Marcel, #92 K62: „bin mir nicht
+    " sicher, ob es das zu kompliziert macht...“)
+    SELECT run_id, started_at, finished_at, summary FROM zaik_run
+      ORDER BY started_at DESCENDING
+      INTO @DATA(ls_run) UP TO 1 ROWS.
+    ENDSELECT.
+    IF sy-subrc <> 0.
+      MESSAGE `No run yet` TYPE 'S'.
+      RETURN.
+    ENDIF.
+    CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
+    IF ls_run-finished_at IS INITIAL.
+      MESSAGE |The run started { lv_date DATE = USER } { lv_time TIME = USER } is still running - | &&
+              |press "Show result" again when the line "Last run" shows its verdict (Enter refreshes)| TYPE 'S'.
+      RETURN.
+    ENDIF.
+    SELECT * FROM zaik_run_item WHERE run_id = @ls_run-run_id ORDER BY line_no INTO TABLE @DATA(lt_items).
+    DATA(lo_list) = NEW lcl_kit( ).
+    LOOP AT lt_items INTO DATA(ls_item).
+      APPEND VALUE #( prio = ls_item-prio status = ls_item-status kind = ls_item-kind category = ls_item-category
+                      object = ls_item-object obj_name = ls_item-obj_name devclass = ls_item-devclass
+                      info = ls_item-info action = ls_item-action result = ls_item-result_text risk = ls_item-risk
+                      explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
+    ENDLOOP.
+    lo_list->mv_verdict = ls_run-summary.
+    lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
+    lo_list->display( ).
   ENDMETHOD.
 
 
