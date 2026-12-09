@@ -50,6 +50,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! Checks after an installation (VERIFY_UNIT, VERIFY_ATC) run only for the repositories selected for the run.
   ATC: priority 1 findings in Standard ABAP objects (cloud rules that do not apply there) are shown but no longer
   warn. Unit tests: "skipped or tolerable" is now "skipped by the test itself", with the reasons in the details (#92 K27)
+! KIT_CHECK: no false KIT_OUTDATED right after a push - raw.githubusercontent.com caches up to 5 minutes, so a
+  difference is confirmed against the branch head through abapGit (#92 K28)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

@@ -938,6 +938,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_git_exit TYPE seoclsname VALUE 'ZCL_ABAPGIT_USER_EXIT'.
     DATA mt_kit_src   TYPE tt_d_line.
     DATA mv_kit_read  TYPE abap_bool.
+    DATA mv_kit_git   TYPE abap_bool.    " the kit source was compared with the branch head via abapGit
     DATA mv_kit_error TYPE string.
     DATA mv_started   TYPE timestampl.
     " milliseconds per executed step ("CATEGORY NAME"; the last execution counts) for the run log
@@ -4048,6 +4049,47 @@ CLASS lcl_kit IMPLEMENTATION.
     WHILE lt_local IS NOT INITIAL AND lt_local[ lines( lt_local ) ] IS INITIAL.
       DELETE lt_local INDEX lines( lt_local ).
     ENDWHILE.
+    IF lt_local <> mt_kit_src AND mv_kit_git = abap_false.
+      " raw.githubusercontent.com caches a file up to 5 minutes (max-age=300): right after a push it may
+      " still send the old one - the branch head through abapGit decides (#92 K28)
+      mv_kit_git = abap_true.
+      lv_url = kit_src_url( ).
+      CLEAR lv_git_error.
+      lv_git_repo   = c_kit_repo.
+      lv_git_branch = `main`.
+      lv_git_path   = `/src/`.
+      lv_git_file   = `zaik_install_and_repair.prog.abap`.
+      lv_is_raw = abap_false.
+      zcl_aik_descriptor=>split_raw_url( EXPORTING i_url    = lv_url
+                                         IMPORTING e_repo   = lv_raw_repo
+                                                   e_branch = lv_raw_branch
+                                                   e_path   = lv_raw_path
+                                                   e_file   = lv_raw_file
+                                         RECEIVING r        = lv_is_raw ).
+      IF lv_is_raw = abap_true.
+        lv_git_repo   = lv_raw_repo.
+        lv_git_branch = lv_raw_branch.
+        lv_git_path   = lv_raw_path.
+        lv_git_file   = lv_raw_file.
+      ENDIF.
+      zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_git_repo
+                                               i_branch = lv_git_branch
+                                               i_path   = lv_git_path
+                                               i_file   = lv_git_file
+                                     IMPORTING e_json   = lv_source
+                                               e_error  = lv_git_error ).
+      IF lv_git_error IS INITIAL.
+        REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf IN lv_source WITH cl_abap_char_utilities=>newline.
+        SPLIT lv_source AT cl_abap_char_utilities=>newline INTO TABLE lt_split.
+        DATA(lt_git) = VALUE tt_d_line( FOR lv_line IN lt_split ( CONV ty_d_line( lv_line ) ) ).
+        WHILE lt_git IS NOT INITIAL AND lt_git[ lines( lt_git ) ] IS INITIAL.
+          DELETE lt_git INDEX lines( lt_git ).
+        ENDWHILE.
+        IF lt_git IS NOT INITIAL.
+          mt_kit_src = lt_git.
+        ENDIF.
+      ENDIF.
+    ENDIF.
     IF lt_local <> mt_kit_src.
       r = `differs`.
     ENDIF.
