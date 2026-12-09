@@ -791,6 +791,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_tested  TYPE c LENGTH 4 VALUE '@5D@',
                c_failed  TYPE c LENGTH 4 VALUE '@03@',    " repair failed: set by FAIL( ), never read from the result text
                c_hint    TYPE c LENGTH 4 VALUE '@0S@',    " information, nothing to do
+               c_plan    TYPE c LENGTH 4 VALUE '@0Y@',    " ICON_CREATE, list only: a planned step of a fresh installation (K50)
                c_ok      TYPE c LENGTH 4 VALUE '@01@',    " checked and fine (a hint without anything to do)
                c_warn    TYPE c LENGTH 4 VALUE '@AH@',    " works, but a function fails until someone acts (outside the kit)
                c_green   TYPE c LENGTH 4 VALUE '@08@',    " summary: nothing open, no error
@@ -5328,10 +5329,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       add( i_prio = 1 i_kind = c_struct i_category = 'PKG_MISSING' i_object = 'DEVC'
            i_name = CONV #( ls_exp-devclass ) i_devclass = ls_exp-parentcl
-           i_info = |Package { ls_exp-devclass } of the descriptor structure missing { COND string( WHEN ls_exp-parentcl IS INITIAL
-                                                                                 THEN `(without parent)`
-                                                                                 ELSE |below { ls_exp-parentcl }| ) }: | &&
-                    |create it before pulling the repositories|
+           i_info = |Package { ls_exp-devclass } { COND string( WHEN ls_exp-parentcl IS INITIAL
+                                                              THEN `(without parent)`
+                                                              ELSE |below { ls_exp-parentcl }| ) }: | &&
+                    |not there yet - will be created before the repositories are pulled|
            i_action = |Create ({ COND string( WHEN is_standard( ls_exp-devclass ) = abap_true
                                               THEN `Standard ABAP` ELSE `ABAP Cloud` ) })| ).
     ENDLOOP.
@@ -5439,14 +5440,14 @@ CLASS lcl_kit IMPLEMENTATION.
         r = fail( |ERROR: root package { p_all } does not exist - create it first, the kit never creates it| ).
         RETURN.
       ENDIF.
-      IF i_test = abap_true.
-        r = |Possible after { ls_exp-parentcl } has been created|.
-        RETURN.
-      ENDIF.
-      lv_prefix = |{ create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false i_depth = i_depth + 1 ) } / |.
-      IF mv_failed = abap_true.
-        r = lv_prefix.
-        RETURN.
+      " a test run: the parent has its own row and is created first in the same run - the order is the
+      " kit's business, not the user's (#92 K50: "Possible after ..." was noise)
+      IF i_test = abap_false.
+        lv_prefix = |{ create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false i_depth = i_depth + 1 ) } / |.
+        IF mv_failed = abap_true.
+          r = lv_prefix.
+          RETURN.
+        ENDIF.
       ENDIF.
     ENDIF.
 
@@ -6505,7 +6506,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       IF lv_waits_for IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_WAITING' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name } waits for { lv_waits_for }: install that first, then run again| ).
+             i_info = |{ ls_repo-name }: installed after { lv_waits_for } in the same run| &&
+                      COND string( WHEN p_test = abap_true THEN ` (a test run shows its steps once that is there)` ) ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
@@ -6524,7 +6526,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF lv_found = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_MISSING' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: no abapGit repository for { ls_repo-package } ({ ls_repo-url })|
+             i_info = |{ ls_repo-name }: not registered in abapGit yet - will be registered and pulled into | &&
+                      |{ ls_repo-package } ({ ls_repo-url })|
              i_action = 'Register repository' ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
@@ -8860,6 +8863,10 @@ CLASS lcl_kit IMPLEMENTATION.
         " a blocker is an error: red with the error icon, as counted in the summary
         ls_color = VALUE #( col = col_negative ).
         <ls_row>-status = c_failed.
+      ELSEIF ( ls_issue-category = 'PKG_MISSING' OR ls_issue-category = 'REPO_MISSING' OR ls_issue-category = 'REPO_WAITING' )
+             AND ls_issue-result NS 'GO NEEDED'.
+        " the plan of a fresh installation, no problem: no warning color, the plan icon (#92 K50)
+        <ls_row>-status = c_plan.
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
       ELSEIF ls_issue-status = c_done OR ls_issue-status = c_ok.

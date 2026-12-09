@@ -112,6 +112,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   destinations to external servers (type G) with host and description, GitHub first (#92 K48)
 - Load with another repository URL clears the SM59 destination of the previous repository: a public repository hides
   the field again, a private one asks for it (#92 K49)
+- A fresh installation reads as a plan (#92 K50): missing packages and repositories show the create icon without the
+  warning color ("not there yet - will be created", "will be registered and pulled"); a repository after another one
+  says "installed after Core in the same run" instead of "then run again"; no "Possible after ..." in a test run
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
