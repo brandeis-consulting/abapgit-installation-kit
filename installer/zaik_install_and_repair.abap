@@ -82,6 +82,8 @@
 *&  ROOT_MISSING  root package P_ALL does not exist (the customer creates
 *&                it as ABAP for Cloud Development; new packages take its
 *&                software component and transport layer)
+*&  ROOT_LOCAL    root package P_ALL is local ($...) but P_TRKORR is set:
+*&                stop (#92 K54, the root is selectable)
 *&  ROOT_LANG     root package has another ABAP language version than
 *&                rootLanguageVersion of the descriptor (default abapCloud):
 *&                stop - the kit never changes the root package
@@ -399,8 +401,8 @@ SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_all FOR FIELD p_all.
-    " plain CHAR30, not DEVCLASS: display only, no F4 button next to it (#92 K53)
-    PARAMETERS p_all TYPE c LENGTH 30.
+    " selectable since #92 K54 (default: where the project is installed, else the descriptor's rootPackage)
+    PARAMETERS p_all TYPE devclass.
   SELECTION-SCREEN END OF LINE.
   " repositories of the installation descriptor, one check box each - only after Load or Enter
   " (labels and visibility from the descriptor of P_URL; in install mode the required ones are
@@ -632,6 +634,9 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS set_texts.
     " selection screen: defaults from the installation descriptor, fields of the mode, F1, request check
     CLASS-METHODS apply_defaults IMPORTING i_proposals TYPE abap_bool.
+    "! the parent of the installed repository packages (TDEVC): the root the project was installed
+    "! below - the most frequent one when they differ (ROOT_PARENTS warns), empty when none is installed
+    CLASS-METHODS installed_root RETURNING VALUE(r) TYPE devclass.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
@@ -1248,10 +1253,40 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD installed_root.
+    TYPES: BEGIN OF ty_parent,
+             parentcl TYPE devclass,
+             count    TYPE i,
+           END OF ty_parent.
+    DATA lt_parent TYPE SORTED TABLE OF ty_parent WITH UNIQUE KEY parentcl.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      DATA(lv_package) = CONV devclass( to_upper( condense( ls_repo-package ) ) ).
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
+      CHECK sy-subrc = 0 AND lv_parent IS NOT INITIAL.
+      READ TABLE lt_parent ASSIGNING FIELD-SYMBOL(<ls_parent>) WITH KEY parentcl = lv_parent.
+      IF sy-subrc = 0.
+        <ls_parent>-count += 1.
+      ELSE.
+        INSERT VALUE #( parentcl = lv_parent count = 1 ) INTO TABLE lt_parent.
+      ENDIF.
+    ENDLOOP.
+    DATA(lv_max) = 0.
+    LOOP AT lt_parent INTO DATA(ls_parent) WHERE count > lv_max.
+      r = ls_parent-parentcl.
+      lv_max = ls_parent-count.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD apply_defaults.
     " empty settings take the values of the installation descriptor. Role and business catalog are
     " proposals: on the screen they are filled once, an emptied field means "no such step"
     DATA(ls_desc) = zcl_aik_descriptor=>gs.
+    " the root: where the project is installed (re-run, repair, uninstall), else the descriptor's
+    " default - the user may choose another one (Marcel, #92 K54)
+    IF p_all IS INITIAL.
+      p_all = installed_root( ).
+    ENDIF.
     IF p_all IS INITIAL.
       p_all = ls_desc-root_package.
     ENDIF.
@@ -1337,10 +1372,6 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_no_uninstall = abap_true AND p_uninst = abap_true.
       p_uninst = abap_false.
       p_inst   = abap_true.
-    ENDIF.
-    " the root package is the descriptor's (read-only field below), also after an earlier screen
-    IF gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gs-root_package IS NOT INITIAL.
-      p_all = zcl_aik_descriptor=>gs-root_package.
     ENDIF.
     " Fiori block: install deploys up to a step, uninstall removes up to a step - by default
     " everything (role and assignment too); set when the user switches the mode, not for SUBMIT
@@ -1473,12 +1504,6 @@ CLASS lcl_kit IMPLEMENTATION.
           " required ones and a single repository: the project itself - read-only in both modes (#92 K37)
           ls_screen-input = 0.
         ENDIF.
-        MODIFY SCREEN FROM ls_screen.
-      ENDIF.
-      " root package: defined by the installation descriptor (the repositories' packages hang below
-      " it) - shown, not entered; SUBMIT may still pass another one (warning KIT_CHECK)
-      IF ls_screen-name = 'P_ALL'.
-        ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " GitHub destination: only for a private repository - filled, or the descriptor was not readable
@@ -1944,8 +1969,11 @@ CLASS lcl_kit IMPLEMENTATION.
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
                   `Reading changes nothing. A single app without Git: report ZAFD_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
-        lv_what = `Root package of the installation, defined by the installation descriptor (key rootPackage) - ` &&
-                  `shown, not entered: the packages of the repositories hang below it. The packages of ` &&
+        lv_what = `Root package of the installation: the packages of the repositories hang below it. Default: the ` &&
+                  `parent of the installed repositories (re-run, repair, uninstall), else rootPackage of the ` &&
+                  `installation descriptor - you may choose another one. The kit never creates or changes it; it ` &&
+                  `must exist, may not be local ($) when a request is set, and an installed project below another ` &&
+                  `root is moved below the chosen one (warning ROOT_PARENTS). The packages of ` &&
                   `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
                   `with the ABAP language version the descriptor names (rootLanguageVersion, default ABAP for Cloud ` &&
                   `Development). Template packages (P_TPLAC, P_TPLNAC) are optional: empty, the packages take ` &&
@@ -2367,14 +2395,6 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     INSERT LINES OF lt_history INTO mt_issues INDEX 1.
-    " a root package from an earlier screen or a caller that is not the descriptor's: the run built
-    " or removed another tree than the descriptor describes
-    IF p_all <> zcl_aik_descriptor=>gs-root_package.
-      add( i_prio = 1 i_kind = c_struct i_category = 'KIT_CHECK' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_warn = abap_true
-           i_info = |Root package { p_all } differs from rootPackage { zcl_aik_descriptor=>gs-root_package } of the | &&
-                    |installation descriptor ({ zcl_aik_descriptor=>gv_source }) - check P_ALL| ).
-    ENDIF.
 
     " log rows of several rounds: each message once
     DATA lt_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
@@ -3293,6 +3313,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `as without the exit. Only when there is no exit yet - an exit of kit 0.1 with a fixed ` &&
                                  `destination or a foreign exit is never changed (warning). ` &&
                                  `Not transported; reversible: delete the class in SE24.`
+      WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
+                                 `package cannot be transported. Choose a transportable root package, or run without request.`
+      WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
+                                 `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL); an uninstall ` &&
+                                 `sees only the chosen tree. To keep them where they are, choose their root (F4).`
       WHEN 'ROOT_LANG'      THEN `Stop: the root package has another ABAP language version than the rootLanguageVersion ` &&
                                  `of the installation descriptor (default abapCloud). The root package is a precondition: ` &&
                                  `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
@@ -5001,12 +5026,35 @@ CLASS lcl_kit IMPLEMENTATION.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } does not exist: create it ({ lv_text }, rootLanguageVersion of the | &&
                     |installation descriptor), then run the report again| ).
+    ELSEIF p_trkorr IS NOT INITIAL AND p_all(1) = '$'.
+      " a chosen root (#92 K54): a local root cannot hold transportable packages
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LOCAL' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |Root package { p_all } is local, but request { p_trkorr } is set: packages below a local | &&
+                    |package cannot be transported - choose a transportable root package or no request| ).
     ELSEIF xsdbool( lv_kind = '5' ) <> xsdbool( lv_want = '5' ).
       " the root package is a precondition: the kit never creates or changes it (Marcel, 2026-12-09)
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is { COND string( WHEN lv_kind = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ) } | &&
                     |('{ lv_kind }'); the installation descriptor wants { lv_text } (rootLanguageVersion): set its | &&
                     |language version in ADT or SE21 (the kit never changes the root package), then run the report again| ).
+    ENDIF.
+    " repositories installed below different parents, or below another root than P_ALL: the run moves
+    " them below P_ALL (PKG_REPARENT, CRITICAL) - said once here, with where they are (#92 K54)
+    DATA lt_elsewhere TYPE string_table.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_root_repo) WHERE package IS NOT INITIAL.
+      DATA(lv_repo_pack) = CONV devclass( to_upper( condense( ls_root_repo-package ) ) ).
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_repo_pack INTO @DATA(lv_repo_parent).
+      IF sy-subrc = 0 AND lv_repo_parent IS NOT INITIAL AND lv_repo_parent <> p_all.
+        APPEND |{ lv_repo_pack } below { lv_repo_parent }| TO lt_elsewhere.
+      ENDIF.
+    ENDLOOP.
+    IF lt_elsewhere IS NOT INITIAL AND lv_root_exists = abap_true.
+      add( i_prio = 1 i_kind = c_struct i_category = 'ROOT_PARENTS' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_warn = abap_true
+           i_info = |Installed below another root than { p_all }: { concat_lines_of( table = lt_elsewhere sep = `, ` ) } - | &&
+                    COND string( WHEN p_uninst = abap_true
+                                 THEN |an uninstall sees only the tree below { p_all } - choose their root|
+                                 ELSE |a real run moves them below { p_all } (PKG_REPARENT); to keep them, choose their root| ) ).
     ENDIF.
     " a real run records every change: without a request the package API and abapGit fail later with
     " misleading messages ("already exists in the buffer") and abapGit creates missing packages itself
@@ -5257,6 +5305,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
       APPEND VALUE #( devclass = ls_package-name
+                      " ROOT = the chosen root; the descriptor rejects the default root's name (#92 K54)
                       parentcl = COND #( WHEN ls_package-parent = `ROOT` THEN p_all ELSE CONV devclass( ls_package-parent ) )
                       text_en  = condense( ls_package-description ) ) TO rt.
     ENDLOOP.

@@ -34,6 +34,9 @@ Example: the descriptor of the
   `rootLanguageVersion`. The kit never creates or changes it: a missing root package (`ROOT_MISSING`) or one with
   another language version (`ROOT_LANG`) stops the run with a message, and nothing is created. It is only the
   parent of the project's packages: the kit creates and removes only the packages the descriptor names below it.
+  `rootPackage` is the **default**: the user may choose another root on the screen (`P_ALL`). A re-run, repair or
+  uninstall proposes the root the project is installed below. So a package of the descriptor never names the root
+  itself as parent but `ROOT` – the kit rejects a descriptor whose `packages[].parent` is the `rootPackage` name.
 - **Repository packages:** the kit creates them before the pull, below the root package. It never lets abapGit
   create one – abapGit would create it without parent in software component `HOME`.
 - **Packages with another language version:** abapGit creates every subpackage with the language version of its
@@ -61,7 +64,7 @@ with a message that names it.
 | Key | Type | Required / default | Meaning |
 | --- | --- | --- | --- |
 | `schemaVersion` | number | required, `1` | Version of this format. |
-| `rootPackage` | string | required | Root package of the project; everything else lies below it. |
+| `rootPackage` | string | required | Default root package of the project; everything else lies below it. The user may choose another one. |
 | `rootLanguageVersion` | string | `abapCloud` | Language version of the root package: `abapCloud` or `standardAbap`. |
 | `uninstallable` | boolean | `true` | `false`: the project is not uninstalled with the kit – the screen does not offer the mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
 | `repositories` | array | required | The repositories, in installation order. |
@@ -73,7 +76,7 @@ with a message that names it.
 | `repositories[].description` | string | empty | Text next to the check box. |
 | `packages` | array | empty | Only packages whose language version differs from their parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | Parent package, or `ROOT` for the root package. |
+| `packages[].parent` | string | required | Parent package of the descriptor, or `ROOT` for the root package (never the `rootPackage` name: the root is chosen at installation). |
 | `packages[].languageVersion` | string | `abapCloud` | `abapCloud` or `standardAbap`. |
 | `packages[].description` | string | empty | Package text. |
 | `fioriAuthContent.abapCloud`, `.standardAbap` | string | empty | Packages for Fiori and authorization content per language version (earlier key `manualContent` is still read). |

@@ -316,6 +316,12 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |packages: every entry needs name and parent|.
         RETURN.
       ENDIF.
+      " the root is chosen at installation (rootPackage is the default): a package below it names it ROOT
+      IF to_upper( condense( ls_package-parent ) ) = to_upper( condense( is_desc-root_package ) ).
+        r = |package { ls_package-name }: parent '{ ls_package-parent }' is the root package - write "ROOT" | &&
+            |(rootPackage is only the default, the user may choose another root)|.
+        RETURN.
+      ENDIF.
       IF ls_package-language_version IS NOT INITIAL
          AND to_lower( ls_package-language_version ) <> `abapcloud` AND to_lower( ls_package-language_version ) <> `standardabap`.
         r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
