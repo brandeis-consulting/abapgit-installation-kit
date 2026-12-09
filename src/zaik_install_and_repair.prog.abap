@@ -359,6 +359,7 @@ DATA gv_repo     TYPE c LENGTH 40.    " for S_REPO (repository names of the inst
 DATA gv_desc_url TYPE string.         " repository whose descriptor defaults are on the screen
 DATA gv_desc_dest TYPE rfcdest.       " destination with which it was loaded (a change needs Load again)
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
+DATA gt_repo_prev TYPE string_table.  " check boxes P_R1..P_R8 as the last PBO left them (#92 K37)
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori step gets the mode's default
@@ -388,35 +389,35 @@ SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   " (labels and visibility from the descriptor of P_URL; in install mode the required ones are
   " always set). Without dialog: S_REPO
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r1 AS CHECKBOX.
+    PARAMETERS p_r1 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r1 FOR FIELD p_r1.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r2 AS CHECKBOX.
+    PARAMETERS p_r2 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r2 FOR FIELD p_r2.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r3 AS CHECKBOX.
+    PARAMETERS p_r3 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r3 FOR FIELD p_r3.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r4 AS CHECKBOX.
+    PARAMETERS p_r4 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r4 FOR FIELD p_r4.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r5 AS CHECKBOX.
+    PARAMETERS p_r5 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r5 FOR FIELD p_r5.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r6 AS CHECKBOX.
+    PARAMETERS p_r6 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r6 FOR FIELD p_r6.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r7 AS CHECKBOX.
+    PARAMETERS p_r7 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r7 FOR FIELD p_r7.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_r8 AS CHECKBOX.
+    PARAMETERS p_r8 AS CHECKBOX USER-COMMAND repo.
     SELECTION-SCREEN COMMENT 3(75) t_r8 FOR FIELD p_r8.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK b0.
@@ -619,6 +620,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
+    CLASS-METHODS repo_box_sync.
+    CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
@@ -790,6 +793,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mo_alv      TYPE REF TO cl_salv_table.
     " single abapGit messages (LOG_DETAIL): saved with the run, not in the list - double-click the summary row
     DATA mt_log_details TYPE tt_issue.
+    DATA mt_repo_added TYPE string_table.    " uninstall: repositories added to the selection (#92 K37)
     DATA mr_packages TYPE RANGE OF devclass.
     DATA mv_pool       TYPE program.
     DATA mv_pool_error TYPE string.
@@ -1048,6 +1052,7 @@ CLASS lcl_kit DEFINITION FINAL.
     " dialog: repositories from the check boxes of the screen (no popups)
     METHODS start_dialog RETURNING VALUE(r) TYPE abap_bool.
     METHODS select_repositories IMPORTING i_dialog TYPE abap_bool RETURNING VALUE(r) TYPE abap_bool.
+    METHODS repo_installed IMPORTING i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS all_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS add_summary.
     " plan block at the top (read only): repositories, catalogs, apps and job catalogs with their state
@@ -1355,6 +1360,26 @@ CLASS lcl_kit IMPLEMENTATION.
         <lv_check> = abap_true.
       ENDIF.
     ENDDO.
+    " uninstall: a checked required repository means the whole project (#92 K37)
+    IF p_uninst = abap_true.
+      DATA(lv_req_checked) = abap_false.
+      LOOP AT lt_repos INTO DATA(ls_req) WHERE optional = abap_false.
+        DATA(lr_req) = repo_box_ref( sy-tabix ).
+        IF lr_req IS BOUND AND lr_req->* = abap_true.
+          lv_req_checked = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_req_checked = abap_true.
+        DO nmin( val1 = lines( lt_repos ) val2 = 8 ) TIMES.
+          DATA(lr_all) = repo_box_ref( sy-index ).
+          IF lr_all IS BOUND.
+            lr_all->* = abap_true.
+          ENDIF.
+        ENDDO.
+      ENDIF.
+    ENDIF.
+    gt_repo_prev = VALUE #( FOR lv_box = 1 WHILE lv_box <= 8
+                            ( COND string( WHEN repo_box_ref( lv_box ) IS BOUND THEN repo_box_ref( lv_box )->* ) ) ).
     IF lt_repos IS NOT INITIAL.
       gv_repo_key = lv_repo_key.
     ENDIF.
@@ -1369,6 +1394,11 @@ CLASS lcl_kit IMPLEMENTATION.
         p_status  = sy-pfkey
       TABLES
         p_exclude = lt_exclude.
+    SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_cccoractiv).
+    DATA(lv_cust_rec) = xsdbool( lv_cccoractiv = '1' ).
+    IF lv_cust_rec = abap_false.
+      CLEAR p_rltrk.    " a value kept from another client or session would be recorded for nothing
+    ENDIF.
     LOOP AT SCREEN INTO DATA(ls_screen).
       IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
          AND ls_screen-group1 <> 'GIT'.
@@ -1381,7 +1411,9 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_line) = CONV i( ls_screen-name+3(1) ).
         IF lv_line > lines( lt_repos ).
           ls_screen-active = 0.
-        ELSEIF ls_screen-name(1) = 'P' AND p_inst = abap_true AND lt_repos[ lv_line ]-optional = abap_false.
+        ELSEIF ls_screen-name(1) = 'P' AND ( ( p_inst = abap_true AND lt_repos[ lv_line ]-optional = abap_false )
+                                             OR lines( lt_repos ) = 1 ).
+          " (uninstall with one repository: it is the project - read-only, #92 K37)
           ls_screen-input = 0.
         ENDIF.
         MODIFY SCREEN FROM ls_screen.
@@ -1401,7 +1433,8 @@ CLASS lcl_kit IMPLEMENTATION.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " customizing request for roles: only for the steps Basis and My user
-      IF ls_screen-group1 = 'RLT' AND p_lpdev = abap_true.
+      " - and only when the client records customizing changes (T000, #92 K37)
+      IF ls_screen-group1 = 'RLT' AND ( p_lpdev = abap_true OR lv_cust_rec = abap_false ).
         ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
@@ -1430,6 +1463,9 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ELSEIF sscrfields-ucomm = 'MODE'.
       gv_mode_click = abap_true.    " PBO sets the Fiori step of the new mode
+      RETURN.
+    ELSEIF sscrfields-ucomm = 'REPO'.
+      repo_box_sync( ).    " uninstall: required repositories only with the whole project (#92 K37)
       RETURN.
     ELSEIF sscrfields-ucomm = 'LP'.
       RETURN.    " Fiori step changed: PBO shows or hides the customizing request for roles
@@ -1488,6 +1524,48 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_request IS NOT INITIAL.
       c_request = lv_request.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD repo_box_ref.
+    FIELD-SYMBOLS <lv_box> TYPE abap_bool.
+    DATA(lv_name) = |P_R{ i_index }|.
+    ASSIGN (lv_name) TO <lv_box>.
+    IF sy-subrc = 0.
+      r = REF #( <lv_box> ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD repo_box_sync.
+    " uninstall in the dialog (Marcel, #92 K37): a required repository goes only with the whole project -
+    " checking one checks every repository, unchecking one unchecks every required one (then only
+    " optional ones, e.g. demos, are removed). Install: required boxes are read-only anyway
+    CHECK p_uninst = abap_true.
+    DATA(lt_repos) = zcl_aik_descriptor=>gs-repositories.
+    DATA(lv_all) = abap_false.
+    DATA(lv_none) = abap_false.
+    LOOP AT lt_repos INTO DATA(ls_repo) WHERE optional = abap_false.
+      DATA(lv_index) = sy-tabix.
+      CHECK lv_index <= 8.
+      DATA(lr_box) = repo_box_ref( lv_index ).
+      CHECK lr_box IS BOUND.
+      DATA(lv_prev) = VALUE string( gt_repo_prev[ lv_index ] OPTIONAL ).
+      IF lr_box->* = abap_true AND lv_prev <> abap_true.
+        lv_all = abap_true.
+      ELSEIF lr_box->* = abap_false AND lv_prev = abap_true.
+        lv_none = abap_true.
+      ENDIF.
+    ENDLOOP.
+    DO nmin( val1 = lines( lt_repos ) val2 = 8 ) TIMES.
+      lr_box = repo_box_ref( sy-index ).
+      CHECK lr_box IS BOUND.
+      IF lv_all = abap_true.
+        lr_box->* = abap_true.
+      ELSEIF lv_none = abap_true AND lt_repos[ sy-index ]-optional = abap_false.
+        lr_box->* = abap_false.
+      ENDIF.
+    ENDDO.
   ENDMETHOD.
 
 
@@ -2114,6 +2192,16 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD repo_installed.
+    " the repository's package exists (objects or not) - as the uninstall check boxes read it
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
+      CHECK to_upper( condense( ls_repo-name ) ) = to_upper( condense( i_name ) ).
+      r = package_exists( CONV #( to_upper( condense( ls_repo-package ) ) ) ).
+      RETURN.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD select_repositories.
     " install: required repositories always, optional ones by choice, plus what they depend on;
     " uninstall: every repository can be chosen. Without dialog S_REPO decides (empty: install =
@@ -2135,11 +2223,39 @@ CLASS lcl_kit IMPLEMENTATION.
                       kind = COND #( WHEN ls_repo-optional = abap_true THEN 'Optional' ELSE 'Required' )
                       info = ls_repo-description ) TO lt_rows.
     ENDLOOP.
+    " uninstall: a required repository goes only with the whole project (#92 K37)
+    " (a row names only what is installed: the others have nothing to remove)
+    CLEAR mt_repo_added.
+    IF lv_install = abap_false AND line_exists( lt_rows[ sel = abap_true kind = 'Required' ] ).
+      LOOP AT lt_rows ASSIGNING FIELD-SYMBOL(<ls_whole>) WHERE sel = abap_false.
+        <ls_whole>-sel = abap_true.
+        IF repo_installed( <ls_whole>-name ) = abap_true.
+          APPEND |{ <ls_whole>-name } (the whole project goes with a required repository)| TO mt_repo_added.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
     CLEAR mt_repo_sel.
     LOOP AT lt_rows INTO DATA(ls_row) WHERE sel = abap_true OR kind = 'Required'.
       CHECK ls_row-sel = abap_true OR lv_install = abap_true.
       APPEND to_upper( condense( ls_row-name ) ) TO mt_repo_sel.
     ENDLOOP.
+    " uninstall: what depends on a removed repository goes as well
+    IF lv_install = abap_false.
+      DO lines( zcl_aik_descriptor=>gs-repositories ) TIMES.
+        LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_dep_repo).
+          CHECK NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_dep_repo-name ) ] ).
+          LOOP AT ls_dep_repo-depends_on INTO DATA(lv_on).
+            IF line_exists( mt_repo_sel[ table_line = to_upper( lv_on ) ] ).
+              APPEND to_upper( ls_dep_repo-name ) TO mt_repo_sel.
+              IF repo_installed( ls_dep_repo-name ) = abap_true.
+                APPEND |{ ls_dep_repo-name } (depends on { lv_on })| TO mt_repo_added.
+              ENDIF.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+        ENDLOOP.
+      ENDDO.
+    ENDIF.
     IF lv_install = abap_true.
       DO lines( zcl_aik_descriptor=>gs-repositories ) TIMES.
         LOOP AT zcl_aik_descriptor=>gs-repositories INTO ls_repo.
@@ -2808,6 +2924,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `UNINST_LP (uninstall).`
       WHEN 'PLAN_JOB'       THEN `Plan (read only): a job catalog of the installation descriptor (key jobCatalogs) - ` &&
                                  `SU24 objects and whether the SU24 values exist. Changes nothing.`
+      WHEN 'UNINST_ADDED'   THEN `Information: a repository the selection did not name is uninstalled too - a required ` &&
+                                 `repository goes only with the whole project, and a repository that depends on a removed ` &&
+                                 `one cannot stay. Nothing extra happens beyond removing that repository like the others.`
       WHEN 'RUN_STALE'      THEN `Information: an earlier run of the kit has no end time in the run log ZAIK_RUN - a short ` &&
                                  `dump (ST22) or a cancel ended it. This run holds the kit's lock, so that run no longer ` &&
                                  `runs: its row is marked as stopped (verdict red, summary says so). Nothing in the system ` &&
@@ -7090,6 +7209,10 @@ CLASS lcl_kit IMPLEMENTATION.
                     `(without dialog: S_REPO names them; empty S_REPO = all)` ).
       RETURN.
     ENDIF.
+    LOOP AT mt_repo_added INTO DATA(lv_added).
+      add( i_kind = c_uninst i_category = 'UNINST_ADDED' i_object = 'DEVC' i_name = CONV #( p_all ) i_ok = abap_true
+           i_info = |Uninstalled as well: { lv_added }| ).
+    ENDLOOP.
     IF abapgit_installed( ) = abap_false OR git_pool( ) IS INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND #( WHEN mv_pool_error IS NOT INITIAL THEN mv_pool_error

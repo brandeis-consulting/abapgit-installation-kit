@@ -65,6 +65,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 * `SUMMARY_MORE` says how the descriptor was read (HTTPS, or abapGit with the login through the destination or
   abapGit's user exit); in a test run it names the requests a real run would use, and a customizing request that
   the client does not need. The window title of the list fits its 70 characters (#92 K36)
+! Uninstall: a required repository goes only with the whole project, a repository that depends on a removed one
+  goes as well (`UNINST_ADDED`), one repository cannot be unchecked. The customizing request for roles is shown
+  only in a client that records customizing changes (#92 K37)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

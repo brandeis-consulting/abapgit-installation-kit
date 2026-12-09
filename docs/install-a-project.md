@@ -81,7 +81,10 @@ Update or repair later: the same run again.
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
-ones are checked. A real uninstall asks for confirmation first. A project whose installation descriptor says
+ones are checked. A required repository goes only with the whole project: checking one checks all, unchecking
+one unchecks all required ones (then only optional ones, e.g. demos, are removed); a repository that depends on a
+removed one goes as well (row `UNINST_ADDED`). With one repository the box cannot be changed. A real uninstall
+asks for confirmation first. A project whose installation descriptor says
 `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 
 - Removes the repositories in reverse order, and before them what would be left behind: scheduled jobs that run
