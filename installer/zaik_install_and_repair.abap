@@ -1715,8 +1715,16 @@ CLASS lcl_kit IMPLEMENTATION.
     IF sy-subrc <> 0.
       MESSAGE `Background job not started: the selection could not be read` TYPE 'E'.
     ENDIF.
-    " the user's defaults without a dialog; without a default device the local front-end device LOCL
-    LOOP AT VALUE string_table( ( `` ) ( `LOCL` ) ) INTO DATA(lv_device).
+    " the user's defaults without a dialog; without a default device LOCL, else the first device of
+    " the system (2025 has neither a default nor LOCL, only LP01 - quality, #92 K60). Nothing is
+    " printed: the list stays in the spool. No device at all: the job still runs (see below)
+    SELECT padest FROM tsp03 ORDER BY padest INTO @DATA(lv_first) UP TO 1 ROWS.
+    ENDSELECT.
+    DATA(lt_devices) = VALUE string_table( ( `` ) ( `LOCL` ) ).
+    IF lv_first IS NOT INITIAL AND lv_first <> 'LOCL'.
+      APPEND CONV string( lv_first ) TO lt_devices.
+    ENDIF.
+    LOOP AT lt_devices INTO DATA(lv_device).
       CALL FUNCTION 'GET_PRINT_PARAMETERS'
         EXPORTING
           destination    = CONV rspopname( lv_device )
