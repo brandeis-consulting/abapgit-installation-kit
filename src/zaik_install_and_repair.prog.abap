@@ -1520,7 +1520,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
     " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load (Marcel, #92 K34). Enter
     " still counts as Load
-    IF gv_kit_state = 'O' AND sy-batch = abap_false.
+    IF gv_kit_state = 'O' AND sy-batch = abap_false AND p_kitonl = abap_false.
       IF sscrfields-ucomm = 'KITUPD'.
         kit_update_restart( ).    " back here only when the update failed - the screen stays locked
         RETURN.
@@ -1741,7 +1741,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD kit_screen.
     " once per screen session, dialog only; offline or without SSL a hint and the screen goes on
-    CHECK gv_kit_state IS INITIAL AND sy-batch = abap_false AND p_kitchk = abap_true.
+    " not in the kit-only run that "Update kit" submits (#92 K56): it found the kit outdated, the lock
+    " stopped it with an error before anything was pulled - "Update kit" changed nothing, forever
+    CHECK gv_kit_state IS INITIAL AND sy-batch = abap_false AND p_kitchk = abap_true
+          AND p_kitonl = abap_false AND p_nodisp = abap_false.
     DATA(lo_kit) = NEW lcl_kit( ).
     lo_kit->mv_kit_quick = abap_true.
     DATA(lv_state) = lo_kit->kit_state( ).
@@ -1779,6 +1782,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_after  TYPE tt_d_line.
     DATA(lv_prog) = CONV progname( sy-repid ).
     READ REPORT lv_prog INTO lt_before.
+    " no result of an earlier run: a kit-only run that stops before its end leaves none (#92 K56)
+    FREE MEMORY ID c_memory.
     SUBMIT (sy-repid) WITH p_kitonl = abap_true
                       WITH p_test   = abap_false
                       WITH p_safe   = abap_true

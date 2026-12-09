@@ -122,6 +122,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - Another URL or destination after a Load clears the previous project at the next screen action, Enter included
   (root package, Fiori names, repository rows); Enter loads the new URL, every other action needs Load (#92 K53)
 - The root package field (display only) has no F4 button any more
+- "Update kit" pulls again (#92 K56): the kit-only run it starts checked the kit itself, found it outdated and
+  stopped before the pull - the button changed nothing. A run that leaves no result now says "Kit not updated"
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
