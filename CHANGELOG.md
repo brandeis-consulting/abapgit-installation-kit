@@ -23,6 +23,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   cut as `UNINST_AUTH_KE` - match on `UNINST_AUTH` (#92 K16)
 ! `uninstallable` false is kept for a descriptor of local tools (`rootPackage` `$TMP`): the screen offers no
   uninstall and a call with `P_UNINST` stops with `NO_UNINSTALL`, not `NO_DESCRIPTOR` (#86, #92 K17)
+! The root package is only the parent of the project's packages: an uninstall of all repositories, `FIORI_AUTH`,
+  `PKG_OBSOLETE`, activation and deletion-flag repairs act only on the packages the installation descriptor names;
+  objects directly in the root package and other packages below it stay untouched (#92 K20)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

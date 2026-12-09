@@ -74,6 +74,9 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
   their code and their application logs in this client, and the launchpad content the kit created (role and
   assignment too, unless you choose a lower Fiori step).
 - Authorization objects that a role still uses stay (warning `UNINST_AUTH`). The kit itself stays.
+- Only the project goes: the repository packages and the packages the installation descriptor names (with the
+  Fiori and authorization content). The root package, objects directly in it and other packages below it stay –
+  the root package is only the parent of the project's packages.
 - The kit checks every selected repository first. If one of the following applies to any of them, it is an
   error and the uninstall deletes **nothing at all** – fix it, then start again:
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record

@@ -115,11 +115,11 @@
 *&                parent that is; the root has rootLanguageVersion
 *&  FIORI_AUTH    Fiori and authorization content (service group, SU22
 *&                values, technical catalog, launchpad app, object types:
-*&                G4BA SUSH UIAC UIAD NONT RONT) elsewhere in the root
-*&                tree: move to P_FAC / P_FACNAC - in a repository tree
+*&                G4BA SUSH UIAC UIAD NONT RONT) elsewhere in the
+*&                packages of the descriptor: move to P_FAC / P_FACNAC - in a repository tree
 *&                abapGit tries to delete it on every pull (UIAD only from
 *&                outside the repositories)
-*&  PKG_OBSOLETE  empty package of the root tree that nothing asks for
+*&  PKG_OBSOLETE  empty package of the descriptor's packages nothing asks for
 *&                (descriptor, repository, content package), e.g. of an
 *&                earlier name: delete (CRITICAL, abapGit API, recorded;
 *&                TADIR entries with deletion flag of an open request
@@ -144,8 +144,8 @@
 *&                delete passes, ghosts incl. APIS/AUTH removed), UNINST_PKG
 *&                empty packages bottom-up (TADIR deletion flags of the open
 *&                request removed first), UNINST_REPO registration; with all
-*&                repositories also the root tree (the empty root package
-*&                stays)
+*&                repositories also the descriptor's other packages (the
+*&                root package and packages it does not name stay)
 *&  UNINST_LOCKED objects of the repository are locked in an open request
 *&                of another user (or of yours without P_TRKORR): error,
 *&                the uninstall does nothing at all; the row says which
@@ -4467,14 +4467,29 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD root_tree.
-    " the root package and all its subpackages; leftovers waiting for deletion (*TO_BE_DELETED*,
-    " whole subtree) are not part of the installation
+    " the root package and the packages of the project below it (SUBTREE of P_ALL); leftovers waiting
+    " for deletion (*TO_BE_DELETED*, whole subtree) are not part of the installation
     rt = subtree( p_all ).
   ENDMETHOD.
 
 
   METHOD subtree.
     rt = VALUE #( ( i_root ) ).
+    " the root package is only the parent of the project's packages (Marcel, 2026-12-09): its tree
+    " is the root itself plus the packages the installation descriptor names (repository packages,
+    " its packages, the packages for Fiori and authorization content) with their subpackages. Other
+    " packages below the root belong to someone else and are never read as part of the project
+    IF i_root = p_all AND p_all IS NOT INITIAL.
+      LOOP AT expected_packages( ) INTO DATA(ls_named) WHERE devclass <> p_all.
+        CHECK NOT line_exists( rt[ table_line = ls_named-devclass ] ).
+        LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
+          IF NOT line_exists( rt[ table_line = lv_branch ] ).
+            APPEND lv_branch TO rt.
+          ENDIF.
+        ENDLOOP.
+      ENDLOOP.
+      RETURN.
+    ENDIF.
     DATA(lv_index) = 1.
     WHILE lv_index <= lines( rt ).
       DATA(lv_parent) = rt[ lv_index ].
@@ -5229,7 +5244,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " try to delete it on every pull. It belongs into P_FAC / P_FACNAC; found anywhere else in the
     " root tree (also in packages of an earlier name, e.g. *_MANUAL) it is moved there
     DATA lr_tree TYPE RANGE OF devclass.
-    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line <> p_fac AND table_line <> p_facnac )
+    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line <> p_fac AND table_line <> p_facnac AND table_line <> p_all )
                        ( sign = 'I' option = 'EQ' low = lv_pack ) ).
     CHECK lr_tree IS NOT INITIAL.
     SELECT object, obj_name, devclass FROM tadir
@@ -5991,7 +6006,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " - without packages of a newer release (they cannot be activated here)
     DATA lr_tree TYPE RANGE OF devclass.
     DATA(lt_skip) = release_tree( ).
-    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
+    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line IS NOT INITIAL AND table_line <> p_all )
                        ( sign = 'I' option = 'EQ' low = lv_pack ) ).
     LOOP AT lt_skip INTO DATA(lv_skip).
       DELETE lr_tree WHERE low = lv_skip.
@@ -6307,6 +6322,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " Deletion flag set = already deleted in an open request (TADIR goes with the release)
     DATA lr_tree TYPE RANGE OF devclass.
     lr_tree = VALUE #( FOR lv_pack IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    " objects directly in the root package are not the project's (only its packages are)
+    IF i_package = p_all.
+      APPEND VALUE #( sign = 'E' option = 'EQ' low = p_all ) TO lr_tree.
+    ENDIF.
     SELECT object, obj_name, devclass FROM tadir
       WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_tree AND delflag = @space
       ORDER BY object, obj_name
@@ -7026,10 +7045,14 @@ CLASS lcl_kit IMPLEMENTATION.
     " (deletion flags still there: UNINST_OBJ once more, it removes them)
     auth_in_use( EXPORTING i_package = p_all IMPORTING et_objects = DATA(lt_root_kept) ).
     DATA lr_root_tree TYPE RANGE OF devclass.
-    lr_root_tree = VALUE #( FOR lv_root_pkg IN subtree( p_all ) ( sign = 'I' option = 'EQ' low = lv_root_pkg ) ).
-    SELECT SINGLE @abap_true FROM tadir
-      WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_root_tree AND delflag = 'X'
-      INTO @DATA(lv_root_delflag).
+    lr_root_tree = VALUE #( FOR lv_root_pkg IN subtree( p_all ) WHERE ( table_line <> p_all )
+                            ( sign = 'I' option = 'EQ' low = lv_root_pkg ) ).
+    DATA lv_root_delflag TYPE abap_bool.
+    IF lr_root_tree IS NOT INITIAL.
+      SELECT SINGLE @abap_true FROM tadir
+        WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_root_tree AND delflag = 'X'
+        INTO @lv_root_delflag.
+    ENDIF.
     IF lt_root_kept IS NOT INITIAL AND lv_root_objects <= lines( lt_root_kept ).
       CHECK lv_root_delflag = abap_true.
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_OBJ' i_object = 'DEVC' i_name = CONV #( p_all )
@@ -7039,7 +7062,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     IF lv_root_objects > 0.
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_OBJ' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root tree: { lv_root_objects } object(s) outside the repositories (Fiori and authorization content)|
+           i_info = |Root tree: { lv_root_objects } object(s) in packages of the descriptor outside the repositories | &&
+                    |(Fiori and authorization content) - other packages below the root stay|
            i_action = 'Delete content (abapGit)' ).
     ELSEIF lv_root_packages > 0.
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_PKG' i_object = 'DEVC' i_name = CONV #( p_all )
@@ -7079,7 +7103,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_pool)  = git_pool( ).
     DATA(lv_error) = ``.
     DATA lr_tree TYPE RANGE OF devclass.
-    lr_tree = VALUE #( FOR lv_tree IN subtree( lv_package ) ( sign = 'I' option = 'EQ' low = lv_tree ) ).
+    " the root package's own entries are not the project's (only its packages are)
+    lr_tree = VALUE #( FOR lv_tree IN subtree( lv_package ) WHERE ( table_line <> p_all )
+                       ( sign = 'I' option = 'EQ' low = lv_tree ) ).
     " directory entries whose object is already gone (a run that stopped halfway) go first: abapGit
     " cannot delete them and stops the run (WAPA: ASSERT after CL_O2_API_APPLICATION=>LOAD)
     remove_ghosts( lv_package ).
@@ -7242,7 +7268,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " was cleaned up and a pull created it again): abapGit treats it as missing and wants to pull it
     " on every run. Checked only for types with a known primary table.
     DATA lr_tree TYPE RANGE OF devclass.
-    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line <> p_all ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
     CHECK lr_tree IS NOT INITIAL.
     DATA(lt_primary) = primary_tables( ).
     SELECT object, obj_name, devclass FROM tadir
