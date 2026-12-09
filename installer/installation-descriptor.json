@@ -10,7 +10,7 @@
       "package": "$ZAIK",
       "optional": false,
       "dependsOn": [],
-      "description": "ABAP Installation Kit: run log"
+      "description": "abapGit Installation Kit: run log"
     },
     {
       "name": "Deployer",

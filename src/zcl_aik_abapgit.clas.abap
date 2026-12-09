@@ -1,4 +1,4 @@
-"! abapGit access of the ABAP Installation Kit (#88): the subroutine pool through which the kit
+"! abapGit access of the abapGit Installation Kit (#88): the subroutine pool through which the kit
 "! calls the abapGit API (repository service, pull with checks - no own (de)serialization)
 CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.

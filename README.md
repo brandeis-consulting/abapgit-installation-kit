@@ -1,4 +1,4 @@
-# ABAP Installation Kit
+# abapGit Installation Kit
 
 **Install a project that consists of one or more abapGit repositories into an ABAP development system in one run –
 and remove it again – safely, repeatably and recorded in your transport request.**

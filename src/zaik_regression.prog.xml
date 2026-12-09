@@ -13,8 +13,8 @@
    <TPOOL>
     <item>
      <ID>R</ID>
-     <ENTRY>ABAP Installation Kit: regression run</ENTRY>
-     <LENGTH>37</LENGTH>
+     <ENTRY>abapGit Installation Kit: regression run</ENTRY>
+     <LENGTH>40</LENGTH>
     </item>
     <item>
      <ID>S</ID>

@@ -128,13 +128,19 @@ asks for confirmation first. A project whose installation descriptor says
 
 ## Update the kit
 
-The selection screen compares the kit with GitHub when it opens (5 seconds at most; offline it says "Kit version not
-checked" and goes on). When a newer version is there, the top line names it, e.g. **Newer kit on GitHub: 0.2.0 -> 0.3.0** (or **Kit 0.2.0 changed on
-GitHub** for a newer state of the same version): the button
-**Update kit** pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
-version. Nothing is updated without the click. A run on the old version goes on and shows the warning
-`KIT_OUTDATED` at the end of the list; only a missing tool (e.g. the app deployer on a new system) is installed by
-the run itself.
+The first block of the selection screen, **abapGit Installation Kit**, shows the installed version and compares it
+with GitHub when the screen opens (5 seconds at most):
+
+- **GitHub: up to date** – nothing to do.
+- **GitHub: not checked (…)** – offline, no SSL or a timeout: the screen works as usual.
+- **GitHub: 0.3.0 – update first** (or **changed – update first** for a newer state of the same version, with the
+  branch when it is not `main`): the kit is outdated and the rest of the screen is locked – only **Update kit**
+  works. It pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
+  version. If the update fails, a message names the reason and the screen stays locked; update by hand in abapGit
+  (repository of package `$ZAIK`, Pull).
+
+A run without the screen (job, SUBMIT) on an old version goes on and shows the warning `KIT_OUTDATED` at the end of
+the list; only a missing tool (e.g. the app deployer on a new system) is installed by the run itself.
 
 **From the pasted 0.1 Beta** (its result list shows `1.0.0`): a report `ZAIK_INSTALL_AND_REPAIR` pasted into `$TMP` updates itself the same way: its
 next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. Start it again afterwards.

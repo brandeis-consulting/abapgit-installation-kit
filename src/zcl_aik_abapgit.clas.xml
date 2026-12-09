@@ -5,7 +5,7 @@
    <VSEOCLASS>
     <CLSNAME>ZCL_AIK_ABAPGIT</CLSNAME>
     <LANGU>E</LANGU>
-    <DESCRIPT>ABAP Installation Kit: abapGit access</DESCRIPT>
+    <DESCRIPT>abapGit Installation Kit: abapGit access</DESCRIPT>
     <STATE>1</STATE>
     <CLSCCINCL>X</CLSCCINCL>
     <FIXPT>X</FIXPT>

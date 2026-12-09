@@ -1,4 +1,4 @@
-"! Run log of the ABAP Installation Kit: one row per run in ZAIK_RUN, one row per finding in
+"! Run log of the abapGit Installation Kit: one row per run in ZAIK_RUN, one row per finding in
 "! ZAIK_RUN_ITEM (#88). Written dynamically: a run that pulls these tables (KIT_UPDATE with a new
 "! field) holds the old row type in its session - that table is then skipped, the next run writes it
 CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.

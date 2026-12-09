@@ -13,8 +13,8 @@
    <TPOOL>
     <item>
      <ID>R</ID>
-     <ENTRY>ABAP Installation Kit</ENTRY>
-     <LENGTH>21</LENGTH>
+     <ENTRY>abapGit Installation Kit</ENTRY>
+     <LENGTH>24</LENGTH>
     </item>
    </TPOOL>
   </asx:values>

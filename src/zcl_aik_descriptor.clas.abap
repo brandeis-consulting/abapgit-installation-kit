@@ -1,6 +1,6 @@
 "! Installation descriptor (installer/installation-descriptor.json of the entry repository): the
 "! contract with the project - the kit itself contains no project-specific values. Part of the
-"! ABAP Installation Kit (report ZAIK_INSTALL_AND_REPAIR, #88)
+"! abapGit Installation Kit (report ZAIK_INSTALL_AND_REPAIR, #88)
 CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
     TYPES: BEGIN OF ty_pair,

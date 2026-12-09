@@ -1,7 +1,7 @@
 *&---------------------------------------------------------------------*
 *& Report ZAIK_REGRESSION
 *&---------------------------------------------------------------------*
-*& ABAP Installation Kit: regression run of a project (#67)
+*& abapGit Installation Kit: regression run of a project (#67)
 *&
 *& Installs, uninstalls or reinstalls (uninstall, then install) the
 *& project of an entry repository with ZAIK_INSTALL_AND_REPAIR, without

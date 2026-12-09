@@ -287,7 +287,7 @@ class Repo {
     this.scan();
   }
 
-  // installer/installation-descriptor.json (ABAP Installation Kit): packages[] with
+  // installer/installation-descriptor.json (abapGit Installation Kit): packages[] with
   // name, parent and languageVersion ("abapCloud" / "standardAbap"). Optional.
   loadDescriptor(file) {
     this.descriptorPackages = new Map();

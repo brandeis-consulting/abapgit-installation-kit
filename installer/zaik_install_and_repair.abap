@@ -1,7 +1,7 @@
 *&---------------------------------------------------------------------*
 *& Report ZAIK_INSTALL_AND_REPAIR
 *&---------------------------------------------------------------------*
-*& ABAP Installation Kit (github.com/brandeis-consulting/
+*& abapGit Installation Kit (github.com/brandeis-consulting/
 *& abapgit-installation-kit)
 *&
 *& Installs, updates, repairs and uninstalls a set of abapGit
@@ -361,13 +361,23 @@ DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40
 DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
 
 " All labels are set in INITIALIZATION (no text pool).
-" Order on the screen: kit version line, project (entry repository, Load, repositories), mode, execution.
+" Order on the screen: the kit (version, GitHub, Update kit), project (entry repository, Load,
+" repositories), mode, execution.
 " the kit compares itself with GitHub when the screen opens (#92 K40, Marcel: „sollte der check, ob das
-" tool aktuell ist, nicht ganz am anfang kommen?“) - a newer one is pulled only with the button
-SELECTION-SCREEN BEGIN OF LINE.
-  SELECTION-SCREEN COMMENT 1(60) t_kitnew MODIF ID kit.
-  SELECTION-SCREEN PUSHBUTTON 62(20) b_kitupd USER-COMMAND kitupd.
-SELECTION-SCREEN END OF LINE.
+" tool aktuell ist, nicht ganz am anfang kommen?“) - a newer one is pulled only with the button; an
+" outdated kit locks the screen until it is updated (#92 K42, Marcel: „neuere version ist verfügbar
+" aber es ist nur eine info und ich kann weiter machen und bekomme dann einen fehler. das ist doch
+" murks“ - „vielleicht sollte die kit version in einer eigenen gruppe wie "project" angezeigt werden
+" inkl. button?“)
+SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(79) t_kitins MODIF ID kit.
+  SELECTION-SCREEN END OF LINE.
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(57) t_kitnew MODIF ID kit.
+    SELECTION-SCREEN PUSHBUTTON 59(20) b_kitupd USER-COMMAND kitupd MODIF ID kup.
+  SELECTION-SCREEN END OF LINE.
+SELECTION-SCREEN END OF BLOCK bk.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_url FOR FIELD p_url.
@@ -763,7 +773,8 @@ CLASS lcl_kit DEFINITION FINAL.
                c_follow  TYPE string VALUE `Follow-up`,
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
-               c_version TYPE string VALUE `0.2.0`,   " Beta
+               c_version TYPE string VALUE `0.2.0`,
+               c_stage   TYPE string VALUE `Beta`,      " shown after the version, empty for a final release
                c_memory  TYPE c LENGTH 30 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_open    TYPE c LENGTH 4 VALUE '@5C@',
                c_done    TYPE c LENGTH 4 VALUE '@5B@',
@@ -1191,6 +1202,9 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD set_texts.
     " labels say what happens when the field is set (F1 explains the details)
     " fields without a label are not on the screen (SUBMIT only, F1 text in SHOW_HELP)
+    t_bk     = 'abapGit Installation Kit'.
+    t_kitins = |Installed: { c_version } { c_stage }|.
+    t_kitnew = 'GitHub: not checked yet'.
     t_b00    = 'Project'.
     t_url    = 'Entry repository (GitHub)'.
     b_load   = '@42@Load'.
@@ -1261,9 +1275,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " back from the result list or restarted by "Update kit", the screen keeps the URL but not the read
     " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
     " offers no Execute (#92 K42)
+    kit_screen( ).    " first: an outdated kit locks the screen
     IF gv_started = abap_false.
       gv_started = abap_true.
-      IF p_url IS NOT INITIAL.
+      IF p_url IS NOT INITIAL AND gv_kit_state <> 'O'.
         gv_load = abap_true.
       ENDIF.
     ENDIF.
@@ -1396,7 +1411,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " list brings Execute back (#92 K30: Execute stayed hidden after Load)
     DATA(lv_ready) = screen_ready( ).
     DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
-    lt_exclude = COND #( WHEN lv_ready = abap_false THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ) ).
+    lt_exclude = COND #( WHEN lv_ready = abap_false OR gv_kit_state = 'O' THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ) ).
     CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
       EXPORTING
         p_status  = sy-pfkey
@@ -1407,13 +1422,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_cust_rec = abap_false.
       CLEAR p_rltrk.    " a value kept from another client or session would be recorded for nothing
     ENDIF.
-    kit_screen( ).
     LOOP AT SCREEN INTO DATA(ls_screen).
-      " kit line only when there is something to say (outdated, or not checked)
-      IF ls_screen-group1 = 'KIT' AND gv_kit_state <> 'O' AND gv_kit_state <> 'E'.
-        ls_screen-active = 0.
-        MODIFY SCREEN FROM ls_screen.
-      ENDIF.
       IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
          AND ls_screen-name <> 'B_KITUPD' AND ls_screen-group1 <> 'GIT'.
         ls_screen-input = 0.
@@ -1457,6 +1466,16 @@ CLASS lcl_kit IMPLEMENTATION.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
     ENDLOOP.
+    " the kit block last: Update kit only when there is a newer kit; an outdated kit locks the rest
+    LOOP AT SCREEN INTO ls_screen.
+      IF ls_screen-group1 = 'KUP'.
+        ls_screen-input = COND #( WHEN gv_kit_state = 'O' THEN 1 ELSE 0 ).
+        MODIFY SCREEN FROM ls_screen.
+      ELSEIF gv_kit_state = 'O' AND ls_screen-group1 <> 'KIT' AND ls_screen-input = 1.
+        ls_screen-input = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -1466,6 +1485,13 @@ CLASS lcl_kit IMPLEMENTATION.
     " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
     " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load (Marcel, #92 K34). Enter
     " still counts as Load
+    IF gv_kit_state = 'O' AND sy-batch = abap_false AND sy-calld = abap_false.
+      IF sscrfields-ucomm = 'KITUPD'.
+        kit_update_restart( ).    " back here only when the update failed - the screen stays locked
+        RETURN.
+      ENDIF.
+      MESSAGE `This kit is outdated - press "Update kit" first` TYPE 'E'.
+    ENDIF.
     IF ( p_url <> gv_desc_url OR p_gitdst <> gv_desc_dest ) AND sscrfields-ucomm <> 'LOAD'
        AND sscrfields-ucomm IS NOT INITIAL.
       gv_load = abap_false.
@@ -1589,16 +1615,15 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       zcl_aik_descriptor=>split_raw_url( EXPORTING i_url    = lo_kit->kit_src_url( )
                                          IMPORTING e_branch = DATA(lv_branch) ).
-      t_kitnew = COND #( WHEN lv_new IS NOT INITIAL AND lv_new <> c_version
-                         THEN |@0S@ Newer kit on GitHub: { c_version } -> { lv_new }|
-                         WHEN lv_branch IS NOT INITIAL AND lv_branch <> `main`
-                         THEN |@0S@ Kit { c_version } changed on GitHub ({ lv_branch })|
-                         ELSE |@0S@ Kit { c_version } changed on GitHub| ).
+      t_kitnew = |@AH@ GitHub{ COND string( WHEN lv_branch IS NOT INITIAL AND lv_branch <> `main` THEN | ({ lv_branch })| ) }: | &&
+                 COND string( WHEN lv_new IS NOT INITIAL AND lv_new <> c_version THEN |{ lv_new } - update first|
+                              ELSE `changed - update first` ).
     ELSEIF lo_kit->mv_kit_error IS NOT INITIAL.
       gv_kit_state = 'E'.
-      t_kitnew = 'Kit version not checked (GitHub not reachable)'.
+      t_kitnew = |@0S@ GitHub: not checked ({ lo_kit->mv_kit_error })|.
     ELSE.
       gv_kit_state = 'C'.
+      t_kitnew = '@01@ GitHub: up to date'.
     ENDIF.
   ENDMETHOD.
 
@@ -1616,8 +1641,10 @@ CLASS lcl_kit IMPLEMENTATION.
     IMPORT issues = lt_issues FROM MEMORY ID c_memory.
     DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
     IF ls_summary IS INITIAL OR ls_summary-status = c_red.
-      MESSAGE |Kit not updated: { COND string( WHEN ls_summary IS INITIAL THEN `no result` ELSE CONV string( ls_summary-info ) ) }| &&
-              ` - see the run log (ZAIK_RUN)` TYPE 'S' DISPLAY LIKE 'E'.
+      " the screen stays locked; the way by hand first, the status bar may cut the reason (#92 K42)
+      MESSAGE |Kit not updated - by hand: abapGit, repository of package { p_kitpkg }, Pull. Reason: | &&
+              |{ COND string( WHEN ls_summary IS INITIAL THEN `no result` ELSE CONV string( ls_summary-info ) ) } (run log ZAIK_RUN)|
+              TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
     SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url.
@@ -4411,7 +4438,7 @@ CLASS lcl_kit IMPLEMENTATION.
         INSERT VALUE #( name        = `Kit`
                         url         = kit_url( )
                         package     = p_kitpkg
-                        description = `ABAP Installation Kit: run log` ) INTO mt_tools INDEX 1.
+                        description = `abapGit Installation Kit: run log` ) INTO mt_tools INDEX 1.
       ENDIF.
     ENDIF.
     rt = mt_tools.
@@ -5901,7 +5928,7 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_objects = lines( lo_set->get_object_keys( ) ).
           DATA(lo_config) = lo_api->create_run_configuration( lo_set ).
           lo_config->set_check_variant( lo_variant ).
-          lo_config->set_description( CONV #( |ABAP Installation Kit: { is_repo-name }| ) ).
+          lo_config->set_description( CONV #( |abapGit Installation Kit: { is_repo-name }| ) ).
           lt_findings = lo_api->create_run( lo_config )->run( )->get_findings( ).
         ENDIF.
       CATCH cx_root INTO DATA(lx_atc).
@@ -8640,8 +8667,8 @@ CLASS lcl_kit IMPLEMENTATION.
     go_list = me.
     " the window title keeps about 70 characters: the short verdict first, the kit after it when it fits (#92 K36)
     t_list = COND #( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
-    IF strlen( t_list ) + strlen( |ABAP Installation Kit { c_version } - | ) <= 70.
-      t_list = |ABAP Installation Kit { c_version } - { t_list }|.
+    IF strlen( t_list ) + strlen( |abapGit Installation Kit { c_version } - | ) <= 70.
+      t_list = |abapGit Installation Kit { c_version } - { t_list }|.
     ENDIF.
     CALL SELECTION-SCREEN 2000.
     IF mo_dock IS BOUND.
@@ -8724,7 +8751,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the title keeps 70 characters (LVC_TITLE): the short verdict first, the kit after it when it
     " fits - the full verdict is the summary row (#92 K24)
     DATA(lv_title) = COND string( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
-    DATA(lv_kit) = | - ABAP Installation Kit { c_version } Beta|.
+    DATA(lv_kit) = | - abapGit Installation Kit { c_version } { c_stage }|.
     IF strlen( lv_title ) + strlen( lv_kit ) <= 70.
       lv_title = lv_title && lv_kit.
     ENDIF.
@@ -9098,7 +9125,7 @@ CLASS lcl_kit IMPLEMENTATION.
                         |{ <issue>-action }: { <issue>-object } { <issue>-obj_name }? Test run: { ls_test-result }|.
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
-        titlebar              = 'ABAP Installation Kit'
+        titlebar              = 'abapGit Installation Kit'
         text_question         = lv_question
         text_button_1         = 'Execute'
         text_button_2         = 'Cancel'

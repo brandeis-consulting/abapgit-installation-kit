@@ -5,7 +5,7 @@
    <VSEOCLASS>
     <CLSNAME>ZCL_AIK_DESCRIPTOR</CLSNAME>
     <LANGU>E</LANGU>
-    <DESCRIPT>ABAP Installation Kit: installation descriptor</DESCRIPT>
+    <DESCRIPT>abapGit Installation Kit: installation descriptor</DESCRIPT>
     <STATE>1</STATE>
     <CLSCCINCL>X</CLSCCINCL>
     <FIXPT>X</FIXPT>
