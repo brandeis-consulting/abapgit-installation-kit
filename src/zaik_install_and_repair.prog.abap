@@ -7120,7 +7120,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the time limit of the dialog step (rdisp/scheduler/max_runtime, #92 K43)
     IF sy-batch = abap_false.
       mv_step_no += 1.
-      cl_progress_indicator=>progress_report(
+      cl_progress_indicator=>progress_indicate(
         i_text               = |{ COND string( WHEN i_test = abap_true THEN `Test: ` ) }{ cs_issue-action }: | &&
                                |{ condense( CONV string( cs_issue-obj_name ) ) }|
         i_processed          = mv_step_no
