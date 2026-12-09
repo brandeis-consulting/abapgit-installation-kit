@@ -110,6 +110,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   summary row down and the kit's rows up) - the kit orders the rows itself
 - After Update kit the kit block says "updated just now" (#92 K47); F4 on the SM59 destination lists the HTTP
   destinations to external servers (type G) with host and description, GitHub first (#92 K48)
+- Load with another repository URL clears the SM59 destination of the previous repository: a public repository hides
+  the field again, a private one asks for it (#92 K49)
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)

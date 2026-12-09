@@ -1524,6 +1524,13 @@ CLASS lcl_kit IMPLEMENTATION.
       gv_load = abap_false.
     ENDIF.
     IF sscrfields-ucomm = 'LOAD'.
+      " another repository: the destination belonged to the previous one - a public repository needs none,
+      " a private one fails to load and shows the field again (Marcel, #92 K49: „wenn ich von privatem repo auf
+      " public wechsle verschwindet das eingabefeld nicht für sm59“). Not when nothing was loaded
+      " before: a caller or the restart passes URL and destination together
+      IF gv_desc_url IS NOT INITIAL AND gv_desc_url <> p_url AND p_gitdst = gv_desc_dest.
+        CLEAR p_gitdst.
+      ENDIF.
       CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
       gv_load = abap_true.
       RETURN.
