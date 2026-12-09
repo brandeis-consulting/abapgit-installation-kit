@@ -128,6 +128,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   uninstall proposes the root the project is installed below. Checks: exists, language version (ROOT_LANG), not local
   with a request (ROOT_LOCAL, new), installed below another root (ROOT_PARENTS, warning: the run moves the
   repositories). A descriptor package may not name the root package as parent - write `ROOT`
+- F8, Execute and F9 check the kit against GitHub again and stop when a newer kit is there (#92 K55); a project
+  run from the screen has no KIT_OUTDATED / outdated-tool rows any more (the kit block shows it); "Kit part ..." instead
+  of "Tool ... of the kit"; the outdated lock greys out every input, radio buttons included
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)

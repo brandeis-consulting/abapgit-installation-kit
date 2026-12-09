@@ -1531,7 +1531,8 @@ CLASS lcl_kit IMPLEMENTATION.
       IF ls_screen-group1 = 'KUP'.
         ls_screen-input = COND #( WHEN gv_kit_state = 'O' OR gv_kit_state = 'E' THEN 1 ELSE 0 ).
         MODIFY SCREEN FROM ls_screen.
-      ELSEIF gv_kit_state = 'O' AND ls_screen-group1 <> 'KIT' AND ls_screen-input = 1.
+      " every input, radio buttons included (#92 K55: they looked active while locked)
+      ELSEIF gv_kit_state = 'O' AND ls_screen-group1 <> 'KIT'.
         ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
@@ -1551,6 +1552,16 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.
       ENDIF.
       MESSAGE `This kit is outdated - press "Update kit" first` TYPE 'E'.
+    ENDIF.
+    " a run checks the kit again: GitHub may have a newer kit since the screen opened (Marcel, #92 K55:
+    " „wenn ich F8 drücke wird die gleichheit nicht erneut geprüft, nur beim starten des reports“)
+    IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND sy-batch = abap_false
+       AND p_kitonl = abap_false AND p_nodisp = abap_false AND p_kitchk = abap_true.
+      CLEAR gv_kit_state.
+      kit_screen( ).
+      IF gv_kit_state = 'O'.
+        MESSAGE `A newer kit is on GitHub - press "Update kit" first, then run again` TYPE 'E'.
+      ENDIF.
     ENDIF.
     " URL or destination changed after a Load: whatever the user pressed (Enter included), nothing of
     " the previous project stays on the screen - root package, Fiori names, repository rows (Marcel,
@@ -4730,7 +4741,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " KIT_OUTDATED: this report differs from the version on GitHub - a warning. The report is part of
     " the kit's repository: KIT_UPDATE pulls the new version (#79), the running load stays until the
     " next start
-    IF p_kitchk = abap_true.
+    " a project run from the screen: the kit block shows the state and locks an outdated kit - no rows
+    " (#92 K55); background runs and the kit-only run keep them
+    DATA(lv_kit_rows) = xsdbool( sy-batch = abap_true OR p_kitonl = abap_true OR p_nodisp = abap_true ).
+    IF p_kitchk = abap_true AND lv_kit_rows = abap_true.
       DATA(lv_state) = kit_state( ).
       IF lv_state IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_OUTDATED' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
@@ -4775,17 +4789,18 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF lv_package_failed = abap_true.
         add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
-             i_warn = abap_true i_info = |Tool { ls_tool-name } of the kit ({ ls_tool-url }): { lv_package }| ).
+             i_warn = abap_true i_info = |Kit part { ls_tool-name } ({ ls_tool-url }): { lv_package }| ).
         CONTINUE.
       ENDIF.
       IF p_kitonl = abap_false AND lv_tool_there = abap_true.
+        CHECK lv_kit_rows = abap_true.
         add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
              i_warn = abap_true
-             i_info = |Tool { ls_tool-name } of the kit: { lv_package } - "Update kit" on the selection screen| ).
+             i_info = |Kit part { ls_tool-name }: { lv_package } - "Update kit" on the selection screen| ).
         CONTINUE.
       ENDIF.
       add( i_prio = 3 i_kind = c_install i_category = 'KIT_UPDATE' i_object = 'DEVC' i_name = CONV #( lv_tool_package )
-           i_info = |Tool { ls_tool-name } of the kit ({ ls_tool-description }; { ls_tool-url }): { lv_package }|
+           i_info = |Kit part { ls_tool-name } ({ ls_tool-description }; { ls_tool-url }): { lv_package }|
            i_action = 'Create, register, pull' ).
     ENDLOOP.
   ENDMETHOD.
