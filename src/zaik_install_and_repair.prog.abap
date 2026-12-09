@@ -7211,7 +7211,22 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT lt_tree INTO DATA(lv_pack).
       IF package_exists( lv_pack ) = abap_true.
         lv_left += 1.
+        CONTINUE.
       ENDIF.
+      " as in PURGE_REPO: a deleted package that records no changes may keep its directory entry
+      " R3TR DEVC without TDEVC (2025, #92 K20) - removed via the official API when no open request
+      " records the deletion (then the release removes it)
+      DATA(lv_gone) = CONV sobj_name( lv_pack ).
+      CHECK tadir_exists( i_object = 'DEVC' i_name = lv_gone ) = abap_true.
+      SELECT SINGLE @abap_true FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
+        WHERE e~pgmid = 'R3TR' AND e~object = 'DEVC' AND e~obj_name = @lv_gone AND h~trstatus IN ('D','L')
+        INTO @DATA(lv_gone_open).
+      IF sy-subrc <> 0.
+        DATA(lv_failed_before) = mv_failed.
+        delete_tadir( i_object = 'DEVC' i_name = lv_gone i_test = abap_false ).
+        mv_failed = lv_failed_before.
+      ENDIF.
+      CLEAR lv_gone_open.
     ENDLOOP.
     r = COND #( WHEN lv_left > 0
                 THEN fail( |ERROR: { lv_left } of { lines( lt_tree ) } package(s) left| ) &&
