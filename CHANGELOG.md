@@ -117,6 +117,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   says "installed after Core in the same run" instead of "then run again"; no "Possible after ..." in a test run
 - Background offer (#92 K51): button "Background" (was cut), a short text with the size and where the result is; the
   kit block has a line "Last run" (time, mode, user, job, running or verdict - Enter refreshes)
+- "Last run" in user words with the local time zone: "Kit update", "Install, real run", "Uninstall, test run",
+  "background" (#92 K52)
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
