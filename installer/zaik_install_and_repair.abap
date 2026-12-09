@@ -1416,6 +1416,13 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_check.
     " "Load": read the descriptor again and give the repository check boxes their defaults (PBO)
     " the settings that came from the previous descriptor go as well (another project, other packages)
+    " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
+    " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load (Marcel, #92 K34). Enter
+    " still counts as Load
+    IF ( p_url <> gv_desc_url OR p_gitdst <> gv_desc_dest ) AND sscrfields-ucomm <> 'LOAD'
+       AND sscrfields-ucomm IS NOT INITIAL.
+      gv_load = abap_false.
+    ENDIF.
     IF sscrfields-ucomm = 'LOAD'.
       CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
       gv_load = abap_true.

@@ -59,6 +59,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   enter the entry repository instead of the technical error, and no destination field for it (#92 K32)
 * `RUN_STALE`: runs a short dump or a cancel ended (no end time in `ZAIK_RUN`) are marked as stopped by the next run,
   which holds the kit's lock (#92 K33)
+! A change of URL or destination after Load locks the fields again and F8 stops with "Press Load first" - the
+  screen no longer read the new URL on its own at the next screen round trip (#92 K34)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 
