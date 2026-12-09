@@ -9653,6 +9653,19 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     CHECK lt_left IS NOT INITIAL.
+    " critical steps that wait for the go (safe steps chosen): the plan of the user, no error - the row
+    " names the way on (quality, #92 K65: red "the rows say why" while one step only waited for a go)
+    DATA(lv_go) = 0.
+    LOOP AT mt_issues INTO DATA(ls_go) WHERE result CS 'GO NEEDED' AND status <> c_done.
+      lv_go += 1.
+    ENDLOOP.
+    IF lv_go > 0.
+      add( i_prio = 1 i_kind = c_uninst i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_warn = abap_true
+           i_info = |Uninstall not complete: { concat_lines_of( table = lt_left sep = `, ` ) } still installed - | &&
+                    |{ lv_go } critical step(s) wait for your go: click their rows, or run again with "Run all steps"| ).
+      RETURN.
+    ENDIF.
     add( i_prio = 1 i_kind = c_uninst i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
          i_error = abap_true
          i_info = |Uninstall not complete: { concat_lines_of( table = lt_left sep = `, ` ) } still installed - | &&

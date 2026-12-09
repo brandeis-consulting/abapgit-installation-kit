@@ -131,6 +131,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- An uninstall with safe steps whose critical steps wait for the go ends yellow and says so ("N critical step(s)
+  wait for your go"), not red with "the rows say why" (#92 K65)
 - The line "Last run" fits next to "Show result": "Last run 10.12. 14:05 Uninstall, real, job: fine" - the user
   only when it is someone else (#92 K64)
 - "Show result" next to the line "Last run": the result list of the last run from the run log, also of a
