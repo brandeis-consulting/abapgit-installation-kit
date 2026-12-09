@@ -131,6 +131,10 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- Background (popup button or F9): the kit schedules the job itself - no SAP print parameters popup; the list goes
+  to the spool only, also without a default output device (#92 K60)
+- Back from the result list the kit is checked again; a locked screen always shows "update first" in the kit
+  block (#92 K61)
 - Result list as a story (#92 K59): verdict, what needs attention, then what is in place (repositories, apps, job
   catalogs, catalog, authorizations, launchpad), unit tests, ATC, translations, the kit, run details. A readable
   column Topic replaces the technical category (still in the layout and the run log); green only for what the run

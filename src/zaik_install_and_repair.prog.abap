@@ -1116,6 +1116,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
+    CLASS-METHODS start_job.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
@@ -1334,6 +1335,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
     " offers no Execute (#92 K42)
     kit_screen( ).    " first: an outdated kit locks the screen
+    " a locked screen always says why, in the kit block and in the status bar (Marcel, #92 K61: locked
+    " after the result list while the block said "up to date")
+    IF gv_kit_state = 'O' AND t_kitnew NS 'update first'.
+      t_kitnew = '@AH@ GitHub: changed - update first'.
+    ENDIF.
     screen_last_run( ).
     IF gv_started = abap_false.
       gv_started = abap_true.
@@ -1638,6 +1644,96 @@ CLASS lcl_kit IMPLEMENTATION.
        AND sy-batch = abap_false.
       offer_background( ).
     ENDIF.
+    " background ("Background" in the popup, or F9): the kit schedules the job itself - SAP's F9 asked
+    " for print parameters (output device, copies, print time) a user should not see (Marcel, #92 K60)
+    IF sscrfields-ucomm = 'SJOB' AND p_nodisp = abap_false AND sy-batch = abap_false.
+      start_job( ).
+      CLEAR sscrfields-ucomm.    " no SAP background dialog, no run in the dialog: the screen stays
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD start_job.
+    " the selection of the screen as a job, started at once; the list goes to the spool only (no
+    " output device needed, nothing printed) - also for a user without a default output device
+    DATA lv_count  TYPE tbtcjob-jobcount.
+    DATA lt_params TYPE STANDARD TABLE OF rsparams WITH EMPTY KEY.
+    DATA ls_print  TYPE pri_params.
+    DATA lv_valid  TYPE c LENGTH 1.
+    DATA(lv_name) = CONV tbtcjob-jobname( sy-cprog ).
+    CALL FUNCTION 'RS_REFRESH_FROM_SELECTOPTIONS'
+      EXPORTING
+        curr_report     = sy-repid
+      TABLES
+        selection_table = lt_params
+      EXCEPTIONS
+        OTHERS          = 1.
+    IF sy-subrc <> 0.
+      MESSAGE `Background job not started: the selection could not be read` TYPE 'E'.
+    ENDIF.
+    " the user's defaults without a dialog; without a default device the local front-end device LOCL
+    LOOP AT VALUE string_table( ( `` ) ( `LOCL` ) ) INTO DATA(lv_device).
+      CALL FUNCTION 'GET_PRINT_PARAMETERS'
+        EXPORTING
+          destination    = CONV rspopname( lv_device )
+          immediately    = space
+          release        = space
+          new_list_id    = abap_true
+          mode           = 'BATCH'
+          report         = sy-repid
+          no_dialog      = abap_true
+        IMPORTING
+          out_parameters = ls_print
+          valid          = lv_valid
+        EXCEPTIONS
+          OTHERS         = 1.
+      IF sy-subrc = 0 AND lv_valid IS NOT INITIAL.
+        EXIT.
+      ENDIF.
+      CLEAR: ls_print, lv_valid.
+    ENDLOOP.
+    CALL FUNCTION 'JOB_OPEN'
+      EXPORTING
+        jobname          = lv_name
+      IMPORTING
+        jobcount         = lv_count
+      EXCEPTIONS
+        OTHERS           = 1.
+    IF sy-subrc <> 0.
+      MESSAGE `Background job not started (JOB_OPEN) - run it here or with F9 in SE38` TYPE 'E'.
+    ENDIF.
+    TRY.
+        IF lv_valid IS NOT INITIAL.
+          SUBMIT (sy-repid) WITH SELECTION-TABLE lt_params
+                            TO SAP-SPOOL SPOOL PARAMETERS ls_print WITHOUT SPOOL DYNPRO
+                            VIA JOB lv_name NUMBER lv_count
+                            AND RETURN.
+        ELSE.
+          " no print parameters at all: the job runs, its list is not kept - the run log has the result
+          SUBMIT (sy-repid) WITH SELECTION-TABLE lt_params
+                            VIA JOB lv_name NUMBER lv_count
+                            AND RETURN.
+        ENDIF.
+      CATCH cx_root INTO DATA(lx_submit).
+        MESSAGE |Background job not started: { lx_submit->get_text( ) }| TYPE 'E'.
+    ENDTRY.
+    CALL FUNCTION 'JOB_CLOSE'
+      EXPORTING
+        jobname   = lv_name
+        jobcount  = lv_count
+        strtimmed = abap_true
+      EXCEPTIONS
+        OTHERS    = 1.
+    IF sy-subrc <> 0.
+      MESSAGE |Background job { lv_name } not released (JOB_CLOSE) - release it in SM37| TYPE 'E'.
+    ENDIF.
+    " a second real run is chosen on purpose (#92 K22): the screen offers a test run again
+    IF p_test = abap_false.
+      p_test = abap_true.
+      p_safe = abap_false.
+      p_full = abap_false.
+    ENDIF.
+    MESSAGE |Background job { lv_name } started - the result: line "Last run" (Enter refreshes) or SM37| TYPE 'S'.
   ENDMETHOD.
 
 
@@ -9810,6 +9906,8 @@ START-OF-SELECTION.
   DATA(go_kit) = NEW lcl_kit( ).
   go_kit->run( ).
   go_kit->unlock_run( ).
+  " back on the screen the kit is checked again, block and lock from the same check (#92 K61)
+  CLEAR gv_kit_state.
   " back on the screen after a real run, the execution mode is a test run again: a second real run
   " is always chosen on purpose (#92 K22)
   IF p_test = abap_false AND sy-batch = abap_false AND p_nodisp = abap_false.
