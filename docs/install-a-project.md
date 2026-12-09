@@ -134,11 +134,12 @@ The first block of the selection screen, **abapGit Installation Kit**, shows the
 with GitHub when the screen opens (5 seconds at most):
 
 - **GitHub: up to date** – nothing to do.
-- **GitHub: not checked (…)** – offline, no SSL or a timeout: the screen works as usual.
+- **GitHub: not checked** – neither the direct download nor abapGit reached GitHub (offline, no SSL, a timeout); the
+  status bar names the reason. The screen works as usual; **Update kit anyway** pulls the kit all the same.
 - **GitHub: 0.3.0 – update first** (or **changed – update first** for a newer state of the same version, with the
   branch when it is not `main`): the kit is outdated and the rest of the screen is locked – only **Update kit**
   works. It pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
-  version. If the update fails, a message names the reason and the screen stays locked; update by hand in abapGit
+  version; a message says what happened (updated from X to Y, already up to date, or failed). If the update fails, a message names the reason and the screen stays locked; update by hand in abapGit
   (repository of package `$ZAIK`, Pull).
 
 A run without the screen (job, SUBMIT) on an old version goes on and shows the warning `KIT_OUTDATED` at the end of

@@ -359,6 +359,7 @@ DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Loa
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori level gets the mode's default
 DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked
 DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
+DATA gv_kit_reason TYPE string.       " why the kit version was not checked (status bar, #92 K44)
 
 " All labels are set in INITIALIZATION (no text pool).
 " Order on the screen: the kit (version, GitHub, Update kit), project (entry repository, Load,
@@ -782,6 +783,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_version TYPE string VALUE `0.2.0`,
                c_stage   TYPE string VALUE `Beta`,      " shown after the version, empty for a final release
                c_memory  TYPE c LENGTH 30 VALUE 'ZAIK_INSTALL_AND_REPAIR',
+               c_restart_memory TYPE c LENGTH 30 VALUE 'ZAIK_KIT_RESTART',   " Update kit -> new report
                c_open    TYPE c LENGTH 4 VALUE '@5C@',
                c_done    TYPE c LENGTH 4 VALUE '@5B@',
                c_tested  TYPE c LENGTH 4 VALUE '@5D@',
@@ -1286,6 +1288,17 @@ CLASS lcl_kit IMPLEMENTATION.
     kit_screen( ).    " first: an outdated kit locks the screen
     IF gv_started = abap_false.
       gv_started = abap_true.
+      " the result of "Update kit" that restarted the report (#92 K44), else why the check failed
+      DATA lv_old_version TYPE string.
+      IMPORT old_version = lv_old_version FROM MEMORY ID c_restart_memory.
+      IF sy-subrc = 0.
+        FREE MEMORY ID c_restart_memory.
+        MESSAGE COND string( WHEN lv_old_version <> c_version
+                             THEN |Kit updated from { lv_old_version } to { c_version } and restarted|
+                             ELSE |Kit updated (newer state of { c_version }) and restarted| ) TYPE 'S'.
+      ELSEIF gv_kit_reason IS NOT INITIAL.
+        MESSAGE gv_kit_reason TYPE 'S' DISPLAY LIKE 'W'.
+      ENDIF.
       IF p_url IS NOT INITIAL AND gv_kit_state <> 'O'.
         gv_load = abap_true.
       ENDIF.
@@ -1477,7 +1490,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the kit block last: Update kit only when there is a newer kit; an outdated kit locks the rest
     LOOP AT SCREEN INTO ls_screen.
       IF ls_screen-group1 = 'KUP'.
-        ls_screen-input = COND #( WHEN gv_kit_state = 'O' THEN 1 ELSE 0 ).
+        ls_screen-input = COND #( WHEN gv_kit_state = 'O' OR gv_kit_state = 'E' THEN 1 ELSE 0 ).
         MODIFY SCREEN FROM ls_screen.
       ELSEIF gv_kit_state = 'O' AND ls_screen-group1 <> 'KIT' AND ls_screen-input = 1.
         ls_screen-input = 0.
@@ -1681,7 +1694,10 @@ CLASS lcl_kit IMPLEMENTATION.
                               ELSE `changed - update first` ).
     ELSEIF lo_kit->mv_kit_error IS NOT INITIAL.
       gv_kit_state = 'E'.
-      t_kitnew = |@0S@ GitHub: not checked ({ lo_kit->mv_kit_error })|.
+      " the line is short: the full technical reason goes to the status bar (#92 K44)
+      t_kitnew = |@0S@ GitHub: not checked - see status bar|.
+      b_kitupd = '@2L@Update kit anyway'.
+      gv_kit_reason = |Kit version not checked: { lo_kit->mv_kit_error }|.
     ELSE.
       gv_kit_state = 'C'.
       t_kitnew = '@01@ GitHub: up to date'.
@@ -1693,6 +1709,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " the same as a run with KIT_UPDATE only (P_KITONL): the kit's packages are pulled (no request,
     " local), then the report starts again - the new version builds the screen
     DATA lt_issues TYPE tt_issue.
+    DATA lt_before TYPE tt_d_line.
+    DATA lt_after  TYPE tt_d_line.
+    DATA(lv_prog) = CONV progname( sy-repid ).
+    READ REPORT lv_prog INTO lt_before.
     SUBMIT (sy-repid) WITH p_kitonl = abap_true
                       WITH p_test   = abap_false
                       WITH p_safe   = abap_true
@@ -1708,6 +1728,15 @@ CLASS lcl_kit IMPLEMENTATION.
               TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
+    " a message every time (#92 K44): updated and restarted, or nothing changed
+    READ REPORT lv_prog INTO lt_after.
+    IF lt_after = lt_before.
+      MESSAGE |Kit is already up to date: the pull changed nothing in { lv_prog } (version { c_version })| TYPE 'S'.
+      gv_kit_state = 'C'.    " the screen unlocks: GitHub had sent an older cached file
+      t_kitnew = '@01@ GitHub: up to date (pulled)'.
+      RETURN.
+    ENDIF.
+    EXPORT old_version = c_version TO MEMORY ID c_restart_memory.
     SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url.
   ENDMETHOD.
 
@@ -4386,7 +4415,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                        i_timeout = COND #( WHEN mv_kit_quick = abap_true THEN 5 )
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
-      IF mv_kit_error IS NOT INITIAL AND mv_kit_quick = abap_false.
+      " also at the screen start (#92 K44: 2025 has no trusted certificate for raw.githubusercontent.com,
+      " abapGit reaches GitHub - the screen said "not reachable")
+      IF mv_kit_error IS NOT INITIAL.
+        mv_kit_error = |raw.githubusercontent.com: { mv_kit_error }|.
         " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit - repository, branch and
         " folder from the raw URL (the report lies in src/, #92 K19: the fallback looked in installer/)
         DATA(lv_git_repo)   = c_kit_repo.
