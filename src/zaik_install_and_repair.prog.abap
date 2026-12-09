@@ -4252,8 +4252,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD kit_state.
-    " empty = this report equals installer/zaik_install_and_repair.abap on GitHub (or the source is not
-    " readable: MV_KIT_ERROR); `differs` = another version is on GitHub
+    " empty = this report equals src/zaik_install_and_repair.prog.abap on GitHub, on the branch the
+    " kit's package is registered with in abapGit (KIT_SRC_URL), or the source is not readable
+    " (MV_KIT_ERROR); `differs` = another version is on GitHub
     DATA lt_local TYPE tt_d_line.
     IF mv_kit_read = abap_false.
       mv_kit_read = abap_true.
