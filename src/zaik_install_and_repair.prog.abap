@@ -2371,12 +2371,16 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD resolve_packages.
     DATA lt_packages TYPE STANDARD TABLE OF devclass WITH EMPTY KEY.
 
-    " object set: S_ROOT, empty = the root package
+    " object set: S_ROOT, empty = the project below the root package - the packages the installation
+    " descriptor names (SUBTREE of P_ALL), never other packages below the root or objects directly in
+    " it (#92 K20). The root stays in the set and is excluded again: the range is never empty (an
+    " empty range would select every package of the system)
     IF s_root[] IS INITIAL.
-      SELECT devclass FROM tdevc WHERE devclass = @p_all INTO TABLE @lt_packages.
-    ELSE.
-      SELECT devclass FROM tdevc WHERE devclass IN @s_root INTO TABLE @lt_packages.
+      mr_packages = VALUE #( FOR p IN subtree( p_all ) ( sign = 'I' option = 'EQ' low = p ) ).
+      APPEND VALUE #( sign = 'E' option = 'EQ' low = p_all ) TO mr_packages.
+      RETURN.
     ENDIF.
+    SELECT devclass FROM tdevc WHERE devclass IN @s_root INTO TABLE @lt_packages.
     DATA(lv_index) = 1.
     WHILE lv_index <= lines( lt_packages ).
       DATA(lv_parent) = lt_packages[ lv_index ].
@@ -8480,24 +8484,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD count_objects.
-    " inventory: repository objects (TADIR, without packages) in the tree of the root package P_ALL -
-    " read fresh each time, a new installation creates the packages during the run
-    DATA lt_packages TYPE STANDARD TABLE OF devclass WITH EMPTY KEY.
-    SELECT devclass FROM tdevc WHERE devclass = @p_all INTO TABLE @lt_packages.
-    DATA(lv_index) = 1.
-    WHILE lv_index <= lines( lt_packages ).
-      DATA(lv_parent) = lt_packages[ lv_index ].
-      SELECT devclass FROM tdevc WHERE parentcl = @lv_parent APPENDING TABLE @lt_packages.
-      lv_index += 1.
-    ENDWHILE.
-    IF lt_packages IS INITIAL.
-      RETURN.
-    ENDIF.
-    DATA lr_packages TYPE RANGE OF devclass.
-    lr_packages = VALUE #( FOR p IN lt_packages ( sign = 'I' option = 'EQ' low = p ) ).
-    SELECT COUNT(*) FROM tadir
-      WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_packages AND delflag = @space
-      INTO @r.
+    " inventory: repository objects (TADIR, without packages) of the project below the root package
+    " P_ALL (the packages the installation descriptor names, #92 K20) - read fresh each time, a new
+    " installation creates the packages during the run
+    CHECK package_exists( p_all ) = abap_true.
+    r = lines( release_content( p_all ) ).
   ENDMETHOD.
 
 
