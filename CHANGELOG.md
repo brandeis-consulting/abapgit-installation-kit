@@ -61,6 +61,7 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   which holds the kit's lock (#92 K33)
 ! A change of URL or destination after Load locks the fields again and F8 stops with "Press Load first" - the
   screen no longer read the new URL on its own at the next screen round trip (#92 K34)
+! The result list no longer ends with a short dump for a finding of 71 to 85 characters without separator (#92 K35)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

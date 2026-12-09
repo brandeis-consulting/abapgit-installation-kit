@@ -8492,7 +8492,9 @@ CLASS lcl_kit IMPLEMENTATION.
       r = |{ substring( val = lv_info len = lv_cut ) } …|.
       RETURN.
     ENDIF.
-    " no separator early enough: cut at a word boundary
+    " no separator early enough: cut at a word boundary - a text up to 85 characters stays whole
+    " (substring with len 85 dumped on 71 to 85 characters, #92 K35)
+    CHECK strlen( lv_info ) > 85.
     DATA(lv_space) = find( val = substring( val = lv_info len = 85 ) sub = ` ` occ = -1 ).
     r = |{ substring( val = lv_info len = COND #( WHEN lv_space > 40 THEN lv_space ELSE 85 ) ) } …|.
   ENDMETHOD.
