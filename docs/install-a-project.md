@@ -29,15 +29,17 @@ is critical, reversible and transported.
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). Until then, and again after the URL or the destination changed, all other fields
    are read-only and Execute is not offered. The kit reads the installation descriptor and shows one check box per
-   repository:
-   required ones are always installed, check the optional ones you want (e.g. demos). For a private repository
+   repository with its state (installed, N objects / not installed):
+   required ones are always installed; installed optional ones are checked (an unchecked one stays as it is and is
+   not updated); check the other optional ones you want (e.g. demos). Back from the result list, the kit loads the
+   URL again by itself. For a private repository
    the field **Private repo: SM59 destination** appears right below the URL when the descriptor cannot be read
    without it ([one-time setup](private-repositories.md)); for a public repository it stays hidden.
 2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
    of an older version – it is always the same run.
 3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content
    and SU24 values all go into it, so a transport landscape gets the same state.
-4. **Fiori apps – deploy up to step:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
+4. **Fiori apps – deploy up to level:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
    Basis or My user, the field **Customizing request for roles** appears: the role is client customizing, so its
    changes go into a customizing request – required when the client records customizing changes (SCC4), otherwise
@@ -127,7 +129,8 @@ asks for confirmation first. A project whose installation descriptor says
 ## Update the kit
 
 The selection screen compares the kit with GitHub when it opens (5 seconds at most; offline it says "Kit version not
-checked" and goes on). When a newer version is there, the top line says **A newer kit is available**: the button
+checked" and goes on). When a newer version is there, the top line names it, e.g. **Newer kit on GitHub: 0.2.0 -> 0.3.0** (or **Kit 0.2.0 changed on
+GitHub** for a newer state of the same version): the button
 **Update kit** pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
 version. Nothing is updated without the click. A run on the old version goes on and shows the warning
 `KIT_OUTDATED` at the end of the list; only a missing tool (e.g. the app deployer on a new system) is installed by

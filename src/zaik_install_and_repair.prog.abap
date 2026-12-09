@@ -356,8 +356,9 @@ DATA gv_desc_dest TYPE rfcdest.       " destination with which it was loaded (a 
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
-DATA gv_mode_click TYPE abap_bool.
-DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked    " the user switched the mode: the Fiori step gets the mode's default
+DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori level gets the mode's default
+DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked
+DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
 
 " All labels are set in INITIALIZATION (no text pool).
 " Order on the screen: kit version line, project (entry repository, Load, repositories), mode, execution.
@@ -1204,7 +1205,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_test   = 'Test run - change nothing'.
     t_safe   = 'Run safe steps - critical ones wait for your click'.
     t_full   = 'Run all steps - including critical ones'.
-    t_b03    = 'Fiori apps: deploy up to step (app deployer, all apps)'.
+    t_b03    = 'Fiori apps: deploy up to level (app deployer, all apps)'.
     t_lpdev  = 'Developer: catalog, launchpad app, SU24 values'.
     t_lpbas  = '... and Basis: role with the catalogs, business catalog'.
     t_lpusr  = '... and My user: assign the role to the user'.
@@ -1257,6 +1258,15 @@ CLASS lcl_kit IMPLEMENTATION.
       p_safe = abap_false.
       p_full = abap_false.
     ENDIF.
+    " back from the result list or restarted by "Update kit", the screen keeps the URL but not the read
+    " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
+    " offers no Execute (#92 K42)
+    IF gv_started = abap_false.
+      gv_started = abap_true.
+      IF p_url IS NOT INITIAL.
+        gv_load = abap_true.
+      ENDIF.
+    ENDIF.
     IF gv_load = abap_true AND ( gv_desc_url <> p_url OR gv_desc_dest <> p_gitdst ).
       gv_desc_url = p_url.
       gv_desc_dest = p_gitdst.
@@ -1285,12 +1295,12 @@ CLASS lcl_kit IMPLEMENTATION.
     " Fiori block: install deploys up to a step, uninstall removes up to a step - by default
     " everything (role and assignment too); set when the user switches the mode, not for SUBMIT
     IF p_uninst = abap_true.
-      t_b03   = 'Fiori apps: remove up to step (app deployer, all apps)'.
+      t_b03   = 'Fiori apps: remove up to level (app deployer, all apps)'.
       t_lpdev = 'Developer: catalog, launchpad app, SU24 values'.
       t_lpbas = '... and Basis: role and business catalog (if created by the kit)'.
       t_lpusr = '... and My user: role assignment - everything (default)'.
     ELSE.
-      t_b03   = 'Fiori apps: deploy up to step (app deployer, all apps)'.
+      t_b03   = 'Fiori apps: deploy up to level (app deployer, all apps)'.
       t_lpdev = 'Developer: catalog, launchpad app, SU24 values'.
       t_lpbas = '... and Basis: role with the catalogs, business catalog'.
       t_lpusr = '... and My user: assign the role to the user'.
@@ -1308,7 +1318,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     " repositories of the descriptor as check boxes: defaults once per mode and URL (install: the
-    " required ones; uninstall: the installed ones), the labels every time - in uninstall mode with
+    " required and the installed ones; uninstall: the installed ones), the labels every time - with
     " the state read from the repository's package tree
     DATA(lt_repos) = COND #( WHEN gv_load = abap_true THEN zcl_aik_descriptor=>gs-repositories ).
     DATA(lv_repo_key) = |{ p_uninst }{ p_url }|.
@@ -1329,10 +1339,14 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lv_exists  TYPE abap_bool.
       DATA lv_objects TYPE i.
       CLEAR: lv_exists, lv_objects.
+      " the installed state in both modes (#92 K42: an installed repository left unchecked is not updated)
+      screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
+                         IMPORTING e_exists  = lv_exists
+                                   e_objects = lv_objects ).
+      DATA(lv_repo_state) = COND string( WHEN lv_objects > 0 THEN |installed, { lv_objects } object(s)|
+                                         WHEN lv_exists = abap_true THEN `only empty packages`
+                                         ELSE `not installed` ).
       IF p_uninst = abap_true.
-        screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
-                           IMPORTING e_exists  = lv_exists
-                                     e_objects = lv_objects ).
         " a repository others depend on goes after them
         DATA(lv_needed) = abap_false.
         LOOP AT lt_repos INTO DATA(ls_other).
@@ -1342,14 +1356,14 @@ CLASS lcl_kit IMPLEMENTATION.
             ENDIF.
           ENDLOOP.
         ENDLOOP.
-        <lv_label> = |{ ls_repo-name }: | &&
-                     COND string( WHEN lv_objects > 0 THEN |installed, { lv_objects } object(s)|
-                                  WHEN lv_exists = abap_true THEN `only empty packages`
-                                  ELSE `not installed` ) &&
+        <lv_label> = |{ ls_repo-name }: { lv_repo_state }| &&
                      COND string( WHEN lv_needed = abap_true AND lv_exists = abap_true THEN ` (uninstalled last)` ) &&
                      | - { ls_repo-description }|.
       ELSE.
-        <lv_label> = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional` ELSE `required` ) }): | &&
+        " "required"/"optional" only when the description does not say it already (#92 K42)
+        DATA(lv_kind) = COND string( WHEN ls_repo-optional = abap_true THEN `optional` ELSE `required` ).
+        <lv_label> = |{ ls_repo-name }{ COND string( WHEN to_lower( condense( ls_repo-description ) ) NP |{ lv_kind }*|
+                                                    THEN | ({ lv_kind })| ) }: { lv_repo_state } - | &&
                      |{ ls_repo-description }|.
       ENDIF.
       " the default again when mode, URL or (uninstall) the installed state changed - a repository
@@ -1360,8 +1374,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDWHILE.
       IF gv_repo_key <> lv_repo_key OR gt_repo_state[ lv_index ] <> lv_state.
         gt_repo_state[ lv_index ] = lv_state.
-        <lv_check> = xsdbool( ( p_uninst = abap_true AND lv_exists = abap_true )
-                           OR ( p_uninst = abap_false AND ls_repo-optional = abap_false ) ).
+        <lv_check> = xsdbool( lv_exists = abap_true OR ( p_uninst = abap_false AND ls_repo-optional = abap_false ) ).
       ELSEIF p_inst = abap_true AND ls_repo-optional = abap_false.
         <lv_check> = abap_true.
       ENDIF.
@@ -1568,7 +1581,19 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_state) = lo_kit->kit_state( ).
     IF lv_state IS NOT INITIAL.
       gv_kit_state = 'O'.
-      t_kitnew = '@0S@ A newer kit is available on GitHub:'.
+      " name what is new (#92 K42): the version, or the branch when only the state of a version changed
+      DATA(lv_new) = ``.
+      LOOP AT lo_kit->mt_kit_src INTO DATA(lv_line) WHERE table_line CS 'c_version TYPE string VALUE `'.
+        lv_new = segment( val = CONV string( lv_line ) index = 2 sep = '`' ).
+        EXIT.
+      ENDLOOP.
+      zcl_aik_descriptor=>split_raw_url( EXPORTING i_url    = lo_kit->kit_src_url( )
+                                         IMPORTING e_branch = DATA(lv_branch) ).
+      t_kitnew = COND #( WHEN lv_new IS NOT INITIAL AND lv_new <> c_version
+                         THEN |@0S@ Newer kit on GitHub: { c_version } -> { lv_new }|
+                         WHEN lv_branch IS NOT INITIAL AND lv_branch <> `main`
+                         THEN |@0S@ Kit { c_version } changed on GitHub ({ lv_branch })|
+                         ELSE |@0S@ Kit { c_version } changed on GitHub| ).
     ELSEIF lo_kit->mv_kit_error IS NOT INITIAL.
       gv_kit_state = 'E'.
       t_kitnew = 'Kit version not checked (GitHub not reachable)'.
@@ -1715,7 +1740,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Removes the selected repositories in reverse order: launchpad content first, then all ` &&
                   `objects including table data (abapGit purge), the empty packages and the abapGit ` &&
                   `registration. The launchpad and SU24 content of the installation descriptor is deleted first ` &&
-                  `- in the dialog by default up to the last Fiori step (role and assignment too; choose a lower ` &&
+                  `- in the dialog by default up to the last Fiori level (role and assignment too; choose a lower ` &&
                   `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
                   `shows per repository whether it is installed (objects in its package tree); the installed ones ` &&
                   `are selected. A real uninstall in the dialog asks for confirmation once.`.
@@ -1795,7 +1820,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `assignment are left to the role administration.`.
         lv_transport = `In the request P_TRKORR.`.
       WHEN 'P_LPBAS' OR 'P_LPUSR'.
-        lv_what = `Fiori apps of the installation descriptor up to step Basis (P_LPBAS) or My user (P_LPUSR) of ` &&
+        lv_what = `Fiori apps of the installation descriptor up to level Basis (P_LPBAS) or My user (P_LPUSR) of ` &&
                   `the app deployer, for all apps: after step Developer it creates or extends the role P_ROLE ` &&
                   `(proposal launchpad.role, description launchpad.roleDescription) with the technical catalog(s) ` &&
                   `and the SU24 authorizations, generates the profile, fills the business catalog P_BCAT ` &&

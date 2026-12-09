@@ -88,6 +88,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   contract, enhancement spot `ZAIK_DEPLOYMENT_DESCRIPTORS`, interfaces `ZIF_AIK_*`). Nothing uses it any more: uninstall
   it in abapGit (or delete the package with its objects in SE80) after checking that no own code implements the spot
   or refers to `ZIF_AIK_*`.
+- Selection screen (#92 K42): the kit line names the new version (or "changed" with the branch); back from the
+  result list the URL is loaded again, so Execute is offered; repositories show their installed state in install
+  mode too, installed ones are preselected; no doubled "required/optional" in the labels; Fiori apps "up to level"
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
