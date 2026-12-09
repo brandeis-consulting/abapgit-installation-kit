@@ -4973,7 +4973,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       add( i_prio = 1 i_kind = c_struct i_category = 'PKG_MISSING' i_object = 'DEVC'
            i_name = CONV #( ls_exp-devclass ) i_devclass = ls_exp-parentcl
-           i_info = |Package of the descriptor structure missing { COND string( WHEN ls_exp-parentcl IS INITIAL
+           i_info = |Package { ls_exp-devclass } of the descriptor structure missing { COND string( WHEN ls_exp-parentcl IS INITIAL
                                                                                  THEN `(without parent)`
                                                                                  ELSE |below { ls_exp-parentcl }| ) }: | &&
                     |create it before pulling the repositories|
