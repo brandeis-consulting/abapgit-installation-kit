@@ -1144,7 +1144,7 @@ CLASS lcl_kit DEFINITION FINAL.
     "! text or nothing. Robust against a package an earlier step left changed or locked in the buffer
     METHODS package_api_change IMPORTING i_pack TYPE devclass is_data TYPE scompkdtln is_sign TYPE scompksign
                                RETURNING VALUE(r) TYPE string.
-    CLASS-METHODS count_objects RETURNING VALUE(r) TYPE i.
+    METHODS count_objects RETURNING VALUE(r) TYPE i.
     CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
 ENDCLASS.
 
