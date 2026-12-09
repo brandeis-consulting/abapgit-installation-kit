@@ -1506,7 +1506,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
     " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load (Marcel, #92 K34). Enter
     " still counts as Load
-    IF gv_kit_state = 'O' AND sy-batch = abap_false AND sy-calld = abap_false.
+    IF gv_kit_state = 'O' AND sy-batch = abap_false.
       IF sscrfields-ucomm = 'KITUPD'.
         kit_update_restart( ).    " back here only when the update failed - the screen stays locked
         RETURN.
@@ -1536,7 +1536,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " (SUBMIT and jobs pass S_REPO instead). Load again after the URL or the destination changed,
     " and only a readable descriptor allows a run (Marcel, #92 K25)
     IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND screen_ready( ) = abap_false
-       AND sy-batch = abap_false AND sy-calld = abap_false.
+       AND sy-batch = abap_false.
       MESSAGE `Press Load first: it reads the installation descriptor of the URL and fills the fields` TYPE 'E'.
     ENDIF.
     " a real run in a root package with change recording needs a request: every change is recorded
@@ -1555,19 +1555,22 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     " uninstall in the dialog: at least one repository checked (#92 K24)
-    IF p_uninst = abap_true AND sy-batch = abap_false AND sy-calld = abap_false AND p_nodisp = abap_false
+    IF p_uninst = abap_true AND sy-batch = abap_false AND p_nodisp = abap_false
        AND p_r1 = abap_false AND p_r2 = abap_false AND p_r3 = abap_false AND p_r4 = abap_false
        AND p_r5 = abap_false AND p_r6 = abap_false AND p_r7 = abap_false AND p_r8 = abap_false.
       MESSAGE `Uninstall: check the repositories to remove` TYPE 'E'.
     ENDIF.
-    " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters)
+    " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters). Not
+    " SY-CALLD: the restart after "Update kit" (SUBMIT VIA SELECTION-SCREEN) and SA38 set it, and the
+    " popup did not come (Marcel, #92 K45: „eine sicherheitsabfrage habe ich nicht gesehen“) - a SUBMIT
+    " without the screen has no function code and ends at the CHECK above
     IF p_uninst = abap_true AND p_test = abap_false AND p_nodisp = abap_false
-       AND sy-batch = abap_false AND sy-calld = abap_false.
+       AND sy-batch = abap_false.
       confirm_uninstall( ).
     ENDIF.
     " a big real run in the dialog: offer the background (#92 K43)
     IF sscrfields-ucomm = 'ONLI' AND p_test = abap_false AND p_nodisp = abap_false
-       AND sy-batch = abap_false AND sy-calld = abap_false.
+       AND sy-batch = abap_false.
       offer_background( ).
     ENDIF.
   ENDMETHOD.
