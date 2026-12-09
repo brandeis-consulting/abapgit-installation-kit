@@ -245,8 +245,6 @@
 *&                depends on them
 *&  KIT_DESCRIPTOR the kit's own descriptor is not readable: only the
 *&                kit's repository is updated (warning)
-*&  KIT_WAITING   the former package ZAIK is registered with the same
-*&                repository: KIT_UPDATE after UNINST_AIK
 *&
 *& Deployment data (launchpad app, SU24 values) comes only from the
 *& installation descriptor, keys apps (per service binding) and
@@ -296,12 +294,6 @@
 *&  CONTENT       which objects have deployment data (every run)
 *&  CONTENT_ERROR content that cannot be created (e.g. an app in a
 *&                catalog the descriptor does not name; app deployer)
-*& Clean-up of earlier kit versions:
-*&  UNINST_AIK    package ZAIK (contract of the former BAdI deployment
-*&                descriptors) still installed: deleted with its objects
-*&                and abapGit registration (CRITICAL, abapGit API, in
-*&                P_TRKORR); only a hint while objects outside ZAIK still
-*&                use it (BAdI implementations, references to ZIF_AIK_*)
 *& Basis steps (optional: P_LPBAS or P_LPUSR): the app deployer runs
 *& its steps Basis and My user as well (uninstall: UNINST_LP reverses
 *& them - assignment, the role if the deployer created it,
@@ -771,10 +763,6 @@ CLASS lcl_kit DEFINITION FINAL.
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
                c_version TYPE string VALUE `0.2.0`,   " Beta
-               " package of the former BAdI contract (enhancement spot ZAIK_DEPLOYMENT_DESCRIPTORS,
-               " interfaces ZIF_AIK_*) that earlier kit versions installed - removed by UNINST_AIK
-               c_aik_package TYPE devclass VALUE 'ZAIK',
-               c_aik_spot    TYPE enhspotname VALUE 'ZAIK_DEPLOYMENT_DESCRIPTORS',
                c_memory  TYPE c LENGTH 30 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_open    TYPE c LENGTH 4 VALUE '@5C@',
                c_done    TYPE c LENGTH 4 VALUE '@5B@',
@@ -902,10 +890,6 @@ CLASS lcl_kit DEFINITION FINAL.
     " content from the installation descriptor (keys apps, jobCatalogs): launchpad and SU24
     METHODS read_descriptors.
     METHODS content_root RETURNING VALUE(r) TYPE devclass.
-    " package ZAIK of earlier kit versions (former BAdI contract): users outside ZAIK, removal
-    METHODS find_aik_package.
-    METHODS aik_users RETURNING VALUE(rt) TYPE string_table.
-    METHODS uninstall_aik IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS content RETURNING VALUE(rs) TYPE ty_content.
     METHODS content_of IMPORTING i_root     TYPE devclass
                        EXPORTING es_content TYPE ty_content
@@ -1723,8 +1707,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Checks the installation against the installation descriptor and the GitHub repositories, then ` &&
                   `installs what is missing, updates what differs (pull) and repairs what partial pulls left ` &&
                   `behind. An installation is a repair of an empty system. The repositories are the check ` &&
-                  `boxes above (after Load); a real run executes the SAFE steps. Package ZAIK of earlier kit ` &&
-                  `versions (former BAdI contract) is deleted when nothing outside it uses it (UNINST_AIK, CRITICAL).`.
+                  `boxes above (after Load); a real run executes the SAFE steps.`.
         lv_critical = `The mode itself no. CRITICAL steps (column RISK) run only with "Run all steps" (P_FULL) or a click on the row.`.
         lv_reversible = `Per step - column EXPLAIN of the result list.`.
         lv_transport = `Every change is recorded in the request (field "Record changes in request").`.
@@ -2739,9 +2722,6 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = `Object checks follow once packages and installation are in order (a real run does that by itself)` ).
     ENDIF.
 
-    " clean-up of earlier kit versions: package ZAIK (former BAdI contract), outside the project tree
-    find_aik_package( ).
-
     SORT mt_issues BY prio kind category object obj_name.
     DELETE ADJACENT DUPLICATES FROM mt_issues COMPARING prio kind category object obj_name.
   ENDMETHOD.
@@ -3218,8 +3198,6 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'KIT_DESCRIPTOR' THEN `Warning: the kit's own descriptor could not be read, or a tool in it has no URL or no ` &&
                                  `local package ($...). Only the kit's repository is updated; without the app deployer the ` &&
                                  `launchpad and SU24 steps wait (DEPLOYER).`
-      WHEN 'KIT_WAITING'    THEN `Hint only: the former package ZAIK is registered in abapGit with the kit's repository - ` &&
-                                 `a pull there would put the tools into ZAIK. KIT_UPDATE follows after UNINST_AIK.`
       WHEN 'LP_CATALOG'     THEN `Via the app deployer (ZAFD_APP_DEPLOYER): ` &&
                                  `creates the technical catalog (UIAC) with SAP's launchpad API CL_SUI_TM_CAT_WRITER ` &&
                                  `in the Standard ABAP package for Fiori and authorization content (P_FACNAC), recorded in P_TRKORR - a ` &&
@@ -3270,18 +3248,6 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'CONTENT_ERROR'  THEN `Hint only: content of the installation descriptor cannot be created, e.g. an app in a ` &&
                                  `missing catalog that the descriptor does not name (launchpad.catalogs), or the app ` &&
                                  `deployer reports invalid content. Its content is not created - correct the descriptor.`
-      WHEN 'UNINST_AIK'     THEN `CRITICAL: deletes package ZAIK of earlier kit versions - the contract of the former ` &&
-                                 `BAdI deployment descriptors (enhancement spot ZAIK_DEPLOYMENT_DESCRIPTORS, interfaces ` &&
-                                 `ZIF_AIK_*), no longer needed: the deployment data comes from the installation ` &&
-                                 `descriptor. Only offered when nothing outside ZAIK uses it (BAdI implementations of ` &&
-                                 `the spot, references to ZIF_AIK_*); otherwise a hint that names the users - remove ` &&
-                                 `those first. Same steps as an uninstall of a repository: abapGit purge of the ` &&
-                                 `objects (or the abapGit delete passes if ZAIK is not registered), deletion of the ` &&
-                                 `empty package (TADIR entries with deletion flag of the open request removed ` &&
-                                 `directly) and of the abapGit registration (local). The deletions are recorded in ` &&
-                                 `P_TRKORR - a transport deletes ZAIK in the follow-on systems too. Long-term: the ` &&
-                                 `projects no longer depend on any object of the kit. Not reversible ` &&
-                                 `except by a new installation from the Git history of abapgit-installation-kit.`
       WHEN 'UNINST_LP'      THEN `CRITICAL (uninstall): deletes the launchpad apps that the installation descriptor ` &&
                                  `defines for the repository and the catalogs only they use (SAP launchpad API, recorded in ` &&
                                  `P_TRKORR) and the SU24 values of its applications (SU24 API CL_SU2X_API, recorded ` &&
@@ -4486,15 +4452,6 @@ CLASS lcl_kit IMPLEMENTATION.
     " KIT_UPDATE: the kit's tools (repositories of its own descriptor) in local packages below $TMP
     CHECK p_kitupd = abap_true OR p_kitonl = abap_true.
     CHECK abapgit_installed( ) = abap_true.
-    " the former package ZAIK is registered with the same repository: abapGit would pull the tools
-    " into it - remove it first (UNINST_AIK)
-    IF p_kitpkg <> c_aik_package AND package_exists( c_aik_package ) = abap_true
-       AND repo_registered( c_aik_package ) = abap_true.
-      add( i_prio = 3 i_kind = c_install i_category = 'KIT_WAITING' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
-           i_info = |{ p_kitpkg } waits for UNINST_AIK: package { c_aik_package } is registered in abapGit with the | &&
-                    |kit's repository| ).
-      RETURN.
-    ENDIF.
     DATA(lt_tools) = kit_tools( ).
     IF mv_tools_error IS NOT INITIAL.
       add( i_prio = 3 i_kind = c_install i_category = 'KIT_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
@@ -4646,128 +4603,6 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD content_root.
     " package tree of the content: the root package
     r = p_all.
-  ENDMETHOD.
-
-
-  METHOD find_aik_package.
-    " package ZAIK of earlier kit versions (contract of the former BAdI deployment descriptors): the
-    " deployment data comes from the installation descriptor now. ZAIK goes, but only when nothing
-    " outside it uses it any more (BAdI implementations, references to ZIF_AIK_*) - in doubt a hint
-    DATA(lv_name)  = CONV sobj_name( c_aik_package ).
-    IF package_exists( c_aik_package ) = abap_false.
-      " the package is gone, but an earlier deletion left its directory entry R3TR DEVC ZAIK (#77,
-      " found on 2023 and 2025): it blocks a package of that name - removed like any orphaned entry,
-      " unless an open request still records the deletion (then the release removes it)
-      SELECT SINGLE @abap_true FROM tadir
-        WHERE pgmid = 'R3TR' AND object = 'DEVC' AND obj_name = @lv_name
-        INTO @DATA(lv_orphan).
-      CHECK lv_orphan = abap_true.
-      SELECT SINGLE h~trkorr FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
-        WHERE e~pgmid = 'R3TR' AND e~object = 'DEVC' AND e~obj_name = @lv_name
-          AND h~trstatus IN ( 'D', 'L' )
-        INTO @DATA(lv_open).
-      add( i_kind = c_git i_category = 'ORPHAN_TADIR' i_object = 'DEVC' i_name = lv_name
-           i_devclass = c_aik_package
-           i_info = COND #( WHEN lv_open IS NOT INITIAL
-                            THEN |Package { c_aik_package } of earlier kit versions is gone, its TADIR entry is | &&
-                                 |locked in open request { lv_open } (it records the deletion): release that request | &&
-                                 |(SE09), the next run removes the entry - nothing to do before|
-                            ELSE |Package { c_aik_package } of earlier kit versions is gone (no TDEVC), its TADIR | &&
-                                 |entry is left over| )
-           i_action = COND #( WHEN lv_open IS INITIAL THEN 'Delete TADIR entry' ) ).
-      RETURN.
-    ENDIF.
-    DATA(lt_users) = aik_users( ).
-    IF lt_users IS NOT INITIAL.
-      DATA(lt_show) = VALUE string_table( FOR lv_user IN lt_users FROM 1 TO 10 ( lv_user ) ).
-      add( i_kind = c_install i_category = 'UNINST_AIK' i_object = 'DEVC' i_name = lv_name
-           i_devclass = c_aik_package i_warn = abap_true
-           i_info = |Package { c_aik_package } (former BAdI contract of the kit) is still used by | &&
-                    |{ lines( lt_users ) } object(s) ({ concat_lines_of( table = lt_show sep = `, ` ) }| &&
-                    |{ COND string( WHEN lines( lt_users ) > 10 THEN `, ...` ) }): remove those first, | &&
-                    |then the next run deletes { c_aik_package }| ).
-      RETURN.
-    ENDIF.
-    IF abapgit_installed( ) = abap_false.
-      add( i_kind = c_install i_category = 'UNINST_AIK' i_object = 'DEVC' i_name = lv_name
-           i_devclass = c_aik_package i_warn = abap_true
-           i_info = |Package { c_aik_package } of earlier kit versions is no longer needed - deleting it needs | &&
-                    |the abapGit developer version| ).
-      RETURN.
-    ENDIF.
-    DATA(lv_registered) = repo_registered( c_aik_package ).
-    add( i_kind = c_install i_category = 'UNINST_AIK' i_object = 'DEVC' i_name = lv_name i_devclass = c_aik_package
-         i_info = |Package { c_aik_package } of earlier kit versions (contract of the former BAdI deployment | &&
-                  |descriptors, { lines( release_content( c_aik_package ) ) } object(s)| &&
-                  |{ COND string( WHEN lv_registered = abap_true THEN `, registered in abapGit` ) }) is no longer | &&
-                  |needed - nothing outside it uses it, the deployment data comes from the installation descriptor|
-         i_action = |Delete package { c_aik_package } (abapGit)| ).
-  ENDMETHOD.
-
-
-  METHOD aik_users.
-    " objects outside package ZAIK that still use it: enhancement implementations (ENHO) with BAdI
-    " implementations of its enhancement spot (BADIIMPL_ENH) and programs, classes and interfaces
-    " that refer to its interfaces ZIF_AIK_* (where-used index WBCROSSGT; the main program of a
-    " class or interface include is the name before the '=' padding). Unknown package = a user
-    SELECT DISTINCT enhname FROM badiimpl_enh WHERE spotname = @c_aik_spot INTO TABLE @DATA(lt_enho).
-    LOOP AT lt_enho INTO DATA(ls_enho).
-      DATA(lv_enho) = CONV sobj_name( ls_enho-enhname ).
-      SELECT SINGLE devclass FROM tadir
-        WHERE pgmid = 'R3TR' AND object = 'ENHO' AND obj_name = @lv_enho
-        INTO @DATA(lv_enho_package).
-      IF sy-subrc <> 0 OR lv_enho_package <> c_aik_package.
-        APPEND |ENHO { lv_enho }| TO rt.
-      ENDIF.
-      CLEAR lv_enho_package.
-    ENDLOOP.
-
-    SELECT DISTINCT include FROM wbcrossgt
-      WHERE otype = 'TY' AND name LIKE 'ZIF#_AIK#_%' ESCAPE '#'
-      INTO TABLE @DATA(lt_includes).
-    LOOP AT lt_includes INTO DATA(ls_include).
-      DATA(lv_include) = CONV string( ls_include-include ).
-      DATA(lv_main) = CONV sobj_name( segment( val = lv_include index = 1 sep = '=' ) ).
-      SELECT SINGLE devclass FROM tadir
-        WHERE pgmid = 'R3TR' AND object IN ( 'CLAS', 'INTF', 'PROG' ) AND obj_name = @lv_main
-        INTO @DATA(lv_main_package).
-      IF sy-subrc <> 0 OR lv_main_package <> c_aik_package.
-        APPEND |{ lv_main }| TO rt.
-      ENDIF.
-      CLEAR lv_main_package.
-    ENDLOOP.
-    SORT rt.
-    DELETE ADJACENT DUPLICATES FROM rt.
-  ENDMETHOD.
-
-
-  METHOD uninstall_aik.
-    " the same steps as an uninstall of a repository (UNINST_OBJ, UNINST_PKG, UNINST_REPO): abapGit
-    " purge of the objects (abapGit delete passes if ZAIK is not registered), the empty package, then
-    " a registration that is left - every deletion recorded in P_TRKORR
-    DATA(lv_name) = CONV sobj_name( c_aik_package ).
-    " read again right before the deletion: a user may have come since the detection
-    DATA(lt_users) = aik_users( ).
-    IF lt_users IS NOT INITIAL.
-      r = fail( |ERROR: { c_aik_package } is used by { concat_lines_of( table = lt_users sep = `, ` ) } - nothing deleted| ).
-      RETURN.
-    ENDIF.
-    IF i_test = abap_true.
-      r = |{ purge_repo( i_name = lv_name i_test = abap_true ) }; then the empty package and the abapGit | &&
-          |registration|.
-      RETURN.
-    ENDIF.
-    r = purge_repo( i_name = lv_name i_test = abap_false ).
-    IF mv_failed = abap_true OR ( package_exists( c_aik_package ) = abap_true
-                         AND release_content( c_aik_package ) IS NOT INITIAL ).
-      RETURN.    " objects left: the next round goes on
-    ENDIF.
-    IF package_exists( c_aik_package ) = abap_true.
-      r = |{ r } / { delete_packages( i_name = lv_name i_test = abap_false ) }|.
-    ENDIF.
-    IF mv_failed = abap_false AND repo_registered( c_aik_package ) = abap_true.
-      r = |{ r } / { unregister_repo( i_name = lv_name i_test = abap_false ) }|.
-    ENDIF.
   ENDMETHOD.
 
 
@@ -7196,8 +7031,6 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = delete_packages( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_REPO'.
         lv_result = unregister_repo( i_name = cs_issue-obj_name i_test = i_test ).
-      WHEN 'UNINST_AIK'.
-        lv_result = uninstall_aik( i_test ).
       WHEN 'PKG_RECORD'.
         lv_result = create_record_package( i_name = cs_issue-obj_name i_repo = cs_issue-devclass i_test = i_test ).
       WHEN 'TADIR_STALE'.

@@ -83,6 +83,11 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   become one row (details list them); a test run without steps shows no `NO_REQUEST` warning; `REPO_I18N` is
   information, not a green check; `LOCK_FOREIGN` is now `LOCKED_IN_REQ` and says "your request" for the own one;
   a repository left out says that it stays as it is
+- The kit no longer knows package `ZAIK` (`UNINST_AIK`, `KIT_WAITING`, the `ORPHAN_TADIR` check for it).
+  **If you installed from `main` between 2026-11-30 and 2026-12-03:** that state installed package `ZAIK` (BAdI
+  contract, enhancement spot `ZAIK_DEPLOYMENT_DESCRIPTORS`, interfaces `ZIF_AIK_*`). Nothing uses it any more: uninstall
+  it in abapGit (or delete the package with its objects in SE80) after checking that no own code implements the spot
+  or refers to `ZIF_AIK_*`.
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
