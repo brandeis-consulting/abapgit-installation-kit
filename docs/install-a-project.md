@@ -27,11 +27,12 @@ The screen has the blocks **Project**, **Mode**, **Execution** and **Fiori apps*
 is critical, reversible and transported.
 
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
-   then **Load** (or Enter). Until then, and again after the URL changed, all other fields
+   then **Load** (or Enter). Until then, and again after the URL or the destination changed, all other fields
    are read-only and Execute is not offered. The kit reads the installation descriptor and shows one check box per
    repository:
    required ones are always installed, check the optional ones you want (e.g. demos). For a private repository
-   abapGit asks for your GitHub login once per session ([private repositories](private-repositories.md)).
+   the field **Private repo: SM59 destination** appears right below the URL when the descriptor cannot be read
+   without it ([one-time setup](private-repositories.md)); for a public repository it stays hidden.
 2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
    of an older version – it is always the same run.
 3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content
@@ -87,9 +88,10 @@ Update or repair later: the same run again.
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
-ones are checked. A required repository goes only with the whole project: checking one checks all, unchecking
-one unchecks all required ones (then only optional ones, e.g. demos, are removed); a repository that depends on a
-removed one goes as well (row `UNINST_ADDED`). With one repository the box cannot be changed. A real uninstall
+ones are checked. The required repositories are the project you chose: they are always removed (checked,
+read-only); optional ones can be left out, and a repository that depends on a removed one goes as well (row
+`UNINST_ADDED`). To remove only optional parts (e.g. the demos), uninstall them with their own repository URL, if
+they have an installation descriptor. A real uninstall
 asks for confirmation first. A project whose installation descriptor says
 `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 

@@ -79,5 +79,5 @@ sandboxes and development systems you own.
   run log
 - [abapGit developer version](docs/abapgit-developer-version.md) – once per system
 - [Make your project installable](docs/make-your-project-installable.md) – steps and installation descriptor
-- [Private repositories](docs/private-repositories.md) – login through abapGit, dialog runs only
+- [Private repositories](docs/private-repositories.md) – one-time setup per system
 - [Problems the kit solves](docs/problems-it-solves.md)

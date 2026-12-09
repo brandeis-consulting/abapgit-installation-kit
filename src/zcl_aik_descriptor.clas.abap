@@ -466,7 +466,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       e_error = |{ i_what } not found: HTTP { lv_code } { lv_reason } for { i_url }| &&
                 COND string( WHEN i_what = `Installation descriptor`
                              THEN | - the repository needs installer/installation-descriptor.json on branch main | &&
-                                  |(private repository: run in dialog, abapGit asks for the GitHub login)| ).
+                                  |(private repository: SM59 destination with a GitHub token in P_GITDST)| ).
       CLEAR e_json.
     ENDIF.
   ENDMETHOD.

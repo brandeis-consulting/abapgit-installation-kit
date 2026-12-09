@@ -65,12 +65,16 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 * `SUMMARY_MORE` says how the descriptor was read (HTTPS, or abapGit with the login through the destination or
   abapGit's user exit); in a test run it names the requests a real run would use, and a customizing request that
   the client does not need. The window title of the list fits its 70 characters (#92 K36)
-! Uninstall: a required repository goes only with the whole project, a repository that depends on a removed one
-  goes as well (`UNINST_ADDED`), one repository cannot be unchecked. The customizing request for roles is shown
+! Uninstall: the required repositories are the project and are always removed (checked, read-only); only optional
+  ones can be left out, and a repository that depends on a removed one goes as well (`UNINST_ADDED`). To remove only
+  e.g. the demos, uninstall the demo repository with its own URL (if it has a descriptor). The customizing request for roles is shown
   only in a client that records customizing changes (#92 K37)
-- Private repositories: the kit no longer creates abapGit's user exit (it applies to every user) - abapGit asks for
-  the GitHub login itself, dialog runs only. An exit kit 0.1 created is offered for deletion (`GIT_EXIT_DEL`,
-  CRITICAL); `P_GITDST`, `GIT_DEST` and `GIT_EXIT` are gone (#92 K39)
+! Private repositories: abapGit's user exit `ZCL_ABAPGIT_USER_EXIT` holds no destination and no repository list any
+  more - a run of the kit passes both in its ABAP memory, so the exit routes only that run. The destination field is a
+  real input per run; without it a private repository stops with a clear row (#92 K39).
+  **If you installed a private project from `main` before 0.2:** that exit has the destination fixed in the class
+  (`C_DESTINATION`) and routes its repositories for every abapGit user. The kit shows a warning: delete the class
+  in SE24, the next run with a destination creates the current one.
 - Result list: a headline row `PLAN_WHAT` says what the run installs or deletes (repositories with their number of
   objects, apps, catalogs, business catalog, role with user assignments); the summary row starts with the next
   action (and names what the CRITICAL steps do), the row counts moved to its details; rows about the kit itself come
