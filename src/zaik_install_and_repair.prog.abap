@@ -378,6 +378,9 @@ SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
     SELECTION-SCREEN COMMENT 1(57) t_kitnew MODIF ID kit.
     SELECTION-SCREEN PUSHBUTTON 59(20) b_kitupd USER-COMMAND kitupd MODIF ID kup.
   SELECTION-SCREEN END OF LINE.
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(79) t_kitrun MODIF ID kit.    " the last run of the kit (#92 K51)
+  SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK bk.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
@@ -633,6 +636,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
     "! the kit against GitHub at the screen start, short timeout, never blocking (#92 K40)
     CLASS-METHODS kit_screen.
+    "! the line "Last run" of the kit block: also a background run started from here (#92 K51)
+    CLASS-METHODS screen_last_run.
     "! button "Update kit": the kit-only run (KIT_UPDATE), then the report again on the new version
     CLASS-METHODS kit_update_restart.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
@@ -1291,6 +1296,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
     " offers no Execute (#92 K42)
     kit_screen( ).    " first: an outdated kit locks the screen
+    screen_last_run( ).
     IF gv_started = abap_false.
       gv_started = abap_true.
       " the result of "Update kit" that restarted the report (#92 K44), else why the check failed
@@ -1590,6 +1596,33 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD screen_last_run.
+    " every PBO (Enter refreshes): the newest run in this client - running or finished, its verdict, the
+    " background job; Marcel, #92 K51: after "Background" the way to the result
+    SELECT run_mode, test_run, started_at, finished_at, verdict, run_user, job_name
+      FROM zaik_run
+      ORDER BY started_at DESCENDING
+      INTO @DATA(ls_run) UP TO 1 ROWS.
+    ENDSELECT.
+    IF sy-subrc <> 0.
+      t_kitrun = 'Last run: none yet'.
+      RETURN.
+    ENDIF.
+    CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
+    t_kitrun = |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `@5D@`
+                               WHEN ls_run-verdict = 'R' THEN `@5C@`
+                               WHEN ls_run-verdict = 'Y' THEN `@5D@`
+                               ELSE `@5B@` ) }| &&
+               |Last run: { lv_date DATE = USER } { lv_time TIME = USER } { to_lower( ls_run-run_mode ) }| &&
+               |{ COND string( WHEN ls_run-test_run = abap_true THEN ` (test)` ) } by { ls_run-run_user }| &&
+               |{ COND string( WHEN ls_run-job_name IS NOT INITIAL THEN |, job { ls_run-job_name }| ) } - | &&
+               |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter refreshes)`
+                               WHEN ls_run-verdict = 'R' THEN `errors`
+                               WHEN ls_run-verdict = 'Y' THEN `steps open`
+                               ELSE `fine` ) }|.
+  ENDMETHOD.
+
+
   METHOD screen_plan_size.
     CLEAR: e_objects, e_new, et_names.
     DATA(lt_repos) = zcl_aik_descriptor=>gs-repositories.
@@ -1617,12 +1650,14 @@ CLASS lcl_kit IMPLEMENTATION.
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
         titlebar              = 'abapGit Installation Kit'
+        " short (Marcel, #92 K51): the size, the advice, where the result is
         text_question         = COND string( WHEN p_uninst = abap_true
-                                  THEN |This run deletes { lv_objects } objects. |
-                                  ELSE |This run installs { concat_lines_of( table = lt_new sep = `, ` ) }. | ) &&
-                                `In the dialog a long step can hit the time limit of the dialog; a background job has ` &&
-                                `none (result: run log ZAIK_RUN, or this report's list via SM37). Run in background?`
-        text_button_1         = 'In background'
+                                  THEN |Large run: deletes about { lv_objects } objects. |
+                                  ELSE |Large run: installs { lines( lt_new ) } repositories | &&
+                                       |({ concat_lines_of( table = lt_new sep = `, ` ) }). | ) &&
+                                |Run in background (recommended, no time limit)? The result: line "Last run" | &&
+                                |on this screen, or SM37, job { sy-cprog }.|
+        text_button_1         = 'Background'
         text_button_2         = 'Here'
         default_button        = '1'
         display_cancel_button = abap_true
