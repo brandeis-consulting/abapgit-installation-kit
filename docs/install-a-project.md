@@ -35,7 +35,11 @@ is critical, reversible and transported.
 3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content
    and SU24 values all go into it, so a transport landscape gets the same state.
 4. **Fiori apps – deploy up to step:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
-   (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you).
+   (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
+   Basis or My user, the field **Customizing request for roles** appears: the role is client customizing, so its
+   changes go into a customizing request – required when the client records customizing changes (SCC4), otherwise
+   the run stops (`NO_ROLE_REQ`). The business catalog stays local in this client (no request, repeat it in every
+   client); the user assignment is user master data and is never transported.
 5. **Test run – change nothing** (default; it only writes its [run log](#run-log)), F8. The list starts with a plan (repositories, catalogs, apps, job
    catalogs) and shows every step: what it would do, whether it is critical, reversible and transported.
 6. **Run it:** choose one and press F8 again.
@@ -73,7 +77,8 @@ ones are checked. A real uninstall asks for confirmation first. A project whose 
 
 - Removes the repositories in reverse order, and before them what would be left behind: scheduled jobs that run
   their code and their application logs in this client, and the launchpad content the kit created (role and
-  assignment too, unless you choose a lower Fiori step).
+  assignment too, unless you choose a lower Fiori step; the role deletion goes into the customizing request for
+  roles).
 - Authorization objects that a role still uses stay (warning `UNINST_AUTH`). The kit itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay –

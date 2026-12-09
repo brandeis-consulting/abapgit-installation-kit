@@ -85,6 +85,10 @@
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
 *&                recording): stop before anything is changed
+*&  NO_ROLE_REQ   Basis steps (P_LPBAS/P_LPUSR) with a role P_ROLE, the client
+*&                records customizing changes (T000) and no customizing
+*&                request P_RLTRK - or P_RLTRK is no modifiable customizing
+*&                request: stop before anything is changed (#92 K21)
 *&  FAC_MISSING   Fiori and authorization content (G4BA, SUSH, ...) in a
 *&                repository tree and no package for it in the descriptor
 *&                (fioriAuthContent): abapGit would delete it on the next
@@ -439,7 +443,7 @@ SELECTION-SCREEN END OF BLOCK b2.
 " Fiori apps of the installation descriptor: up to which step of the app deployer (for all apps)
 SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b03.
   SELECTION-SCREEN BEGIN OF LINE.
-    PARAMETERS p_lpdev RADIOBUTTON GROUP lp DEFAULT 'X'.
+    PARAMETERS p_lpdev RADIOBUTTON GROUP lp DEFAULT 'X' USER-COMMAND lp.
     SELECTION-SCREEN COMMENT 3(75) t_lpdev FOR FIELD p_lpdev.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
@@ -449,6 +453,12 @@ SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b03.
   SELECTION-SCREEN BEGIN OF LINE.
     PARAMETERS p_lpusr RADIOBUTTON GROUP lp.
     SELECTION-SCREEN COMMENT 3(75) t_lpusr FOR FIELD p_lpusr.
+  SELECTION-SCREEN END OF LINE.
+  " roles are client customizing: their changes go into a customizing request (shown for Basis and My
+  " user; the business catalog stays local in this client, no request)
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(31) t_rltrk FOR FIELD p_rltrk MODIF ID rlt.
+    PARAMETERS p_rltrk TYPE trkorr MODIF ID rlt.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK b3.
 
@@ -481,7 +491,6 @@ PARAMETERS p_user TYPE xubname DEFAULT sy-uname NO-DISPLAY.
 PARAMETERS p_role TYPE agr_name NO-DISPLAY.
 PARAMETERS p_rolds TYPE c LENGTH 80 LOWER CASE NO-DISPLAY.
 PARAMETERS p_bcat TYPE c LENGTH 35 NO-DISPLAY.
-PARAMETERS p_rltrk TYPE trkorr NO-DISPLAY.
 " values of single repairs, the worklist tool (TO_WORKLIST) and the check after the installation
 " (VERIFY_UNIT, VERIFY_ATC)
 PARAMETERS p_target TYPE devclass NO-DISPLAY.
@@ -600,6 +609,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS apply_defaults IMPORTING i_proposals TYPE abap_bool.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
+    CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
     CLASS-METHODS screen_repo_state IMPORTING i_package TYPE devclass
                                     EXPORTING e_exists  TYPE abap_bool
                                               e_objects TYPE i.
@@ -828,6 +838,7 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
+    METHODS find_role_request.
     METHODS find_fac_missing.
     METHODS add IMPORTING i_prio     TYPE i DEFAULT 3
                           i_kind     TYPE string
@@ -1163,6 +1174,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_uninst = 'Uninstall (deletes objects and data)'.
     t_b02    = 'Execution'.
     t_trkorr = 'Record changes in request'.
+    t_rltrk  = 'Customizing request for roles'.
     t_test   = 'Test run - change nothing'.
     t_safe   = 'Run safe steps - critical ones wait for your click'.
     t_full   = 'Run all steps - including critical ones'.
@@ -1327,6 +1339,11 @@ CLASS lcl_kit IMPLEMENTATION.
         ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
+      " customizing request for roles: only for the steps Basis and My user
+      IF ls_screen-group1 = 'RLT' AND p_lpdev = abap_true.
+        ls_screen-active = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
       " uninstall mode: hidden when the descriptor says the project is not uninstalled with the kit
       IF lv_no_uninstall = abap_true AND ( ls_screen-name = 'P_UNINST' OR ls_screen-name = 'T_UNINST' ).
         ls_screen-active = 0.
@@ -1346,6 +1363,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ELSEIF sscrfields-ucomm = 'MODE'.
       gv_mode_click = abap_true.    " PBO sets the Fiori step of the new mode
       RETURN.
+    ELSEIF sscrfields-ucomm = 'LP'.
+      RETURN.    " Fiori step changed: PBO shows or hides the customizing request for roles
     ELSEIF sscrfields-ucomm IS INITIAL.
       gv_load = abap_true.    " Enter
     ENDIF.
@@ -1363,10 +1382,42 @@ CLASS lcl_kit IMPLEMENTATION.
         MESSAGE |Package { p_all } records changes: enter a request (or start a test run)| TYPE 'E'.
       ENDIF.
     ENDIF.
+    " ... and the role changes of the Basis steps need a customizing request (#92 K21)
+    IF p_test = abap_false.
+      DATA(lv_role_request) = role_request_problem( ).
+      IF lv_role_request IS NOT INITIAL.
+        MESSAGE |{ lv_role_request } (or start a test run)| TYPE 'E'.
+      ENDIF.
+    ENDIF.
     " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters)
     IF p_uninst = abap_true AND p_test = abap_false AND p_nodisp = abap_false
        AND sy-batch = abap_false AND sy-calld = abap_false.
       confirm_uninstall( ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD role_request_problem.
+    " the Basis steps create, change or delete the role P_ROLE (PFCG, client customizing, no package):
+    " when the client records customizing changes (T000-CCCORACTIV 1), they need a modifiable
+    " customizing request P_RLTRK - otherwise the transport landscape would not get the same roles.
+    " A client without automatic recording needs none (an entered request is still used)
+    CHECK p_lpdev = abap_false AND p_role IS NOT INITIAL.
+    IF p_rltrk IS INITIAL.
+      SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_recording).
+      IF lv_recording = '1'.
+        r = |Client { sy-mandt } records customizing changes: enter a customizing request for role { p_role } | &&
+            |(field "Customizing request for roles")|.
+      ENDIF.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE trfunction, trstatus FROM e070 WHERE trkorr = @p_rltrk INTO @DATA(ls_request).
+    IF sy-subrc <> 0.
+      r = |Customizing request for roles { p_rltrk } does not exist|.
+    ELSEIF ls_request-trfunction <> 'W'.
+      r = |Request { p_rltrk } is no customizing request (type { ls_request-trfunction }) - roles need one|.
+    ELSEIF ls_request-trstatus <> 'D' AND ls_request-trstatus <> 'L'.
+      r = |Customizing request { p_rltrk } is not modifiable (status { ls_request-trstatus })|.
     ENDIF.
   ENDMETHOD.
 
@@ -1545,8 +1596,15 @@ CLASS lcl_kit IMPLEMENTATION.
                   `deployer created it (else removes the catalogs from its menu).`.
         lv_critical = `Changes authorizations of users.`.
         lv_reversible = `In PFCG/SU01 and the Launchpad Content Manager.`.
-        lv_transport = `Role: in the customizing request for the role, if given. Business catalog: NOT ` &&
-                       `transported (repeat in every client).`.
+        lv_transport = `Role: in the customizing request P_RLTRK (field "Customizing request for roles", required ` &&
+                       `when the client records customizing changes). Business catalog: NOT transported, local in this ` &&
+                       `client (repeat in every client).`.
+      WHEN 'P_RLTRK'.
+        lv_what = `Customizing request for the role P_ROLE of the steps Basis and My user: creating, changing and ` &&
+                  `deleting the role (PFCG, client customizing without package) is recorded in it. Required for a real ` &&
+                  `run when the client records customizing changes (SCC4); must be a modifiable customizing request. ` &&
+                  `The business catalog P_BCAT is not recorded - it stays local in this client.`.
+        lv_transport = `Yes - this request transports the role.`.
       WHEN 'P_USER'.
         lv_what = `User whose authorizations for the apps are checked (APP_AUTH, read only) and who gets the role ` &&
                   `with the Basis steps.`.
@@ -2838,8 +2896,14 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
                                  `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), authorizations from the SU24 ` &&
                                  `default values merged with the existing ones, no * (fields without default value stay open), profile ` &&
-                                 `generated - PFCG APIs (PRGN_*, CL_PFCG_MENU_MODIFY), recorded in P_RLTRK if given (roles have no ` &&
-                                 `package). Long-term: users of the role can start the apps. Reversible: uninstall or PFCG.`
+                                 `generated - PFCG APIs (PRGN_*, CL_PFCG_MENU_MODIFY), recorded in the customizing request P_RLTRK (roles have ` &&
+                                 `no package; required when the client records customizing changes, NO_ROLE_REQ). Long-term: users of the role can start the apps. Reversible: uninstall or PFCG.`
+      WHEN 'NO_ROLE_REQ'    THEN `Stop (test run: warning): the steps Basis and My user create, change or delete the PFCG ` &&
+                                 `role P_ROLE - client customizing without package. When the client records customizing changes ` &&
+                                 `(SCC4), they need a modifiable customizing request in the field "Customizing request for roles" ` &&
+                                 `(P_RLTRK), so that the transport landscape gets the same role. Create one in SE09/SE10 or choose ` &&
+                                 `the step Developer (roles left to the role administration). The business catalog P_BCAT stays ` &&
+                                 `local in this client (no request). Nothing was changed.`
       WHEN 'ROLE_MISSING'   THEN `Hint only (app deployer): the role does not exist and its option "create if missing" is off.`
       WHEN 'ROLE_WAITING'   THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the technical catalog does not exist yet - the role ` &&
                                  `takes it once it exists; run again after LP_CATALOG.`
@@ -3469,8 +3533,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_test = abap_true.
       r = |Delete { lv_before } (launchpad API, SU24 API), record in { p_trkorr }| &&
           COND string( WHEN p_lpdev = abap_false
-                         THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer created it, references | &&
-                              |in business catalog { p_bcat } (deployer step Basis)| ).
+                         THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer created it (record in | &&
+                              |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) }), references | &&
+                              |in business catalog { p_bcat } (deployer step Basis, local in this client - no request)| ).
       RETURN.
     ENDIF.
     content_of( EXPORTING i_root = lv_package IMPORTING es_content = DATA(ls_content) ).
@@ -3683,6 +3748,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                      AND ls_row-category NP 'BCAT*' THEN p_facnac )
            i_info     = COND string( WHEN ls_row-category = 'LP_CATALOG'
                                      THEN |{ ls_row-info } (defined in { mv_content_sources })|
+                                     WHEN ls_row-category = 'BCAT_UPDATE'
+                                     THEN |{ ls_row-info } (local in client { sy-mandt }, no request)|
                                      ELSE ls_row-info )
            i_action   = ls_row-action ).
     ENDLOOP.
@@ -4388,7 +4455,21 @@ CLASS lcl_kit IMPLEMENTATION.
                       |(field "Record changes in request") or start a test run| ).
       ENDIF.
     ENDIF.
+    " the role changes of the Basis steps need a customizing request (#92 K21)
+    find_role_request( ).
     find_fac_missing( ).
+  ENDMETHOD.
+
+
+  METHOD find_role_request.
+    " NO_ROLE_REQ (install and uninstall): the Basis steps change the role P_ROLE - with a client that
+    " records customizing changes only with a customizing request P_RLTRK (#92 K21). Test run: warning
+    DATA(lv_role_request) = role_request_problem( ).
+    CHECK lv_role_request IS NOT INITIAL.
+    add( i_prio = COND #( WHEN p_test = abap_true THEN 2 ELSE 0 ) i_kind = c_struct i_category = 'NO_ROLE_REQ'
+         i_object = 'ACGR' i_name = CONV #( p_role ) i_warn = p_test
+         i_info = |{ lv_role_request }{ COND string( WHEN p_test = abap_true
+                                                    THEN ` - without it the real run stops` ) }| ).
   ENDMETHOD.
 
 
@@ -6727,6 +6808,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
     find_kit( ).
+    " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ, #92 K21)
+    find_role_request( ).
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
     ENDIF.
@@ -6893,7 +6976,8 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = lv_name
              " the role goes with the deployer's step Basis: the plan names it (#92 K20, quality 2025)
              i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
-                                          THEN |, role { p_role } with its user assignments if the deployer created it| ) } - deleted before the repository|
+                                          THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
+                                               |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the repository|
              i_action = 'Delete launchpad content (API)' ).
         find_deployer( c_uninst ).
         content_of( EXPORTING i_root = ls_repo-package IMPORTING es_content = DATA(ls_lp_content) ).
@@ -7011,7 +7095,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_root_launchpad IS NOT INITIAL.
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
-                                        THEN |, role { p_role } with its user assignments if the deployer created it| ) } - deleted before the rest|
+                                        THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
+                                               |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the rest|
            i_action = 'Delete launchpad content (API)' ).
       find_deployer( c_uninst ).
       RETURN.
@@ -8686,6 +8771,8 @@ AT SELECTION-SCREEN ON HELP-REQUEST FOR p_lpbas.
   lcl_kit=>show_help( 'P_LPBAS' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_lpusr.
   lcl_kit=>show_help( 'P_LPUSR' ).
+AT SELECTION-SCREEN ON HELP-REQUEST FOR p_rltrk.
+  lcl_kit=>show_help( 'P_RLTRK' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_r1.
   lcl_kit=>show_help( 'P_REPOS' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_r2.

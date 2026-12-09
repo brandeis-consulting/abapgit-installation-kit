@@ -26,6 +26,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! The root package is only the parent of the project's packages: an uninstall of all repositories, `FIORI_AUTH`,
   `PKG_OBSOLETE`, activation and deletion-flag repairs act only on the packages the installation descriptor names;
   objects directly in the root package and other packages below it stay untouched (#92 K20)
+* New field "Customizing request for roles" (`P_RLTRK`) for the Fiori steps Basis and My user: creating,
+  changing and deleting the role is recorded in it; required for a real run when the client records customizing
+  changes (`NO_ROLE_REQ`). The business catalog stays local in the client, as before (#92 K21)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 
