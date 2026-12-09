@@ -231,8 +231,10 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     es-uninstallable = xsdbool( lv_uninstallable <> `false` ).
     IF es-schema_version <> 1.
       e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
-    ELSEIF es-root_package IS INITIAL OR es-repositories IS INITIAL.
-      e_error = |Installation descriptor { e_source }: rootPackage or repositories missing|.
+    ELSEIF es-repositories IS INITIAL.
+      " rootPackage: no longer part of the contract (#92 K57) - the user chooses the root; an old
+      " descriptor that still names it is read, the key is ignored (the kit shows a hint)
+      e_error = |Installation descriptor { e_source }: repositories missing|.
     ELSEIF es-root_language_version IS NOT INITIAL
        AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
       e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
@@ -316,10 +318,11 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |packages: every entry needs name and parent|.
         RETURN.
       ENDIF.
-      " the root is chosen at installation (rootPackage is the default): a package below it names it ROOT
-      IF to_upper( condense( ls_package-parent ) ) = to_upper( condense( is_desc-root_package ) ).
-        r = |package { ls_package-name }: parent '{ ls_package-parent }' is the root package - write "ROOT" | &&
-            |(rootPackage is only the default, the user may choose another root)|.
+      " the root is chosen at installation: a package below it names it ROOT, never a root name (#92 K54)
+      IF is_desc-root_package IS NOT INITIAL
+         AND to_upper( condense( ls_package-parent ) ) = to_upper( condense( is_desc-root_package ) ).
+        r = |package { ls_package-name }: parent '{ ls_package-parent }' is the old rootPackage - write "ROOT" | &&
+            |and remove rootPackage (the user chooses the root package)|.
         RETURN.
       ENDIF.
       IF ls_package-language_version IS NOT INITIAL

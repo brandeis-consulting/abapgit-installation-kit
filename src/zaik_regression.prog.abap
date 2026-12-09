@@ -33,6 +33,9 @@ PARAMETERS p_url TYPE c LENGTH 132 LOWER CASE OBLIGATORY.
 PARAMETERS p_trkorr TYPE trkorr.
 " private repositories: SM59 destination with the GitHub token (the kit's P_GITDST)
 PARAMETERS p_gitdst TYPE rfcdest.
+" root package of the installation (the kit's P_ALL): needed to install, the descriptor names none
+" (#92 K57); empty: the kit finds where the project is installed
+PARAMETERS p_all TYPE devclass.
 PARAMETERS p_test RADIOBUTTON GROUP mode DEFAULT 'X'.
 PARAMETERS p_inst RADIOBUTTON GROUP mode.
 PARAMETERS p_uninst RADIOBUTTON GROUP mode.
@@ -70,6 +73,10 @@ CLASS lcl_regression IMPLEMENTATION.
         WRITE: / |Stopped: { lv_others } - start again when it has finished.|.
         RETURN.
       ENDIF.
+    ENDIF.
+    IF p_all IS INITIAL AND ( p_inst = abap_true OR p_cycle = abap_true ).
+      WRITE: / 'Stopped: installing needs the root package (P_ALL) - the descriptor names none.'.
+      RETURN.
     ENDIF.
     TRY.
         mv_parent = cl_system_uuid=>create_uuid_x16_static( ).
@@ -116,6 +123,7 @@ CLASS lcl_regression IMPLEMENTATION.
     SUBMIT (c_me) WITH p_url    = p_url
                   WITH p_trkorr = p_trkorr
                   WITH p_gitdst = p_gitdst
+                  WITH p_all    = p_all
                   WITH p_test   = p_test
                   WITH p_inst   = p_inst
                   WITH p_uninst = p_uninst
@@ -178,6 +186,7 @@ CLASS lcl_regression IMPLEMENTATION.
     SUBMIT (c_kit) WITH p_url    = p_url
                    WITH p_trkorr = p_trkorr
                    WITH p_gitdst = p_gitdst
+                   WITH p_all    = p_all
                    WITH p_inst   = lv_install
                    WITH p_uninst = i_uninstall
                    WITH p_test   = i_test

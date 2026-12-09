@@ -17,8 +17,8 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
   (never transported): itself and its run log into `$ZAIK`, the
   [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) into `$ZAFD`. The installed
   projects do not depend on them.
-- A root package with the ABAP language version the project's descriptor names. The screen proposes the descriptor's
-  root (or, when the project is installed, the one it is installed below); you may choose another one. The kit never
+- A root package with the ABAP language version the project's descriptor names. You choose it on the screen; when the
+  project is installed, the screen proposes the one it is installed below. The kit never
   creates or changes it: if it is missing, has another language version or is local (`$...`) while a request is set,
   the run stops with a message and changes nothing.
 - Private repositories only: [one-time setup](private-repositories.md).

@@ -128,6 +128,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   uninstall proposes the root the project is installed below. Checks: exists, language version (ROOT_LANG), not local
   with a request (ROOT_LOCAL, new), installed below another root (ROOT_PARENTS, warning: the run moves the
   repositories). A descriptor package may not name the root package as parent - write `ROOT`
+- `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
+  (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
+  read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
 - F8, Execute and F9 check the kit against GitHub again and stop when a newer kit is there (#92 K55); a project
   run from the screen has no KIT_OUTDATED / outdated-tool rows any more (the kit block shows it); "Kit part ..." instead
   of "Tool ... of the kit"; the outdated lock greys out every input, radio buttons included

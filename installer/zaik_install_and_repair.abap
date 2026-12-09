@@ -401,7 +401,7 @@ SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_all FOR FIELD p_all.
-    " selectable since #92 K54 (default: where the project is installed, else the descriptor's rootPackage)
+    " chosen by the user (#92 K54/K57); a re-run, repair or uninstall proposes where the project is installed
     PARAMETERS p_all TYPE devclass.
   SELECTION-SCREEN END OF LINE.
   " repositories of the installation descriptor, one check box each - only after Load or Enter
@@ -1282,13 +1282,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " empty settings take the values of the installation descriptor. Role and business catalog are
     " proposals: on the screen they are filled once, an emptied field means "no such step"
     DATA(ls_desc) = zcl_aik_descriptor=>gs.
-    " the root: where the project is installed (re-run, repair, uninstall), else the descriptor's
-    " default - the user may choose another one (Marcel, #92 K54)
+    " the root: where the project is installed (re-run, repair, uninstall); for a new installation the
+    " user chooses it - the descriptor names none (Marcel, #92 K54/K57: „warum dann überhaupt noch erwähnen?“)
     IF p_all IS INITIAL.
       p_all = installed_root( ).
-    ENDIF.
-    IF p_all IS INITIAL.
-      p_all = ls_desc-root_package.
     ENDIF.
     IF p_tplac IS INITIAL.
       p_tplac = ls_desc-templates-abap_cloud.
@@ -1844,7 +1841,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     EXPORT old_version = c_version TO MEMORY ID c_restart_memory.
-    SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url.
+    SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url WITH p_all = p_all.
   ENDMETHOD.
 
 
@@ -1980,9 +1977,9 @@ CLASS lcl_kit IMPLEMENTATION.
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
                   `Reading changes nothing. A single app without Git: report ZAFD_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
-        lv_what = `Root package of the installation: the packages of the repositories hang below it. Default: the ` &&
-                  `parent of the installed repositories (re-run, repair, uninstall), else rootPackage of the ` &&
-                  `installation descriptor - you may choose another one. The kit never creates or changes it; it ` &&
+        lv_what = `Root package of the installation: the packages of the repositories hang below it. You choose ` &&
+                  `it for a new installation (F4); a re-run, repair or uninstall proposes the parent of the ` &&
+                  `installed repositories. The descriptor names none. The kit never creates or changes it; it ` &&
                   `must exist, may not be local ($) when a request is set, and an installed project below another ` &&
                   `root is moved below the chosen one (warning ROOT_PARENTS). The packages of ` &&
                   `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
@@ -2234,7 +2231,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_loaded) = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
     " the project declares that it is not uninstalled with the kit (uninstallable false): stop
     " before anything is checked or changed (the screen does not offer it, a SUBMIT still can) -
-    " also for a descriptor of local tools (rootPackage $TMP), which is no project for the run
+    " also for a descriptor of local tools ($ZAIK, $ZAFD), which is no project for the run
     IF p_uninst = abap_true AND zcl_aik_descriptor=>gv_no_uninstall = abap_true.
       add( i_prio = 0 i_kind = c_uninst i_category = 'NO_UNINSTALL' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Installation descriptor { zcl_aik_descriptor=>gv_source }: uninstallable false - | &&
@@ -5035,6 +5032,18 @@ CLASS lcl_kit IMPLEMENTATION.
     " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
     DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
     DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
+    " an old descriptor that still names rootPackage: ignored (#92 K57)
+    IF zcl_aik_descriptor=>gs-root_package IS NOT INITIAL.
+      add( i_prio = 1 i_kind = c_struct i_category = 'DESC_ROOT' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |The installation descriptor still names rootPackage { zcl_aik_descriptor=>gs-root_package } - | &&
+                    |ignored since kit 0.2 (the root package is chosen in P_ALL): remove the key| ).
+    ENDIF.
+    IF p_all IS INITIAL.
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |No root package chosen: enter the root package (P_ALL, F4) - an existing package with | &&
+                    |{ lv_text }, below which the project's packages are created| ).
+      RETURN.
+    ENDIF.
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
     DATA(lv_root_exists) = xsdbool( sy-subrc = 0 ).
     IF lv_root_exists = abap_false.
