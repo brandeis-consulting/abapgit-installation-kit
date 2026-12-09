@@ -106,7 +106,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - Result of a real run (#92 K46): the headline says what the run did ("Deleted: 599 objects of Core, …, business
   catalog …") and what is still open; uninstall plan rows say "gone"/"removed"; an uninstall step finished in a later
   round reads "Deleted in a later round"; no abapGit message row when every object is gone; the business catalog
-  counts only when it exists
+  counts only when it exists, deleted application logs are counted; the list has no ALV sort any more (it pushed the
+  summary row down and the kit's rows up) - the kit orders the rows itself
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)

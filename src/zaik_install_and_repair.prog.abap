@@ -2834,6 +2834,17 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT lt_what INTO DATA(lv_open).
         DELETE lt_done WHERE table_line = lv_open.
       ENDLOOP.
+      " application logs deleted by UNINST_APPLOG ("Deleted N application log(s) ...")
+      DATA(lv_logs_deleted) = 0.
+      LOOP AT mt_issues INTO DATA(ls_applog) WHERE category = 'UNINST_APPLOG' AND status = c_done.
+        FIND PCRE `^Deleted (\d+) application log` IN ls_applog-result SUBMATCHES DATA(lv_logs_text).
+        IF sy-subrc = 0.
+          lv_logs_deleted += CONV i( lv_logs_text ).
+        ENDIF.
+      ENDLOOP.
+      IF lv_logs_deleted > 0.
+        APPEND |{ lv_logs_deleted } application logs| TO lt_done.
+      ENDIF.
       lv_what = COND #( WHEN lt_done IS NOT INITIAL
                           THEN |{ COND string( WHEN lv_want = abap_true THEN `Installed` ELSE `Deleted` ) }: | &&
                                |{ concat_lines_of( table = lt_done sep = `, ` ) }| ) &&
@@ -8735,7 +8746,7 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.    " the verdict of the run: always in full
       WHEN 'APP_AUTH'.
         " "User X: OK, has all ... (S_START ...)" -> "X: OK"
-        FIND PCRE `^User (S+): (OK|MISSING|nothing to check)` IN lv_info SUBMATCHES DATA(lv_user) DATA(lv_word).
+        FIND PCRE `^User (\S+): (OK|MISSING|nothing to check)` IN lv_info SUBMATCHES DATA(lv_user) DATA(lv_word).
         IF sy-subrc = 0.
           r = |{ lv_user }: { SWITCH string( lv_word WHEN `MISSING` THEN `authorizations missing (details)`
                                                     ELSE lv_word ) }|.
@@ -8881,12 +8892,16 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.
-    " the verdict and the next action on top (#92 K41); SUMMARY_MORE (requests, source) stays last
-    READ TABLE mt_issues INTO DATA(ls_summary) WITH KEY category = 'SUMMARY'.
-    IF sy-subrc = 0 AND sy-tabix > 1.
-      DELETE mt_issues INDEX sy-tabix.
-      INSERT ls_summary INTO mt_issues INDEX 1.
-    ENDIF.
+    " order (#92 K41, K46): the verdict and the next action on top, then the rows by prio, kind and
+    " category (as the ALV sort did before), the kit's own rows after them (K38), SUMMARY_MORE last
+    DATA(lt_top)  = VALUE tt_issue( FOR ls_t IN mt_issues WHERE ( category = 'SUMMARY' ) ( ls_t ) ).
+    DATA(lt_kit)  = VALUE tt_issue( FOR ls_k IN mt_issues WHERE ( kind = 'Kit itself' ) ( ls_k ) ).
+    DATA(lt_last) = VALUE tt_issue( FOR ls_l IN mt_issues WHERE ( category = 'SUMMARY_MORE' ) ( ls_l ) ).
+    DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR kind = 'Kit itself'.
+    SORT mt_issues STABLE BY prio kind category.
+    INSERT LINES OF lt_top INTO mt_issues INDEX 1.
+    APPEND LINES OF lt_kit TO mt_issues.
+    APPEND LINES OF lt_last TO mt_issues.
   ENDMETHOD.
 
 
@@ -8951,12 +8966,8 @@ CLASS lcl_kit IMPLEMENTATION.
       CATCH cx_salv_not_found.
     ENDTRY.
 
-    TRY.
-        mo_alv->get_sorts( )->add_sort( columnname = 'PRIO' ).
-        mo_alv->get_sorts( )->add_sort( columnname = 'KIND' ).
-        mo_alv->get_sorts( )->add_sort( columnname = 'CATEGORY' ).
-      CATCH cx_salv_not_found cx_salv_existing cx_salv_data_error.
-    ENDTRY.
+    " no ALV sort: COMPACT_LIST orders the rows - a sort by prio, kind and category pushed the summary
+    " down and the kit's rows up (#92 K46, the sort marker on Category in Marcel's screenshots)
     SET HANDLER on_link_click FOR mo_alv->get_event( ).
     SET HANDLER on_double_click FOR mo_alv->get_event( ).
     mo_alv->display( ).
