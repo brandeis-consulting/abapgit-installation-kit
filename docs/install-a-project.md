@@ -27,12 +27,11 @@ The screen has the blocks **Project**, **Mode**, **Execution** and **Fiori apps*
 is critical, reversible and transported.
 
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
-   then **Load** (or Enter). Until then, and again after the URL or the destination changed, all other fields
+   then **Load** (or Enter). Until then, and again after the URL changed, all other fields
    are read-only and Execute is not offered. The kit reads the installation descriptor and shows one check box per
    repository:
    required ones are always installed, check the optional ones you want (e.g. demos). For a private repository
-   the field **Private repo: SM59 destination** appears right below the URL when the descriptor cannot be read
-   without it ([one-time setup](private-repositories.md)); for a public repository it stays hidden.
+   abapGit asks for your GitHub login once per session ([private repositories](private-repositories.md)).
 2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
    of an older version – it is always the same run.
 3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content

@@ -68,6 +68,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! Uninstall: a required repository goes only with the whole project, a repository that depends on a removed one
   goes as well (`UNINST_ADDED`), one repository cannot be unchecked. The customizing request for roles is shown
   only in a client that records customizing changes (#92 K37)
+- Private repositories: the kit no longer creates abapGit's user exit (it applies to every user) - abapGit asks for
+  the GitHub login itself, dialog runs only. An exit kit 0.1 created is offered for deletion (`GIT_EXIT_DEL`,
+  CRITICAL); `P_GITDST`, `GIT_DEST` and `GIT_EXIT` are gone (#92 K39)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

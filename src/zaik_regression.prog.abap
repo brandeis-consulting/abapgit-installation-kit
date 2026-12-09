@@ -31,8 +31,6 @@ CONSTANTS: c_kit TYPE progname VALUE 'ZAIK_INSTALL_AND_REPAIR',
 
 PARAMETERS p_url TYPE c LENGTH 132 LOWER CASE OBLIGATORY.
 PARAMETERS p_trkorr TYPE trkorr.
-" private repositories: SM59 destination with the GitHub token (the kit's P_GITDST)
-PARAMETERS p_gitdst TYPE rfcdest.
 PARAMETERS p_test RADIOBUTTON GROUP mode DEFAULT 'X'.
 PARAMETERS p_inst RADIOBUTTON GROUP mode.
 PARAMETERS p_uninst RADIOBUTTON GROUP mode.
@@ -115,7 +113,6 @@ CLASS lcl_regression IMPLEMENTATION.
     ENDIF.
     SUBMIT (c_me) WITH p_url    = p_url
                   WITH p_trkorr = p_trkorr
-                  WITH p_gitdst = p_gitdst
                   WITH p_test   = p_test
                   WITH p_inst   = p_inst
                   WITH p_uninst = p_uninst
@@ -177,7 +174,6 @@ CLASS lcl_regression IMPLEMENTATION.
     DATA(lv_full)    = xsdbool( i_test = abap_false ).
     SUBMIT (c_kit) WITH p_url    = p_url
                    WITH p_trkorr = p_trkorr
-                   WITH p_gitdst = p_gitdst
                    WITH p_inst   = lv_install
                    WITH p_uninst = i_uninstall
                    WITH p_test   = i_test
