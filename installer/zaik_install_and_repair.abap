@@ -80,7 +80,7 @@
 *&                software component and transport layer)
 *&  ROOT_LANG     root package has another ABAP language version than
 *&                rootLanguageVersion of the descriptor (default abapCloud):
-*&                CRITICAL step sets it (package API, needs a go)
+*&                stop - the kit never changes the root package
 *&  ABAPGIT_ABSENT abapGit developer version not installed
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
@@ -1008,8 +1008,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS set_package_language IMPORTING i_name   TYPE sobj_name
                                            i_test   TYPE abap_bool
                                  RETURNING VALUE(r) TYPE string.
-    METHODS set_root_language IMPORTING i_test   TYPE abap_bool
-                              RETURNING VALUE(r) TYPE string.
     METHODS save_package_attributes IMPORTING i_devclass TYPE devclass
                                               is_attr    TYPE ty_pkg
                                     RETURNING VALUE(r)   TYPE string.
@@ -2538,8 +2536,6 @@ CLASS lcl_kit IMPLEMENTATION.
     r = xsdbool( i_category = 'LANG_DASH' OR i_category = 'DRAFT_NOTADIR' OR i_category = 'G4BA_NOHASH'
               OR i_category = 'RELEASE_OBJ' OR i_category = 'TADIR_DELFLAG' OR i_category CP 'UNINST_*'
               OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' OR i_category = 'REPO_TAKEOVER'
-              " the customer's root package
-              OR i_category = 'ROOT_LANG'
               " authorizations of users: role, business catalog, role assignment
               OR i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
   ENDMETHOD.
@@ -2581,14 +2577,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `public ones). Only when there is no exit yet, or the kit's exit lacks a repository ` &&
                                  `(it is extended) or uses another destination - a foreign exit is never changed (hint). ` &&
                                  `Not transported; reversible: delete the class in SE24.`
-      WHEN 'ROOT_LANG'      THEN `CRITICAL: sets the ABAP language version of the root package (the customer's package) to ` &&
-                                 `the rootLanguageVersion of the installation descriptor (default abapCloud) - otherwise ` &&
-                                 `new subpackages inherit the wrong one. Package API IF_PACKAGE->SET_ALL_ATTRIBUTES with ` &&
-                                 `the sign PACKKIND, recorded in P_TRKORR (R3TR DEVC), so a transport gives the follow-on ` &&
-                                 `systems the same version. Long-term: new objects and subpackages of the root get this ` &&
-                                 `version; existing objects keep theirs. SAP refuses a version that does not fit the ` &&
-                                 `content - then the error is shown, nothing forced. Runs only with a go (S_GO = ` &&
-                                 `ROOT_LANG, "Run all steps" or a click). Reversible: set it back in SE21/ADT.`
+      WHEN 'ROOT_LANG'      THEN `Stop: the root package has another ABAP language version than the rootLanguageVersion ` &&
+                                 `of the installation descriptor (default abapCloud). The root package is a precondition: ` &&
+                                 `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
+                                 `another root package with the right one), then run the report again. Nothing was changed.`
       WHEN 'PKG_MISSING'    THEN `Creates the package via the package API with the language version of the installation ` &&
                                  `descriptor and component and transport layer of the template; recorded in ` &&
                                  `P_TRKORR. Long-term: the repositories are pulled into it. Reversible: delete the empty package.`
@@ -4365,13 +4357,11 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Root package { p_all } does not exist: create it ({ lv_text }, rootLanguageVersion of the | &&
                     |installation descriptor), then run the report again| ).
     ELSEIF xsdbool( lv_kind = '5' ) <> xsdbool( lv_want = '5' ).
-      " the customer's package: changed only by a CRITICAL step with a go (Marcel 2026-12-08: not a stop).
-      " Priority 1 with a repair blocks the installation until it is done - new subpackages inherit it
-      add( i_prio = 1 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
+      " the root package is a precondition: the kit never creates or changes it (Marcel, 2026-12-09)
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is { COND string( WHEN lv_kind = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ) } | &&
-                    |('{ lv_kind }'); the installation descriptor wants { lv_text } (rootLanguageVersion) - new | &&
-                    |subpackages would inherit it|
-           i_action = 'Set language version of the root (package API)' ).
+                    |('{ lv_kind }'); the installation descriptor wants { lv_text } (rootLanguageVersion): set its | &&
+                    |language version in ADT or SE21 (the kit never changes the root package), then run the report again| ).
     ENDIF.
     " a real run records every change: without a request the package API and abapGit fail later with
     " misleading messages ("already exists in the buffer") and abapGit creates missing packages itself
@@ -4754,15 +4744,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " only packages in the tree below the root: leftovers elsewhere (e.g. Z_TO_BE_DELETED) are not touched
     DATA(lt_tree) = root_tree( ).
     DATA(lv_root_korr) = tree_recording( ).
-    " the root package itself (its other attributes are checked with prio 0)
-    SELECT SINGLE korrflag FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_root_now).
-    IF sy-subrc = 0 AND lv_root_now <> lv_root_korr.
-      add( i_prio = 1 i_kind = c_struct i_category = 'PKG_ATTR' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_devclass = p_all
-           i_info = |Root package: change recording '{ lv_root_now }' -> '{ lv_root_korr }' (Standard ABAP | &&
-                    |packages need HOME, HOME records changes)|
-           i_action = 'Set attributes (package API)' ).
-    ENDIF.
+    " the root package itself is never changed (Marcel, 2026-12-09): the tree follows its recording
     " only packages the installation asks for: others (e.g. of an earlier name, PKG_OBSOLETE) have no
     " expected language version or attributes
     DATA(lt_known) = known_packages( ).
@@ -4845,6 +4827,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_prefix) = ``.
     IF ls_exp-parentcl IS NOT INITIAL AND package_exists( ls_exp-parentcl ) = abap_false.
+      " the root package is a precondition: never created by the kit (ROOT_MISSING)
+      IF ls_exp-parentcl = p_all.
+        r = fail( |ERROR: root package { p_all } does not exist - create it first, the kit never creates it| ).
+        RETURN.
+      ENDIF.
       IF i_test = abap_true.
         r = |Possible after { ls_exp-parentcl } has been created|.
         RETURN.
@@ -5192,26 +5179,6 @@ CLASS lcl_kit IMPLEMENTATION.
         |{ COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }| ).
   ENDMETHOD.
 
-
-  METHOD set_root_language.
-    " the root package to the descriptor's rootLanguageVersion (ROOT_LANG, CRITICAL): package API like
-    " PKG_LANG, then read back - SAP refuses a version that does not fit the content
-    DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
-    DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
-    DATA(lv_trkorr) = COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ).
-    IF i_test = abap_true.
-      r = |Package API: root package { p_all } to { lv_text }, recorded in { lv_trkorr }|.
-      RETURN.
-    ENDIF.
-    DATA(lv_error) = package_api_change( i_pack  = p_all
-                                         is_data = VALUE #( packkind = lv_want )
-                                         is_sign = VALUE #( packkind = abap_true ) ).
-    SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_now).
-    r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR { lv_error }| )
-                WHEN xsdbool( lv_now = '5' ) <> xsdbool( lv_want = '5' )
-                THEN fail( |ERROR: root package { p_all } still '{ lv_now }' after the package API| )
-                ELSE |Package API: root package { p_all } set to { lv_text }, recorded in { lv_trkorr }| ).
-  ENDMETHOD.
 
 
   METHOD save_package_attributes.
@@ -6625,8 +6592,6 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = copy_package_attributes( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'PKG_LANG'.
         lv_result = set_package_language( i_name = cs_issue-obj_name i_test = i_test ).
-      WHEN 'ROOT_LANG'.
-        lv_result = set_root_language( i_test ).
       WHEN 'PKG_TEXT'.
         lv_result = set_package_text( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'PKG_PARENT' OR 'PKG_REPARENT'.

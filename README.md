@@ -17,8 +17,8 @@ installs the kit.
    *Clone online repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR` and its run log in `$ZAIK` – local
    objects, not transported, never deleted by an uninstall. Every run pulls the kit first, so it stays up to date.
 2. **Create the root package** of the project with the ABAP language version its descriptor names (ABAP
-   Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development) – the kit creates everything
-   below it.
+   Processing Center: `ZABAP_PROCESSING_CENTER_ALL`, ABAP for Cloud Development). The kit never creates or changes
+   it; it creates the project's packages below it.
 3. **Start the report:** entry repository of the project (e.g. `https://github.com/brandeis-consulting/abap-prc`), **Load**, your
    transport request, F8. The test run changes nothing and shows every step.
 4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.

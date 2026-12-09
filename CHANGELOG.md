@@ -10,8 +10,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   report pasted into `$TMP` (0.1 Beta) is moved into `$ZAIK` by its next run; `installer/zaik_install_and_repair.abap`
   stays a copy for these systems
 
-* `ROOT_LANG`: a root package with another language version no longer stops the run - a CRITICAL step sets it
-  (package API, recorded in `P_TRKORR`, only with a go)
+* `ROOT_LANG`: a root package with another language version stops the run with a clear message - the kit never
+  creates or changes the root package (#92 K20)
 ! Uninstall of all repositories: locks on Fiori and authorization content outside the repository trees
   (root tree) are found before anything is deleted (`UNINST_LOCKED`, `UNINST_COLLECT`)
 + `ZAIK_REGRESSION`: regression run of a project (install, uninstall, reinstall) as background job, test run
@@ -21,8 +21,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   without its repository
 * [BREAKING] Category `UNINST_AUTH_KEPT` is now `UNINST_AUTH`: the run log keeps 14 characters and stored it
   cut as `UNINST_AUTH_KE` - match on `UNINST_AUTH` (#92 K16)
-! `uninstallable` false is kept for a descriptor of local tools (`rootPackage` `$TMP`): the screen offers no
-  uninstall and a call with `P_UNINST` stops with `NO_UNINSTALL`, not `NO_DESCRIPTOR` (#86, #92 K17)
+! `uninstallable` false: the screen offers no uninstall and a call with `P_UNINST` stops with `NO_UNINSTALL` (#86,
+  #92 K17); a descriptor with `rootPackage` `$TMP` is read like any other (no special rule, #92 K20)
 ! The root package is only the parent of the project's packages: an uninstall of all repositories, `FIORI_AUTH`,
   `PKG_OBSOLETE`, activation and deletion-flag repairs act only on the packages the installation descriptor names;
   objects directly in the root package and other packages below it stay untouched (#92 K20)
