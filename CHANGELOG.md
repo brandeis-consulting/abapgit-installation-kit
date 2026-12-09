@@ -131,6 +131,11 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- Result list as a story (#92 K59): verdict, what needs attention, then what is in place (repositories, apps, job
+  catalogs, catalog, authorizations, launchpad), unit tests, ATC, translations, the kit, run details. A readable
+  column Topic replaces the technical category (still in the layout and the run log); green only for what the run
+  changed, "already there" is neutral; the root package is no longer repeated in the object column; translation
+  rows are one row with counts; run details are short rows; empty Action and Result columns are hidden
 - Unit tests and ATC after a real installation show a progress line with the start time (#92 K58); the background
   popup follows the expected duration: the last real run of the project (5 min or more) or more than 300 objects
   checked with unit tests and ATC, and names the expected duration

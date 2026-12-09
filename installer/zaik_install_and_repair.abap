@@ -814,13 +814,15 @@ CLASS lcl_kit DEFINITION FINAL.
     " list row: finding plus cell colors (the findings table itself stays the contract for callers)
     TYPES: BEGIN OF ty_row.
              INCLUDE TYPE ty_issue.
-    TYPES:   t_color TYPE lvc_t_scol,
+    TYPES:   topic   TYPE c LENGTH 16,    " readable label of the category (#92 K59)
+             t_color TYPE lvc_t_scol,
            END OF ty_row.
 
     DATA mt_issues   TYPE tt_issue.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters, #92 K24)
+    DATA mt_more     TYPE string_table.    " run details, one list row each (#92 K59)
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
     DATA mv_light    TYPE c LENGTH 1.
@@ -1114,6 +1116,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
+    METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
+    METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS abapgit_installed RETURNING VALUE(r) TYPE abap_bool.
     METHODS git_credentials EXPORTING e_user TYPE string e_token TYPE string.
@@ -2727,6 +2731,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  THEN |Kit update only: package { p_kitpkg }, local (no request)|
                                  ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
                                       |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| ).
+    mt_more = COND #( WHEN p_kitonl = abap_true THEN VALUE #( ( lv_more ) )
+                      ELSE VALUE #( ( descriptor_read( ) ) ( requests_used( ) )
+                                    ( |Repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
+                                    ( lv_numbers ) ) ).
     " kit housekeeping last (#92 K38): rows about the kit itself are no part of the project's plan
     DATA lt_kit TYPE tt_issue.
     LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
@@ -9036,10 +9044,15 @@ CLASS lcl_kit IMPLEMENTATION.
         <ls_row>-status = c_plan.
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
-      ELSEIF ls_issue-status = c_done OR ls_issue-status = c_ok.
-        " success is success: executed or found fine look the same (the run log keeps DONE / OK)
+      ELSEIF ls_issue-status = c_done.
+        " green only where the run created, changed or fixed something; "already there" stays neutral,
+        " so the rows that changed stand out (#92 K59, replaces "success is success")
         ls_color = VALUE #( col = col_positive ).
-        <ls_row>-status = c_done.
+      ENDIF.
+      <ls_row>-topic = topic( ls_issue-category ).
+      " the root package on almost every row says nothing (#92 K59): the object only where it informs
+      IF ls_issue-obj_name = p_all AND ls_issue-category NP 'ROOT_*'.
+        CLEAR <ls_row>-obj_name.
       ENDIF.
       IF ls_color IS NOT INITIAL.
         <ls_row>-t_color = VALUE #( ( color = ls_color ) ).
@@ -9100,6 +9113,9 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_first = sy-tabix.
           ls_keep = ls_issue.
         ENDIF.
+        IF ls_issue-status = c_done.
+          ls_keep-status = c_done.    " one of them changed: the row is green (#92 K59)
+        ENDIF.
         lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
                   |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-info ) ) }|.
       ENDLOOP.
@@ -9120,20 +9136,124 @@ CLASS lcl_kit IMPLEMENTATION.
                        WHEN 'PLAN_REPO'    THEN `repositories: as wanted`
                        WHEN 'PLAN_CATALOG' THEN `catalogs: as wanted`
                        WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
-                       ELSE |rows { ls_count-category }: fine| ) ) } - click for the list|.
+                       ELSE |rows { ls_count-category }: fine| ) ) }|.
       ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.
-    " order (#92 K41, K46): the verdict and the next action on top, then the rows by prio, kind and
-    " category (as the ALV sort did before), the kit's own rows after them (K38), SUMMARY_MORE last
+    " translations: one row with the count per repository (#92 K59)
+    DATA(lv_i18n) = ``.
+    DATA(lv_i18n_rows) = 0.
+    DATA(lv_i18n_all) = ``.
+    DATA(ls_i18n) = VALUE ty_issue( ).
+    LOOP AT mt_issues INTO ls_issue WHERE category = 'REPO_I18N'.
+      lv_i18n_rows += 1.
+      IF lv_i18n_rows = 1.
+        ls_i18n = ls_issue.
+      ENDIF.
+      FIND PCRE `^(.+?): (\d+) translation` IN ls_issue-info SUBMATCHES DATA(lv_repo) DATA(lv_files).
+      lv_i18n = |{ lv_i18n }{ COND string( WHEN lv_i18n IS NOT INITIAL THEN `, ` ) }| &&
+                COND string( WHEN sy-subrc = 0 THEN |{ lv_repo } { lv_files }| ELSE condense( CONV string( ls_issue-obj_name ) ) ).
+      lv_i18n_all = |{ lv_i18n_all }{ COND string( WHEN lv_i18n_all IS NOT INITIAL THEN `; ` ) }| &&
+                    condense( CONV string( ls_issue-info ) ).
+    ENDLOOP.
+    IF lv_i18n_rows > 1.
+      DELETE mt_issues WHERE category = 'REPO_I18N'.
+      ls_i18n-info = |Translation files not imported: { lv_i18n } - harmless, texts show in the original language|.
+      ls_i18n-obj_name = p_all.
+      ls_i18n-explain = |{ lv_i18n_all }. { explain( 'REPO_I18N' ) }|.
+      APPEND ls_i18n TO mt_issues.
+    ENDIF.
+    " run details: one short row each instead of one cut line (#92 K59)
+    READ TABLE mt_issues INTO DATA(ls_more) WITH KEY category = 'SUMMARY_MORE'.
+    IF sy-subrc = 0 AND mt_more IS NOT INITIAL.
+      DELETE mt_issues WHERE category = 'SUMMARY_MORE'.
+      LOOP AT mt_more INTO DATA(lv_part) WHERE table_line IS NOT INITIAL.
+        ls_more-info = COND #( WHEN strlen( lv_part ) > 255 THEN |{ substring( val = lv_part len = 252 ) }...|
+                               ELSE lv_part ).
+        ls_more-explain = lv_part.
+        APPEND ls_more TO mt_issues.
+      ENDLOOP.
+    ENDIF.
+    " order (#92 K41, K46, K59) as a story: the verdict; what needs attention (errors, warnings, open
+    " steps, steps of the plan) by prio; then what is in place - repositories, apps, job catalogs,
+    " catalog, authorizations, launchpad -, what was verified (unit tests, ATC), translations; the
+    " kit's own rows; the run details last
     DATA(lt_top)  = VALUE tt_issue( FOR ls_t IN mt_issues WHERE ( category = 'SUMMARY' ) ( ls_t ) ).
     DATA(lt_kit)  = VALUE tt_issue( FOR ls_k IN mt_issues WHERE ( kind = 'Kit itself' ) ( ls_k ) ).
     DATA(lt_last) = VALUE tt_issue( FOR ls_l IN mt_issues WHERE ( category = 'SUMMARY_MORE' ) ( ls_l ) ).
     DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR kind = 'Kit itself'.
-    SORT mt_issues STABLE BY prio kind category.
+    TYPES: BEGIN OF ty_sort,
+             rank  TYPE i,
+             prio  TYPE i,
+             no    TYPE i,
+             issue TYPE ty_issue,
+           END OF ty_sort.
+    DATA lt_sort TYPE STANDARD TABLE OF ty_sort WITH EMPTY KEY.
+    LOOP AT mt_issues INTO ls_issue.
+      APPEND VALUE #( rank = story_rank( ls_issue ) prio = ls_issue-prio no = sy-tabix issue = ls_issue ) TO lt_sort.
+    ENDLOOP.
+    SORT lt_sort BY rank prio no.
+    mt_issues = VALUE #( FOR ls_s IN lt_sort ( ls_s-issue ) ).
     INSERT LINES OF lt_top INTO mt_issues INDEX 1.
     APPEND LINES OF lt_kit TO mt_issues.
     APPEND LINES OF lt_last TO mt_issues.
+  ENDMETHOD.
+
+
+  METHOD story_rank.
+    " rows that need attention first (0), then the story of the project in place (#92 K59)
+    IF is_issue-action IS NOT INITIAL OR is_issue-status = c_failed OR is_issue-status = c_open
+       OR is_issue-status = c_warn OR is_issue-prio = 0.
+      r = 0.
+      RETURN.
+    ENDIF.
+    r = SWITCH #( topic( is_issue-category )
+                  WHEN `Plan`           THEN 1
+                  WHEN `Root package`   THEN 2
+                  WHEN `Repositories`   THEN 3
+                  WHEN `Apps`           THEN 4
+                  WHEN `Job catalogs`   THEN 5
+                  WHEN `Catalog`        THEN 6
+                  WHEN `Authorizations` THEN 7
+                  WHEN `Launchpad`      THEN 8
+                  WHEN `Uninstall`      THEN 9
+                  WHEN `Transport`      THEN 10
+                  WHEN `Unit tests`     THEN 12
+                  WHEN `ATC`            THEN 13
+                  WHEN `Translations`   THEN 14
+                  ELSE 11 ).
+  ENDMETHOD.
+
+
+  METHOD topic.
+    " readable label of a category for the list; the technical key stays in the column Category
+    " (hidden in the dialog, shown with the layout) and in the run log (#92 K59)
+    r = SWITCH #( i_category
+          WHEN 'SUMMARY'      THEN `Result`
+          WHEN 'SUMMARY_MORE' THEN `Run details`
+          WHEN 'PLAN_WHAT'    THEN `Plan`
+          WHEN 'PLAN_APP'     THEN `Apps`
+          WHEN 'PLAN_JOB' OR 'UNINST_JOB' OR 'UNINST_JOB_RUN' THEN `Job catalogs`
+          WHEN 'PLAN_CATALOG' OR 'LP_CATALOG' OR 'BCAT_UPDATE' OR 'UNINST_BCAT' THEN `Catalog`
+          WHEN 'APP_AUTH' OR 'FIORI_AUTH' OR 'AUTH_REQUEST' OR 'NO_AUTH' OR 'UNINST_AUTH' OR 'SU24_EMPTY'
+            THEN `Authorizations`
+          WHEN 'DEPLOYER' OR 'CONTENT' OR 'CONTENT_ERROR' OR 'FAC_MISSING' OR 'ROLE_UPDATE' OR 'USER_ASSIGN'
+            OR 'GW_CACHE' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
+            OR 'UNINST_MENU' OR 'SRVB_NO_G4BA' OR 'G4BA_NOHASH' OR 'G4BA_NOPUBL' THEN `Launchpad`
+          WHEN 'VERIFY_UNIT' THEN `Unit tests`
+          WHEN 'VERIFY_ATC'  THEN `ATC`
+          WHEN 'REPO_I18N'   THEN `Translations`
+          WHEN 'DESC_ROOT'   THEN `Root package`
+          WHEN 'NO_REQUEST' OR 'TRANSPORT_MIX' OR 'LOCKED_IN_REQ' OR 'RELEASE_OBJ' OR 'WORKLIST'
+            OR 'TO_WORKLIST' OR 'LOCK_ORPHAN' OR 'PKG_RECORD' THEN `Transport`
+          WHEN 'PLAN_REPO' OR 'PULL_LOG' OR 'ABAPGIT_ABSENT' OR 'GIT_DEST' OR 'GIT_EXIT' OR 'UNINST_REPO'
+            OR 'UNINST_PKG' THEN `Repositories` ).
+    CHECK r IS INITIAL.
+    r = COND #( WHEN i_category CP 'ROOT_*'   THEN `Root package`
+                WHEN i_category CP 'REPO_*' OR i_category CP 'PKG_*' THEN `Repositories`
+                WHEN i_category CP 'KIT_*'    THEN `Kit`
+                WHEN i_category CP 'UNINST_*' THEN `Uninstall`
+                ELSE `Checks` ).
   ENDMETHOD.
 
 
@@ -9178,6 +9298,11 @@ CLASS lcl_kit IMPLEMENTATION.
         CAST cl_salv_column_table( lo_columns->get_column( 'KIND' ) )->set_long_text( 'Kind' ).
         DATA(lo_category) = CAST cl_salv_column_table( lo_columns->get_column( 'CATEGORY' ) ).
         lo_category->set_long_text( 'Category' ).
+        DATA(lo_topic) = CAST cl_salv_column_table( lo_columns->get_column( 'TOPIC' ) ).
+        lo_topic->set_long_text( 'Topic' ).
+        lo_topic->set_medium_text( 'Topic' ).
+        lo_topic->set_short_text( 'Topic' ).
+        lo_columns->set_column_position( columnname = 'TOPIC' position = 2 ).
         DATA(lo_info) = CAST cl_salv_column_table( lo_columns->get_column( 'INFO' ) ).
         lo_info->set_long_text( 'Finding' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RESULT' ) )->set_long_text( 'Result' ).
@@ -9188,7 +9313,24 @@ CLASS lcl_kit IMPLEMENTATION.
         IF io_parent IS BOUND.
           lo_category->set_cell_type( if_salv_c_cell_type=>hotspot ).
           lo_info->set_cell_type( if_salv_c_cell_type=>hotspot ).
-          LOOP AT VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` ) ) INTO DATA(lv_hide).
+          lo_topic->set_cell_type( if_salv_c_cell_type=>hotspot ).
+          " the readable topic instead of the technical category (#92 K59); the Action and Result
+          " columns go when no row has one
+          DATA(lt_hide) = VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` )
+                                              ( `CATEGORY` ) ).
+          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL.
+            EXIT.
+          ENDLOOP.
+          IF sy-subrc <> 0.
+            APPEND `ACTION` TO lt_hide.
+          ENDIF.
+          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE result IS NOT INITIAL.
+            EXIT.
+          ENDLOOP.
+          IF sy-subrc <> 0.
+            APPEND `RESULT` TO lt_hide.
+          ENDIF.
+          LOOP AT lt_hide INTO DATA(lv_hide).
             lo_columns->get_column( CONV #( lv_hide ) )->set_visible( abap_false ).
           ENDLOOP.
         ENDIF.

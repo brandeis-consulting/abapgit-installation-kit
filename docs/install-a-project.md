@@ -77,19 +77,24 @@ Update or repair later: the same run again.
   content (api))`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
   the run once (plan rows, steps by status, log rows) – the run log keeps them all.
-- **Short list:** the summary row comes first, then the plan. Three or more rows of one category that are all fine
-  (e.g. 20 × "the user has all authorizations") show as one row – click it for the full list. Rows with something to
-  do or to read always show on their own.
-- **The kit itself:** rows about the kit (`KIT_*`, e.g. an outdated kit) come last, before the summary – they are
-  no part of the project's plan.
-- **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
-  and its risk, the result, what the step does, the object and the abapGit messages.
+- **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
+  then what is in place – repositories, apps, job catalogs, catalog, authorizations, launchpad –, unit tests, ATC
+  and translations; then rows about the kit itself (`KIT_*`); the run details last.
+- **Short list:** three or more rows of one topic that are all fine (e.g. 20 × "the user has all authorizations")
+  show as one row – click it for the full list. Translation files that were not imported are one row with the count
+  per repository. Rows with something to do or to read always show on their own.
+- **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
+  stay neutral; yellow and red are findings.
+- **Rows:** status, topic, object, finding, action, result. The technical category is in the layout and in the run
+  log; Action and Result are hidden when no row has one, and the object is left out when it is only the root
+  package. A click on a row shows all details below: the step and its risk, the result, what the step does, the
+  object and the abapGit messages.
 - **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
   red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
 - **Objects:** the details of the summary row count the objects of the project before and after the run
-  (`objects in ZROOT: 0 at start, 25 at end (+25)`). The row `SUMMARY_MORE` just above it names the requests
-  that were used – or why none was needed (test run, packages that record no changes, a client that records no
-  customizing changes) – and the repositories; it is the last row.
+  (`objects in ZROOT: 0 at start, 25 at end (+25)`). The run details at the end of the list (one row each) name
+  the descriptor source, the requests that were used – or why none was needed (test run, packages that record no
+  changes, a client that records no customizing changes) –, the repositories and the row counts.
 - **Checks:** after a real installation the kit runs the unit tests and ATC of every repository. ATC uses the
   system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot run at
   all: the kit leaves ATC out with a row that says how to fix the setting, instead of ending with a short dump.
