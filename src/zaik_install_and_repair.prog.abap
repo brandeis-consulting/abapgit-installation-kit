@@ -2008,8 +2008,11 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF lv_loaded = abap_false.
+      " not readable without login: the next step first, also for a job (quality 2025, #92 K39)
       add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = zcl_aik_descriptor=>gv_error ).
+           i_info = COND string( WHEN p_gitdst IS INITIAL AND descriptor_missing( ) = abap_false
+                              THEN |Private repository? Enter the SM59 destination (P_GITDST, F1) - { zcl_aik_descriptor=>gv_error }|
+                            ELSE zcl_aik_descriptor=>gv_error ) ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
