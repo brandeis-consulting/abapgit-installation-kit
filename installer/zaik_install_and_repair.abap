@@ -399,7 +399,8 @@ SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_all FOR FIELD p_all.
-    PARAMETERS p_all TYPE devclass.
+    " plain CHAR30, not DEVCLASS: display only, no F4 button next to it (#92 K53)
+    PARAMETERS p_all TYPE c LENGTH 30.
   SELECTION-SCREEN END OF LINE.
   " repositories of the installation descriptor, one check box each - only after Load or Enter
   " (labels and visibility from the descriptor of P_URL; in install mode the required ones are
