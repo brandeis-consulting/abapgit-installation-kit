@@ -21,6 +21,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   without its repository
 * [BREAKING] Category `UNINST_AUTH_KEPT` is now `UNINST_AUTH`: the run log keeps 14 characters and stored it
   cut as `UNINST_AUTH_KE` - match on `UNINST_AUTH` (#92 K16)
+! `uninstallable` false is kept for a descriptor of local tools (`rootPackage` `$TMP`): the screen offers no
+  uninstall and a call with `P_UNINST` stops with `NO_UNINSTALL`, not `NO_DESCRIPTOR` (#86, #92 K17)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 
