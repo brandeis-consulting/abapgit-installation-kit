@@ -1222,8 +1222,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     " a project that is not uninstalled with the kit (descriptor uninstallable false): install mode only
-    DATA(lv_no_uninstall) = xsdbool( zcl_aik_descriptor=>gs-root_package IS NOT INITIAL
-                                     AND zcl_aik_descriptor=>gs-uninstallable = abap_false ).
+    DATA(lv_no_uninstall) = zcl_aik_descriptor=>gv_no_uninstall.
     IF lv_no_uninstall = abap_true AND p_uninst = abap_true.
       p_uninst = abap_false.
       p_inst   = abap_true.
@@ -1704,22 +1703,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
 
     " installation descriptor: read again for every run (the screen may show an older state)
-    IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_false.
-      add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = zcl_aik_descriptor=>gv_error ).
-      add_summary( ).
-      save( ).
-      IF p_nodisp = abap_false.
-        display( ).
-      ENDIF.
-      RETURN.
-    ELSE.
-      " role and business catalog are proposed here only when no screen proposed them
-      apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
-    ENDIF.
+    DATA(lv_loaded) = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
     " the project declares that it is not uninstalled with the kit (uninstallable false): stop
-    " before anything is checked or changed (the screen does not offer it, a SUBMIT still can)
-    IF p_uninst = abap_true AND zcl_aik_descriptor=>gs-uninstallable = abap_false.
+    " before anything is checked or changed (the screen does not offer it, a SUBMIT still can) -
+    " also for a descriptor of local tools (rootPackage $TMP), which is no project for the run
+    IF p_uninst = abap_true AND zcl_aik_descriptor=>gv_no_uninstall = abap_true.
       add( i_prio = 0 i_kind = c_uninst i_category = 'NO_UNINSTALL' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Installation descriptor { zcl_aik_descriptor=>gv_source }: uninstallable false - | &&
                     |the project is not uninstalled with the kit, nothing was changed| ).
@@ -1730,6 +1718,18 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
+    IF lv_loaded = abap_false.
+      add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = zcl_aik_descriptor=>gv_error ).
+      add_summary( ).
+      save( ).
+      IF p_nodisp = abap_false.
+        display( ).
+      ENDIF.
+      RETURN.
+    ENDIF.
+    " role and business catalog are proposed here only when no screen proposed them
+    apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
     " root package only now known (from the descriptor): count again - nothing has changed yet
     IF mv_obj_start = 0.
       mv_obj_start = count_objects( ).

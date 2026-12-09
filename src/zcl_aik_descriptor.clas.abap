@@ -87,6 +87,8 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-DATA gs        TYPE ty_descriptor READ-ONLY.
     CLASS-DATA gv_error  TYPE string READ-ONLY.
     CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
+    "! Descriptor read with uninstallable false - kept also when LOAD rejects it (rootPackage $TMP)
+    CLASS-DATA gv_no_uninstall TYPE abap_bool READ-ONLY.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
     CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
@@ -137,6 +139,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
   METHOD load.
     " the descriptor of the project: kept in GS for the whole run
     read( EXPORTING i_url = i_url i_json = i_json IMPORTING es = gs e_error = gv_error e_source = gv_source ).
+    gv_no_uninstall = xsdbool( gv_error IS INITIAL AND gs-uninstallable = abap_false ).
     " root $TMP: a descriptor of local tools (e.g. the kit's own), no project - an uninstall would work on $TMP
     IF gv_error IS INITIAL AND gs-root_package = '$TMP'.
       gv_error = |Installation descriptor { gv_source }: rootPackage $TMP - a descriptor of local tools, not of a project|.
