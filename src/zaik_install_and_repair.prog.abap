@@ -356,6 +356,7 @@ DATA gv_category TYPE c LENGTH 14.    " for S_GO
 DATA gv_repo     TYPE c LENGTH 40.    " for S_REPO (repository names of the installation descriptor)
 DATA gv_desc_url TYPE string.         " repository whose descriptor defaults are on the screen
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
+DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori step gets the mode's default
 
@@ -368,6 +369,13 @@ SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
     PARAMETERS p_url TYPE c LENGTH 132 VISIBLE LENGTH 38 LOWER CASE.
     " reads the installation descriptor of the entry repository again (repositories, defaults)
     SELECTION-SCREEN PUSHBUTTON 73(10) b_load USER-COMMAND load.
+  SELECTION-SCREEN END OF LINE.
+  " private repositories only: an SM59 destination (type G, github.com) holds the GitHub token in the
+  " secure store - no token on the screen, in a variant or in the kit (GIT_DEST, GIT_EXIT). Shown
+  " right below the URL, and only when needed: filled, or the descriptor could not be read (#92 K23)
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(31) t_gitdst FOR FIELD p_gitdst MODIF ID git.
+    PARAMETERS p_gitdst TYPE rfcdest MODIF ID git.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_all FOR FIELD p_all.
@@ -461,15 +469,6 @@ SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE t_b03.
     PARAMETERS p_rltrk TYPE trkorr MODIF ID rlt.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK b3.
-
-" private repositories only: an SM59 destination (type G, github.com) holds the GitHub token in the
-" secure store - no token on the screen, in a variant or in the kit (GIT_DEST, GIT_EXIT)
-SELECTION-SCREEN BEGIN OF BLOCK b4 WITH FRAME TITLE t_b04.
-  SELECTION-SCREEN BEGIN OF LINE.
-    SELECTION-SCREEN COMMENT 1(31) t_gitdst FOR FIELD p_gitdst.
-    PARAMETERS p_gitdst TYPE rfcdest.
-  SELECTION-SCREEN END OF LINE.
-SELECTION-SCREEN END OF BLOCK b4.
 
 " Not on the screen - SUBMIT and jobs only (the dialog takes the values of the installation
 " descriptor; P_FULL is the go for critical steps). F1 texts: method SHOW_HELP and the header.
@@ -768,6 +767,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_issues   TYPE tt_issue.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
+    DATA mv_head     TYPE string.    " short verdict for the list title (70 characters, #92 K24)
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
     DATA mv_light    TYPE c LENGTH 1.
@@ -1183,8 +1183,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_lpdev  = 'Developer: catalog, launchpad app, SU24 values'.
     t_lpbas  = '... and Basis: role with the catalogs, business catalog'.
     t_lpusr  = '... and My user: assign the role to the user'.
-    t_b04    = 'Private repositories only: GitHub login'.
-    t_gitdst = 'SM59 destination (github.com)'.
+    t_gitdst = 'Private repo: SM59 destination'.
   ENDMETHOD.
 
 
@@ -1321,7 +1320,14 @@ CLASS lcl_kit IMPLEMENTATION.
         <lv_label> = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional` ELSE `required` ) }): | &&
                      |{ ls_repo-description }|.
       ENDIF.
-      IF gv_repo_key <> lv_repo_key.
+      " the default again when mode, URL or (uninstall) the installed state changed - a repository
+      " installed after the screen got its defaults is checked for the uninstall (#92 K24)
+      DATA(lv_state) = |{ lv_repo_key }{ lv_exists }|.
+      WHILE lines( gt_repo_state ) < lv_index.
+        APPEND `` TO gt_repo_state.
+      ENDWHILE.
+      IF gv_repo_key <> lv_repo_key OR gt_repo_state[ lv_index ] <> lv_state.
+        gt_repo_state[ lv_index ] = lv_state.
         <lv_check> = xsdbool( ( p_uninst = abap_true AND lv_exists = abap_true )
                            OR ( p_uninst = abap_false AND ls_repo-optional = abap_false ) ).
       ELSEIF p_inst = abap_true AND ls_repo-optional = abap_false.
@@ -1347,6 +1353,12 @@ CLASS lcl_kit IMPLEMENTATION.
       " it) - shown, not entered; SUBMIT may still pass another one (warning KIT_CHECK)
       IF ls_screen-name = 'P_ALL'.
         ls_screen-input = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
+      " GitHub destination: only for a private repository - filled, or the descriptor was not readable
+      IF ls_screen-group1 = 'GIT' AND p_gitdst IS INITIAL
+         AND NOT ( gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gv_error IS NOT INITIAL ).
+        ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " customizing request for roles: only for the steps Basis and My user
@@ -1398,6 +1410,12 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_role_request IS NOT INITIAL.
         MESSAGE |{ lv_role_request } (or start a test run)| TYPE 'E'.
       ENDIF.
+    ENDIF.
+    " uninstall in the dialog: at least one repository checked (#92 K24)
+    IF p_uninst = abap_true AND sy-batch = abap_false AND sy-calld = abap_false AND p_nodisp = abap_false
+       AND p_r1 = abap_false AND p_r2 = abap_false AND p_r3 = abap_false AND p_r4 = abap_false
+       AND p_r5 = abap_false AND p_r6 = abap_false AND p_r7 = abap_false AND p_r8 = abap_false.
+      MESSAGE `Uninstall: check the repositories to remove` TYPE 'E'.
     ENDIF.
     " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters)
     IF p_uninst = abap_true AND p_test = abap_false AND p_nodisp = abap_false
@@ -2153,6 +2171,19 @@ CLASS lcl_kit IMPLEMENTATION.
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
                  COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s)| ).
+    " the list title keeps 70 characters: test or real run and the state in short (#92 K24)
+    mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
+              |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
+              COND string( WHEN lv_unfinished = abap_true THEN `not complete`
+                           WHEN lv_blocked = abap_true THEN |blocked, { lv_error } error(s)|
+                           WHEN lv_error > 0 THEN |{ lv_error } error(s)|
+                           WHEN lv_restart IS NOT INITIAL THEN `start again`
+                           WHEN p_test = abap_true AND lv_steps > 0 THEN |{ lv_steps } step(s) would run|
+                           WHEN lv_go > 0 THEN |{ lv_go } step(s) wait for your go|
+                           WHEN lv_open > 0 THEN |{ lv_open } step(s) open|
+                           WHEN p_test = abap_true AND lv_done = 0 THEN `all fine, nothing to do`
+                           ELSE `all fine` ) &&
+              COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s)| ).
     " the next action first (the verdict), the numbers after it (#73). The run log keeps 255
     " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
     " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
@@ -6893,7 +6924,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     IF repo_selected( ) = abap_false.
       add( i_prio = 0 i_kind = c_uninst i_category = 'UNINST_NONE' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = `Uninstall: select the repositories to remove (S_REPO, empty = all)` ).
+           i_info = `Uninstall: no repository selected - check the repositories to remove on the screen ` &&
+                    `(without dialog: S_REPO names them; empty S_REPO = all)` ).
       RETURN.
     ENDIF.
     IF abapgit_installed( ) = abap_false OR git_pool( ) IS INITIAL.
@@ -8367,10 +8399,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
     mo_alv->get_functions( )->set_all( abap_true ).
     " the verdict first: all fine (green), steps open (yellow) or errors (red) - details in the summary row
-    mo_alv->get_display_settings( )->set_list_header(
-      |ABAP Installation Kit { c_version } Beta - { mv_verdict }|
-   && COND string( WHEN mv_executed = abap_true THEN ` (steps executed)` )
-   && | - { lines( mt_issues ) } row(s)| ).
+    " the title keeps 70 characters (LVC_TITLE): the short verdict first, the kit after it when it
+    " fits - the full verdict is the summary row (#92 K24)
+    DATA(lv_title) = COND string( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
+    DATA(lv_kit) = | - ABAP Installation Kit { c_version } Beta|.
+    IF strlen( lv_title ) + strlen( lv_kit ) <= 70.
+      lv_title = lv_title && lv_kit.
+    ENDIF.
+    mo_alv->get_display_settings( )->set_list_header( CONV #( lv_title ) ).
     mo_alv->get_display_settings( )->set_striped_pattern( abap_true ).
 
     DATA(lo_columns) = mo_alv->get_columns( ).

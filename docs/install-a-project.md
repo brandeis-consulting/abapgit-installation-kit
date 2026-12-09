@@ -23,13 +23,14 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Install, update or repair
 
-The screen has the blocks **Project**, **Mode**, **Execution**, **Fiori apps** and, for private repositories,
-**GitHub login**. Every field has F1 help: what happens, whether it
+The screen has the blocks **Project**, **Mode**, **Execution** and **Fiori apps**. Every field has F1 help: what happens, whether it
 is critical, reversible and transported.
 
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). The kit reads the installation descriptor and shows one check box per repository:
-   required ones are always installed, check the optional ones you want (e.g. demos).
+   required ones are always installed, check the optional ones you want (e.g. demos). For a private repository
+   the field **Private repo: SM59 destination** appears right below the URL when the descriptor cannot be read
+   without it ([one-time setup](private-repositories.md)); for a public repository it stays hidden.
 2. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
    of an older version – it is always the same run.
 3. **Execution – Record changes in request:** a workbench request. Packages, pulls, activation, launchpad content

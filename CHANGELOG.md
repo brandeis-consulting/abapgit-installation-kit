@@ -38,6 +38,11 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 * Title and summary start with `TEST RUN (nothing changed)` or `REAL RUN`; the counts cover every row
   (`Rows: … plan, … done, …`); `SUMMARY_MORE` names the requests used or why none was needed; after a real run
   the screen offers a test run again (#92 K22)
+* The field for the SM59 destination of private repositories sits right below the URL and appears only when
+  needed: filled, or the descriptor could not be read (#92 K23)
+! Uninstall: the repository check boxes follow the installed state (a repository installed after the screen
+  got its defaults is checked); F8 with none checked stops with a message; `UNINST_NONE` no longer says
+  "empty = all" for the dialog. The list title keeps its 70 characters: short verdict first (#92 K24)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 
