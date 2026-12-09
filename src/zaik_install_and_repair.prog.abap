@@ -2496,8 +2496,11 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= 255 THEN mv_verdict
                                   ELSE |{ substring( val = mv_verdict len = 252 ) }...| ).
     " the descriptor source first: the run log keeps 255 characters (quality, #92)
-    DATA(lv_more) = |{ descriptor_read( ) }; { requests_used( ) }; | &&
-                    |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }|.
+    " a kit update only (P_KITONL) has no project: no descriptor, request or repositories (quality, #92 K42)
+    DATA(lv_more) = COND string( WHEN p_kitonl = abap_true
+                                 THEN |Kit update only: package { p_kitpkg }, local (no request)|
+                                 ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
+                                      |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| ).
     " kit housekeeping last (#92 K38): rows about the kit itself are no part of the project's plan
     DATA lt_kit TYPE tt_issue.
     LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
