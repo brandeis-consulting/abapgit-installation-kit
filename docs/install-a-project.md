@@ -70,7 +70,10 @@ Update or repair later: the same run again.
   followed by the next action, e.g. `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad
   content (api))`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
-  the list once (plan rows, steps by status, log rows), so they add up to the rows above the two summary rows.
+  the run once (plan rows, steps by status, log rows) – the run log keeps them all.
+- **Short list:** the summary row comes first, then the plan. Three or more rows of one category that are all fine
+  (e.g. 20 × "the user has all authorizations") show as one row – click it for the full list. Rows with something to
+  do or to read always show on their own.
 - **The kit itself:** rows about the kit (`KIT_*`, e.g. an outdated kit) come last, before the summary – they are
   no part of the project's plan.
 - **Rows:** status, category, object, finding, action, result. A click on a row shows all details below: the step
@@ -80,7 +83,7 @@ Update or repair later: the same run again.
 - **Objects:** the details of the summary row count the objects of the project before and after the run
   (`objects in ZROOT: 0 at start, 25 at end (+25)`). The row `SUMMARY_MORE` just above it names the requests
   that were used – or why none was needed (test run, packages that record no changes, a client that records no
-  customizing changes) – and the repositories; the summary row stays the last row.
+  customizing changes) – and the repositories; it is the last row.
 - **Checks:** after a real installation the kit runs the unit tests and ATC of every repository. ATC uses the
   system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot run at
   all: the kit leaves ATC out with a row that says how to fix the setting, instead of ending with a short dump.

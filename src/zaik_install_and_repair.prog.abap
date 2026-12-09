@@ -634,6 +634,9 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
+    "! the list on the screen (#92 K41): fine rows of a category as one row, the verdict on top - the
+    "! run log keeps every row (saved before)
+    METHODS compact_list.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
@@ -2329,6 +2332,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_crit TYPE string_table.    " what the CRITICAL steps do, each once (#92 K38)
     " every row of the list is counted once (#92 K22): plan rows and log rows separately, so that
     " the numbers add up to the rows above the summary
+    " a test run without any step: the request a real run would need is no warning (#92 K41)
+    IF p_test = abap_true.
+      LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL AND status <> c_done AND status <> c_ok
+                                                 AND category <> 'NO_REQUEST'.
+        EXIT.
+      ENDLOOP.
+      IF sy-subrc <> 0.
+        DELETE mt_issues WHERE category = 'NO_REQUEST' AND status = c_warn.
+      ENDIF.
+    ENDIF.
     DATA(lv_plan)  = 0.
     DATA(lv_log)   = 0.
     LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE category CP 'PLAN_*'.
@@ -2546,8 +2559,11 @@ CLASS lcl_kit IMPLEMENTATION.
                       info = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional`
                                                               ELSE `required` ) }): | &&
                              COND string( WHEN ls_repo-selected = abap_false
-                                          THEN |not selected, { COND string( WHEN lv_installed = abap_true
-                                                                             THEN `installed` ELSE `not installed` ) }|
+                                          THEN |not selected, { COND string( WHEN lv_installed = abap_true AND lv_want = abap_true
+                                                                               THEN `installed - stays as it is, not updated`
+                                                                             WHEN lv_installed = abap_true
+                                                                               THEN `installed - stays installed`
+                                                                             ELSE `not installed` ) }|
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
@@ -3131,7 +3147,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG). Saved with the ` &&
                                  `run (ZAIK_RUN_ITEM), not shown in the result list: double-click the summary row. ` &&
                                  `Changes nothing.`
-      WHEN 'LOCK_FOREIGN'   THEN `Hint only: objects of the installation are locked in another open request than ` &&
+      WHEN 'LOCKED_IN_REQ'  THEN `Hint only: objects of the installation are locked in another open request than ` &&
                                  `P_TRKORR. CTS records their deletion (uninstall) or new version (pull) only there and ` &&
                                  `refuses P_TRKORR ("No task for editing objects", "Change recording must be activated"). ` &&
                                  `Release the request or merge it into P_TRKORR (SE09) - the owner decides.`
@@ -4654,8 +4670,8 @@ CLASS lcl_kit IMPLEMENTATION.
            i_devclass = c_aik_package
            i_info = COND #( WHEN lv_open IS NOT INITIAL
                             THEN |Package { c_aik_package } of earlier kit versions is gone, its TADIR entry is | &&
-                                 |locked in open request { lv_open } (records the deletion): removed by the first | &&
-                                 |run after the release|
+                                 |locked in open request { lv_open } (it records the deletion): release that request | &&
+                                 |(SE09), the next run removes the entry - nothing to do before|
                             ELSE |Package { c_aik_package } of earlier kit versions is gone (no TDEVC), its TADIR | &&
                                  |entry is left over| )
            i_action = COND #( WHEN lv_open IS INITIAL THEN 'Delete TADIR entry' ) ).
@@ -6491,9 +6507,10 @@ CLASS lcl_kit IMPLEMENTATION.
       " translation files only (.i18n.*): abapGit cannot import all of them on every release, a pull
       " does not change them - hint, translate in the system if needed
       IF lv_i18n > 0.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_I18N' i_object = 'DEVC' i_name = lv_name i_ok = abap_true
-             i_info = |{ ls_repo-name }: { lv_i18n } translation file(s) differ from GitHub - not importable here, | &&
-                      |harmless for the function (texts in the original language)| ).
+        " information, not "fine" (#92 K41: "differ" in green confused)
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_I18N' i_object = 'DEVC' i_name = lv_name
+             i_info = |{ ls_repo-name }: { lv_i18n } translation file(s) on GitHub not imported - harmless, the texts | &&
+                      |show in the original language; a later kit version runs the translation| ).
       ENDIF.
     ENDLOOP.
   ENDMETHOD.
@@ -7894,11 +7911,16 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     LOOP AT lt_req INTO DATA(ls_req).
       SELECT SINGLE as4user FROM e070 WHERE trkorr = @ls_req-request INTO @DATA(lv_owner).
-      add( i_prio = 2 i_kind = c_follow i_category = 'LOCK_FOREIGN' i_object = 'TRKO'
+      " your own request is no foreign lock (#92 K41): use it, or release it
+      add( i_prio = 2 i_kind = c_follow i_category = 'LOCKED_IN_REQ' i_object = 'TRKO'
            i_name = CONV #( ls_req-request )
-           i_info = |Request { ls_req-request } ({ lv_owner }): { ls_req-count } object(s) of the installation | &&
-                    |locked there, e.g. { ls_req-names } - CTS records them only there, not in P_TRKORR. | &&
-                    |Release it or merge it into P_TRKORR (SE09) before (un)installing| ).
+           i_info = COND string( WHEN lv_owner = sy-uname
+             THEN |Your request { ls_req-request }: { ls_req-count } object(s) of the installation are locked there, | &&
+                  |e.g. { ls_req-names } - a real run records their changes there, not in P_TRKORR: enter | &&
+                  |{ ls_req-request } as P_TRKORR, or release it (SE09) before (un)installing|
+             ELSE |Request { ls_req-request } ({ lv_owner }): { ls_req-count } object(s) of the installation | &&
+                  |locked there, e.g. { ls_req-names } - CTS records them only there, not in P_TRKORR. | &&
+                  |The owner releases it or merges it into P_TRKORR (SE09) before (un)installing| ) ).
       CLEAR lv_owner.
     ENDLOOP.
   ENDMETHOD.
@@ -8749,6 +8771,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the result list may stay open for long: other runs may start meanwhile (a click locks again)
     unlock_run( ).
     move_log_details( ).
+    compact_list( ).
     fill_rows( ).
     IF sy-batch = abap_true.
       build_list( ).    " background: the list alone (spool)
@@ -8766,6 +8789,59 @@ CLASS lcl_kit IMPLEMENTATION.
       mo_dock->free( EXCEPTIONS OTHERS = 1 ).
     ENDIF.
     CLEAR: mo_dock, mo_html, mo_alv, go_list.
+  ENDMETHOD.
+
+
+  METHOD compact_list.
+    " Marcel, #92 K41: "nothing to do" buried the few rows that matter under ~60 green ones. Three or
+    " more fine rows of one category (no step) become one row; its details list them all. Rows with
+    " something to do or to read are always shown
+    TYPES: BEGIN OF ty_count,
+             category TYPE ty_issue-category,
+             count    TYPE i,
+           END OF ty_count.
+    DATA lt_count TYPE SORTED TABLE OF ty_count WITH UNIQUE KEY category.
+    LOOP AT mt_issues INTO DATA(ls_issue) WHERE ( status = c_ok OR status = c_done ) AND action IS INITIAL
+                                            AND category NP 'SUMMARY*' AND category <> 'PLAN_WHAT'.
+      READ TABLE lt_count ASSIGNING FIELD-SYMBOL(<ls_count>) WITH TABLE KEY category = ls_issue-category.
+      IF sy-subrc <> 0.
+        INSERT VALUE #( category = ls_issue-category ) INTO TABLE lt_count ASSIGNING <ls_count>.
+      ENDIF.
+      <ls_count>-count += 1.
+    ENDLOOP.
+    LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3.
+      DATA(lv_first) = 0.
+      DATA(lv_list) = ``.
+      DATA(ls_keep) = VALUE ty_issue( ).
+      LOOP AT mt_issues INTO ls_issue WHERE category = ls_count-category AND ( status = c_ok OR status = c_done )
+                                        AND action IS INITIAL.
+        IF lv_first = 0.
+          lv_first = sy-tabix.
+          ls_keep = ls_issue.
+        ENDIF.
+        lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
+                  |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-info ) ) }|.
+      ENDLOOP.
+      DELETE mt_issues WHERE category = ls_count-category AND ( status = c_ok OR status = c_done ) AND action IS INITIAL.
+      ls_keep-obj_name = p_all.
+      ls_keep-object   = 'DEVC'.
+      CLEAR ls_keep-result.
+      ls_keep-info = |{ ls_count-count } { SWITCH string( ls_count-category
+                       WHEN 'APP_AUTH'     THEN `apps and job catalogs: the user has all authorizations`
+                       WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values as wanted`
+                       WHEN 'PLAN_REPO'    THEN `repositories: as wanted`
+                       WHEN 'PLAN_CATALOG' THEN `catalogs: as wanted`
+                       WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
+                       ELSE |rows { ls_count-category }: fine| ) } - click for the list|.
+      ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
+      INSERT ls_keep INTO mt_issues INDEX lv_first.
+    ENDLOOP.
+    " the verdict and the next action on top (#92 K41); SUMMARY_MORE (requests, source) stays last
+    READ TABLE mt_issues INTO DATA(ls_summary) WITH KEY category = 'SUMMARY'.
+    IF sy-subrc = 0 AND sy-tabix > 1.
+      DELETE mt_issues INDEX sy-tabix.
+      INSERT ls_summary INTO mt_issues INDEX 1.
+    ENDIF.
   ENDMETHOD.
 
 
