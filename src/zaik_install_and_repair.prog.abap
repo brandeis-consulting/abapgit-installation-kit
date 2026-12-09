@@ -4474,8 +4474,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " its packages, the packages for Fiori and authorization content) with their subpackages. Other
     " packages below the root belong to someone else and are never read as part of the project
     IF i_root = p_all AND p_all IS NOT INITIAL.
+      " only packages that exist, as the walk through TDEVC gives them for any other package -
+      " otherwise a deleted package would count as left forever (UNINST_PKG NOT_FINISHED, #92 K20)
       LOOP AT expected_packages( ) INTO DATA(ls_named) WHERE devclass <> p_all.
         CHECK NOT line_exists( rt[ table_line = ls_named-devclass ] ).
+        CHECK package_exists( ls_named-devclass ) = abap_true.
         LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
           IF NOT line_exists( rt[ table_line = lv_branch ] ).
             APPEND lv_branch TO rt.
