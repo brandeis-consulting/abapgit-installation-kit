@@ -1113,6 +1113,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
+    METHODS verify_progress IMPORTING i_text TYPE string.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS abapgit_installed RETURNING VALUE(r) TYPE abap_bool.
     METHODS git_credentials EXPORTING e_user TYPE string e_token TYPE string.
@@ -1692,7 +1693,30 @@ CLASS lcl_kit IMPLEMENTATION.
     " or a new installation runs safer as a job; the progress message per step resets the limit, a
     " single long step (mass activation) does not
     screen_plan_size( IMPORTING e_objects = DATA(lv_objects) e_new = DATA(lv_new) et_names = DATA(lt_new) ).
-    CHECK ( p_uninst = abap_true AND lv_objects > 100 ) OR ( p_uninst = abap_false AND lv_new > 0 ).
+    " expected duration, not the step count (Marcel, #92 K58: a re-run of PRC with a small plan took
+    " about 10 minutes - unit tests and ATC after the installation): the last real run of this project
+    " with the same mode, else the size of the installed project when the checks run
+    DATA(lv_mode) = COND zaik_run-run_mode( WHEN p_uninst = abap_true THEN 'UNINSTALL' ELSE 'INSTALL' ).
+    SELECT started_at, finished_at FROM zaik_run
+      WHERE repo_url = @p_url AND run_mode = @lv_mode AND test_run = @abap_false AND finished_at IS NOT INITIAL
+      ORDER BY started_at DESCENDING
+      INTO TABLE @DATA(lt_last) UP TO 1 ROWS.
+    DATA(lv_minutes) = 0.
+    IF lt_last IS NOT INITIAL.
+      TRY.
+          lv_minutes = round( val = cl_abap_tstmp=>subtract( tstmp1 = lt_last[ 1 ]-finished_at
+                                                             tstmp2 = lt_last[ 1 ]-started_at ) / 60
+                              dec = 0 mode = cl_abap_math=>round_up ).
+        CATCH cx_root.
+          CLEAR lv_minutes.
+      ENDTRY.
+    ENDIF.
+    DATA(lv_checks) = xsdbool( p_uninst = abap_false AND p_verify = abap_true AND lv_objects > 300 ).
+    CHECK ( p_uninst = abap_true AND lv_objects > 100 ) OR ( p_uninst = abap_false AND lv_new > 0 )
+          OR lv_minutes >= 5 OR lv_checks = abap_true.
+    DATA(lv_duration) = COND string( WHEN lv_minutes > 0 THEN |Expected: about { lv_minutes } min (last run). |
+                                     WHEN lv_checks = abap_true OR lv_new > 0
+                                       THEN |Expected: 10 min or more incl. unit tests and ATC. | ).
     DATA lv_answer TYPE c LENGTH 1.
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
@@ -1700,8 +1724,11 @@ CLASS lcl_kit IMPLEMENTATION.
         " short (Marcel, #92 K51): the size, the advice, where the result is
         text_question         = COND string( WHEN p_uninst = abap_true
                                   THEN |Large run: deletes about { lv_objects } objects. |
-                                  ELSE |Large run: installs { lines( lt_new ) } repositories | &&
-                                       |({ concat_lines_of( table = lt_new sep = `, ` ) }). | ) &&
+                                  WHEN lv_new > 0
+                                  THEN |Large run: installs { lines( lt_new ) } repositories | &&
+                                       |({ concat_lines_of( table = lt_new sep = `, ` ) }). |
+                                  ELSE |Long run: about { lv_objects } objects, checked with unit tests and ATC. | ) &&
+                                lv_duration &&
                                 |Run in background (recommended, no time limit)? The result: line "Last run" | &&
                                 |on this screen, or SM37, job { sy-cprog }.|
         text_button_1         = 'Background'
@@ -6138,6 +6165,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                              i_max_duration_category = if_aunit_task=>c_duration_category-long ).
         lv_classes = lo_task->add_associated_unit_tests( lt_keys ).
         IF lv_classes > 0.
+          " one long step without progress of its own: say what runs and since when (#92 K58)
+          verify_progress( |Unit tests { is_repo-name }: running, { lv_classes } test class(es)| ).
           lo_task->run( if_aunit_task=>c_run_mode-catch_short_dump ).
         ENDIF.
       CATCH cx_root INTO DATA(lx_unit).
@@ -6167,6 +6196,16 @@ CLASS lcl_kit IMPLEMENTATION.
                                  ELSE |ERROR: { concat_lines_of( table = lo_listener->mt_texts sep = ` / ` ) }| ).
       <ls_unit>-status = c_failed.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD verify_progress.
+    " dialog only: the progress line with the start time - unit tests and ATC run several minutes
+    " without a step of their own (Marcel, #92 K58: „2023 scheint zu hängen“)
+    CHECK sy-batch = abap_false.
+    cl_progress_indicator=>progress_indicate( i_text               = |{ i_text } (since { sy-uzeit TIME = USER }) - | &&
+                                                                     `please wait, this can take minutes`
+                                              i_output_immediately = abap_true ).
   ENDMETHOD.
 
 
@@ -6215,6 +6254,7 @@ CLASS lcl_kit IMPLEMENTATION.
         IF lv_variant_error IS INITIAL.
           DATA(lo_set) = lo_api->create_object_set_for_list( lt_keys ).
           lv_objects = lines( lo_set->get_object_keys( ) ).
+          verify_progress( |ATC { is_repo-name }: running, { lv_objects } object(s)| ).
           DATA(lo_config) = lo_api->create_run_configuration( lo_set ).
           lo_config->set_check_variant( lo_variant ).
           lo_config->set_description( CONV #( |abapGit Installation Kit: { is_repo-name }| ) ).

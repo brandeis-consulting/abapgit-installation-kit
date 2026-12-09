@@ -131,6 +131,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- Unit tests and ATC after a real installation show a progress line with the start time (#92 K58); the background
+  popup follows the expected duration: the last real run of the project (5 min or more) or more than 300 objects
+  checked with unit tests and ATC, and names the expected duration
 - F8, Execute and F9 check the kit against GitHub again and stop when a newer kit is there (#92 K55); a project
   run from the screen has no KIT_OUTDATED / outdated-tool rows any more (the kit block shows it); "Kit part ..." instead
   of "Tool ... of the kit"; the outdated lock greys out every input, radio buttons included
