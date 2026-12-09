@@ -45,6 +45,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   "empty = all" for the dialog. The list title keeps its 70 characters: short verdict first (#92 K24)
 ! Before Load (or Enter) - and after the URL or the destination changed - only URL and destination can be
   entered and Execute is not offered; F8 stops with "Press Load first". SUBMIT and jobs are not affected (#92 K25)
+* The Finding column of the result list holds a short verdict (e.g. "MAHERMANNS: OK"); the full text with
+  authorization, object and check lists is in the row details and in the run log (#92 K26)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

@@ -840,6 +840,7 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
+    METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
     METHODS find_role_request.
     METHODS find_fac_missing.
@@ -8354,6 +8355,42 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD short_finding.
+    " Finding column of the list (Marcel, #92 K26): a short verdict - lists of authorizations,
+    " objects, files or numbers stay in the details of the row and in the run log
+    DATA(lv_info) = condense( CONV string( is_issue-info ) ).
+    r = lv_info.
+    CASE is_issue-category.
+      WHEN 'SUMMARY' OR 'SUMMARY_MORE'.
+        RETURN.    " the verdict of the run: always in full
+      WHEN 'APP_AUTH'.
+        " "User X: OK, has all ... (S_START ...)" -> "X: OK"
+        FIND PCRE `^User (S+): (OK|MISSING|nothing to check)` IN lv_info SUBMATCHES DATA(lv_user) DATA(lv_word).
+        IF sy-subrc = 0.
+          r = |{ lv_user }: { SWITCH string( lv_word WHEN `MISSING` THEN `authorizations missing (details)`
+                                                    ELSE lv_word ) }|.
+          RETURN.
+        ENDIF.
+    ENDCASE.
+    CHECK strlen( lv_info ) > 70.
+    " the main statement: up to the first bracket, list or dash after it
+    DATA(lv_cut) = strlen( lv_info ).
+    LOOP AT VALUE string_table( ( ` (` ) ( `; ` ) ( ` - ` ) ) INTO DATA(lv_sep).
+      DATA(lv_pos) = find( val = lv_info sub = lv_sep off = 20 ).
+      IF lv_pos >= 20 AND lv_pos < lv_cut.
+        lv_cut = lv_pos.
+      ENDIF.
+    ENDLOOP.
+    IF lv_cut < strlen( lv_info ) AND lv_cut <= 90.
+      r = |{ substring( val = lv_info len = lv_cut ) } …|.
+      RETURN.
+    ENDIF.
+    " no separator early enough: cut at a word boundary
+    DATA(lv_space) = find( val = substring( val = lv_info len = 85 ) sub = ` ` occ = -1 ).
+    r = |{ substring( val = lv_info len = COND #( WHEN lv_space > 40 THEN lv_space ELSE 85 ) ) } …|.
+  ENDMETHOD.
+
+
   METHOD fill_rows.
     " same order as MT_ISSUES (the click event addresses MT_ISSUES by row index);
     " colors: summary by its traffic light, errors red, open steps yellow, success green
@@ -8361,6 +8398,8 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_issues INTO DATA(ls_issue).
       APPEND INITIAL LINE TO mt_rows ASSIGNING FIELD-SYMBOL(<ls_row>).
       <ls_row> = CORRESPONDING #( ls_issue ).
+      " the list shows a short finding; the full text stays in the run log and in the details (#92 K26)
+      <ls_row>-info = short_finding( ls_issue ).
       DATA(ls_color) = VALUE lvc_s_colo( ).
       IF ls_issue-category = 'SUMMARY'.
         ls_color = VALUE #( col = SWITCH #( ls_issue-status WHEN c_red    THEN col_negative
