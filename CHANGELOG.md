@@ -52,6 +52,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   warn. Unit tests: "skipped or tolerable" is now "skipped by the test itself", with the reasons in the details (#92 K27)
 ! KIT_CHECK: no false KIT_OUTDATED right after a push - raw.githubusercontent.com caches up to 5 minutes, so a
   difference is confirmed against the branch head through abapGit (#92 K28)
+! After Load the Execute button is offered again (it stayed hidden, #92 K30)
+* Value help (F4) for the workbench request and the customizing request for roles: your modifiable requests
+  with their descriptions, from the transport organizer (#92 K31)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

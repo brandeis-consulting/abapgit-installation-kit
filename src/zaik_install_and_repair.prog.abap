@@ -615,6 +615,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
+    CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
+                             CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
     CLASS-METHODS screen_repo_state IMPORTING i_package TYPE devclass
                                     EXPORTING e_exists  TYPE abap_bool
@@ -1348,16 +1350,16 @@ CLASS lcl_kit IMPLEMENTATION.
       gv_repo_key = lv_repo_key.
     ENDIF.
     " before Load only URL and destination can be entered, and Execute is not offered (Marcel, #92 K25)
+    " the status is set at every PBO - an exclusion stays until the next one, so after Load the empty
+    " list brings Execute back (#92 K30: Execute stayed hidden after Load)
     DATA(lv_ready) = screen_ready( ).
-    IF lv_ready = abap_false.
-      DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
-      lt_exclude = VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ).
-      CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
-        EXPORTING
-          p_status  = sy-pfkey
-        TABLES
-          p_exclude = lt_exclude.
-    ENDIF.
+    DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
+    lt_exclude = COND #( WHEN lv_ready = abap_false THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ) ).
+    CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
+      EXPORTING
+        p_status  = sy-pfkey
+      TABLES
+        p_exclude = lt_exclude.
     LOOP AT SCREEN INTO DATA(ls_screen).
       IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
          AND ls_screen-group1 <> 'GIT'.
@@ -1449,6 +1451,24 @@ CLASS lcl_kit IMPLEMENTATION.
     IF p_uninst = abap_true AND p_test = abap_false AND p_nodisp = abap_false
        AND sy-batch = abap_false AND sy-calld = abap_false.
       confirm_uninstall( ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD f4_request.
+    " value help of the transport organizer (SE09): the user's modifiable requests of the given types
+    " with their descriptions (#92 K31) - K/S workbench, W customizing
+    DATA lv_request TYPE trkorr.
+    CALL FUNCTION 'TR_F4_REQUESTS'
+      EXPORTING
+        iv_username             = sy-uname
+        iv_trfunctions          = CONV char10( i_functions )
+        iv_trstatus             = 'DL'
+        iv_via_selection_screen = space
+      IMPORTING
+        ev_selected_request     = lv_request.
+    IF lv_request IS NOT INITIAL.
+      c_request = lv_request.
     ENDIF.
   ENDMETHOD.
 
@@ -8985,6 +9005,12 @@ AT SELECTION-SCREEN.
   ENDIF.
 
 " F1: what happens, critical, reversible, transported
+AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_trkorr.
+  lcl_kit=>f4_request( EXPORTING i_functions = 'KS' CHANGING c_request = p_trkorr ).
+
+AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_rltrk.
+  lcl_kit=>f4_request( EXPORTING i_functions = 'W' CHANGING c_request = p_rltrk ).
+
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_inst.
   lcl_kit=>show_help( 'P_INST' ).
 AT SELECTION-SCREEN ON HELP-REQUEST FOR p_uninst.
