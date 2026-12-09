@@ -131,6 +131,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - `rootPackage` is no longer part of the descriptor (#92 K57, incompatible): the user chooses the root package
   (`P_ALL`, required for a new installation; ZAIK_REGRESSION has `P_ALL` too). An older descriptor with the key is
   read, the key ignored with the hint `DESC_ROOT`; `rootLanguageVersion` is the requirement on the chosen root
+- The line "Last run" fits next to "Show result": "Last run 10.12. 14:05 Uninstall, real, job: fine" - the user
+  only when it is someone else (#92 K64)
 - "Show result" next to the line "Last run": the result list of the last run from the run log, also of a
   background run (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded

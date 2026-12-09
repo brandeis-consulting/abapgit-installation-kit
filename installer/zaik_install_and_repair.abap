@@ -1806,17 +1806,19 @@ CLASS lcl_kit IMPLEMENTATION.
                                WHEN ls_run-verdict = 'R' THEN `@5C@`
                                WHEN ls_run-verdict = 'Y' THEN `@5D@`
                                ELSE `@5B@` ) }| &&
-               |Last run: { lv_date DATE = USER } { lv_time TIME = USER } { sy-zonlo } | &&
+               " the line holds 57 characters next to "Show result" (#92 K62/K64): day and minute in local
+               " time, the user only when it is someone else, "background" for the kit's own job
+               |Last run { lv_date+6(2) }.{ lv_date+4(2) }. { lv_time(2) }:{ lv_time+2(2) } | &&
                " user words, not the run mode of the log (#92 K52)
                |{ SWITCH string( ls_run-run_mode WHEN 'KIT_UPDATE' THEN `Kit update`
                                                  WHEN 'UNINSTALL'  THEN `Uninstall`
                                                  ELSE `Install` ) }| &&
                |{ COND string( WHEN ls_run-run_mode = 'KIT_UPDATE' THEN ``
-                               WHEN ls_run-test_run = abap_true THEN `, test run` ELSE `, real run` ) } by { ls_run-run_user }| &&
-               " the line holds 79 characters: the job by name only when it is not the report's (F9 default)
-               |{ COND string( WHEN ls_run-job_name = sy-cprog THEN `, background`
-                               WHEN ls_run-job_name IS NOT INITIAL THEN |, job { ls_run-job_name }| ) } - | &&
-               |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter refreshes)`
+                               WHEN ls_run-test_run = abap_true THEN `, test` ELSE `, real` ) }| &&
+               |{ COND string( WHEN ls_run-run_user <> sy-uname THEN |, { ls_run-run_user }| ) }| &&
+               |{ COND string( WHEN ls_run-job_name = sy-cprog THEN `, job`
+                               WHEN ls_run-job_name IS NOT INITIAL THEN |, job { ls_run-job_name }| ) }: | &&
+               |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter)`
                                WHEN ls_run-verdict = 'R' THEN `errors`
                                WHEN ls_run-verdict = 'Y' THEN `steps open`
                                ELSE `fine` ) }|.
