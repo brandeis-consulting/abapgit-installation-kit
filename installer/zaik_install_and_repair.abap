@@ -61,6 +61,8 @@
 *& Priorities (a lower priority is checked only when the higher ones
 *& have no open repair - repairing objects in wrong packages is useless):
 *& Prio 0 - precondition:
+*&  RUN_STALE     earlier runs without end time (dump, cancel): marked as
+*&                stopped in ZAIK_RUN (this run holds the lock)
 *&  KIT_RUNNING   another run of the kit is active on the system (any
 *&                user, dialog or job): two runs disturb each other (one
 *&                pulls what the other purges) - the run stops at once,
@@ -1806,6 +1808,14 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
+    " the lock is ours, so no other run is active: a run log head without end time belongs to a run
+    " a dump or a cancel ended - marked as stopped, with a row that says so (#92 K33)
+    DATA(lv_stale) = zcl_aik_run_log=>close_stale( i_keep = mv_run_id i_parent = p_parent ).
+    IF lv_stale > 0.
+      add( i_kind = c_install i_category = 'RUN_STALE' i_object = 'TABL' i_name = 'ZAIK_RUN' i_ok = abap_true
+           i_info = |{ lv_stale } earlier run(s) without end time (ended by a dump or a cancel) marked as stopped | &&
+                    `in the run log ZAIK_RUN - see ST22 for a dump` ).
+    ENDIF.
 
     " only the kit's own package (P_KITONL): no project, no descriptor
     IF p_kitonl = abap_true.
@@ -2765,6 +2775,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `UNINST_LP (uninstall).`
       WHEN 'PLAN_JOB'       THEN `Plan (read only): a job catalog of the installation descriptor (key jobCatalogs) - ` &&
                                  `SU24 objects and whether the SU24 values exist. Changes nothing.`
+      WHEN 'RUN_STALE'      THEN `Information: an earlier run of the kit has no end time in the run log ZAIK_RUN - a short ` &&
+                                 `dump (ST22) or a cancel ended it. This run holds the kit's lock, so that run no longer ` &&
+                                 `runs: its row is marked as stopped (verdict red, summary says so). Nothing in the system ` &&
+                                 `changes; run the kit again to complete what that run left.`
       WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock E_TABLE on ZAIK_INSTALL_AND_REPAIR ` &&
                                  `(SM12) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
@@ -5735,7 +5749,6 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error) = ``.
     DATA(lv_variant_error) = ``.
     DATA(lv_variant) = ``.
-    DATA(lv_fallback) = ``.
     DATA(lv_objects) = 0.
     TRY.
         " released ATC API: works with check variants of SCI and of type CHKV (newer releases); the
@@ -5746,26 +5759,23 @@ CLASS lcl_kit IMPLEMENTATION.
         CAST if_satc_ac_config_ci( NEW cl_satc_ac_config_ci( ) )->get_ci_check_variant( IMPORTING e_name = DATA(lv_default) ).
         " the system default first; when it is missing or broken (2025: ZABAP_CLOUD_DEVELOPMENT, #92 K22)
         " the SAP variants that every system has - the row names the variant that ran
+        " create_run_configuration itself reads the system default and ends with a short dump when it
+        " is missing or broken - whatever variant the kit sets (2025, #92 K33). So the default must be
+        " usable: otherwise ATC is left out with a row (a system setting, not the installation)
         DATA lo_variant TYPE REF TO cl_satc_api_check_variant.
-        DATA(lv_tried) = ``.
-        LOOP AT VALUE string_table( ( CONV string( lv_default ) ) ( `ABAP_CLOUD_DEVELOPMENT_DEFAULT` ) ( `DEFAULT` ) )
-             INTO DATA(lv_candidate) WHERE table_line IS NOT INITIAL.
-          TRY.
-              lo_variant = lo_api->get_check_variant_by_name( CONV #( lv_candidate ) ).
-              lv_variant = lv_candidate.
-              EXIT.
-            CATCH cx_satc_api INTO DATA(lx_variant).
-              lv_tried = |{ lv_tried }{ COND string( WHEN lv_tried IS NOT INITIAL THEN `, ` ) }{ lv_candidate } | &&
-                         |({ exception_text( lx_variant ) })|.
-          ENDTRY.
-        ENDLOOP.
-        IF lo_variant IS NOT BOUND.
-          lv_variant_error = |no usable check variant - tried { lv_tried }. ATC left out: set a valid default | &&
-                             `variant in transaction ATC (Setup, Configure ATC), then run again`.
-        ELSEIF lv_variant <> lv_default.
-          lv_fallback = |; system default { COND string( WHEN lv_default IS INITIAL THEN `(none)`
-                                                         ELSE CONV string( lv_default ) ) } not usable - | &&
-                        `set a valid default in transaction ATC (Setup)`.
+        TRY.
+            IF lv_default IS INITIAL.
+              lv_variant_error = `no default check variant in this system`.
+            ELSE.
+              lo_variant = lo_api->get_check_variant_by_name( CONV #( lv_default ) ).
+              lv_variant = lv_default.
+            ENDIF.
+          CATCH cx_satc_api INTO DATA(lx_variant).
+            lv_variant_error = |default check variant { lv_default } not usable ({ exception_text( lx_variant ) })|.
+        ENDTRY.
+        IF lv_variant_error IS NOT INITIAL.
+          lv_variant_error = |ATC left out: { lv_variant_error } - set a valid default variant in transaction | &&
+                             `ATC (Setup, Configure ATC), then run the kit again`.
         ENDIF.
         IF lv_variant_error IS INITIAL.
           DATA(lo_set) = lo_api->create_object_set_for_list( lt_keys ).
@@ -5818,8 +5828,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                             THEN | - plus { lv_p1_std } in Standard ABAP objects, not counted: cloud rules do not apply there| ) &&
                                |; { lv_p2 } priority 2, { lv_p3 } priority 3 in { lv_objects } object(s)| &&
                                COND string( WHEN lt_p1_objects IS NOT INITIAL
-                                            THEN |; priority 1 in { concat_lines_of( table = lt_p1_objects sep = `, ` ) }| ) &&
-                               lv_fallback ) ).
+                                            THEN |; priority 1 in { concat_lines_of( table = lt_p1_objects sep = `, ` ) }| ) ) ).
     IF lv_error IS NOT INITIAL.
       ASSIGN mt_issues[ lines( mt_issues ) ] TO FIELD-SYMBOL(<ls_atc>).
       <ls_atc>-result = |ERROR: { lv_error }|.

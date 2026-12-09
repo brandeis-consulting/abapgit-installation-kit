@@ -48,6 +48,12 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! Saves one run (head and items) - again for the same RUN_ID replaces it - and commits
     CLASS-METHODS write IMPORTING is_run   TYPE ty_run
                                   it_items TYPE tt_run_item.
+    "! Marks runs without end time as stopped (a dump or a cancel ended them) and returns how many -
+    "! call it only while holding the kit's run lock: then no other run is active. I_KEEP: the own
+    "! run and its parent
+    CLASS-METHODS close_stale IMPORTING i_keep   TYPE sysuuid_x16
+                                        i_parent TYPE sysuuid_x16 OPTIONAL
+                              RETURNING VALUE(r) TYPE i.
   PRIVATE SECTION.
     CLASS-METHODS log_type_ok IMPORTING i_tab TYPE tabname i_length TYPE i
                               RETURNING VALUE(r) TYPE abap_bool.
@@ -108,6 +114,24 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         IF lv_items_ok = abap_true.
           INSERT (c_item_tab) FROM TABLE @<lt_items>.
         ENDIF.
+        COMMIT WORK.
+      CATCH cx_sy_dynamic_osql_error.
+        ROLLBACK WORK.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD close_stale.
+    CHECK available( ) = abap_true.
+    DATA lv_zero TYPE timestampl.
+    DATA lv_now  TYPE timestampl.
+    GET TIME STAMP FIELD lv_now.
+    DATA(lv_text) = CONV ty_run-summary( |Stopped without end time (a dump or a cancel ended it) - marked by | &&
+                                         |a later run at { lv_now TIMESTAMP = ISO }| ).
+    TRY.
+        UPDATE (c_run_tab) SET verdict = 'R', finished_at = @lv_now, summary = @lv_text
+          WHERE finished_at = @lv_zero AND run_id <> @i_keep AND run_id <> @i_parent.
+        r = sy-dbcnt.
         COMMIT WORK.
       CATCH cx_sy_dynamic_osql_error.
         ROLLBACK WORK.

@@ -33,8 +33,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   read through abapGit from `src/` - the fallback looked in `installer/` and always failed (#92 K19)
 * `P_URL` may be a raw file URL of the descriptor: without HTTPS to raw.githubusercontent.com it is read through
   abapGit from its repository, branch and folder (#92 K19)
-* `VERIFY_ATC`: a missing or broken system default check variant falls back to `ABAP_CLOUD_DEVELOPMENT_DEFAULT`
-  or `DEFAULT`; the row names the variant that ran (#92 K22)
+* `VERIFY_ATC`: a missing or broken system default check variant leaves ATC out with a row that names it -
+  SAP's ATC API reads the default for every run and ends with a short dump otherwise (#92 K22, K33)
 * Title and summary start with `TEST RUN (nothing changed)` or `REAL RUN`; the counts cover every row
   (`Rows: … plan, … done, …`); `SUMMARY_MORE` names the requests used or why none was needed; after a real run
   the screen offers a test run again (#92 K22)
@@ -57,6 +57,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   with their descriptions, from the transport organizer (#92 K31)
 ! Load of a repository without installation descriptor (e.g. a test repository of a project): a short hint to
   enter the entry repository instead of the technical error, and no destination field for it (#92 K32)
+* `RUN_STALE`: runs a short dump or a cancel ended (no end time in `ZAIK_RUN`) are marked as stopped by the next run,
+  which holds the kit's lock (#92 K33)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

@@ -75,8 +75,8 @@ Update or repair later: the same run again.
   that were used – or why none was needed (test run, packages that record no changes, a client that records no
   customizing changes) – and the repositories; the summary row stays the last row and fits the 255 characters of the run log.
 - **Checks:** after a real installation the kit runs the unit tests and ATC of every repository. ATC uses the
-  system default check variant; if that is missing or broken, `ABAP_CLOUD_DEVELOPMENT_DEFAULT` or `DEFAULT`, and
-  the row names the variant that ran.
+  system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot run at
+  all: the kit leaves ATC out with a row that says how to fix the setting, instead of ending with a short dump.
 
 ## Uninstall
 
