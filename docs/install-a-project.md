@@ -47,7 +47,9 @@ is critical, reversible and transported.
    client); the user assignment is user master data and is never transported.
 5. **Test run – change nothing** (default; it only writes its [run log](#run-log)), F8. The list starts with a plan (repositories, catalogs, apps, job
    catalogs) and shows every step: what it would do, whether it is critical, reversible and transported.
-6. **Run it:** choose one and press F8 again.
+6. **Run it:** choose one and press F8 again. The status bar shows each step. A big run in the dialog (an uninstall
+   of more than 100 objects, or a repository that is not installed yet) asks first whether to run in background: a
+   dialog step has a time limit (often 10 minutes), a job has none – its result is in the [run log](#run-log).
    - **Run all steps – including critical ones:** no popups, all steps run.
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click on
      their row. Critical are, for example, a pull that would overwrite objects changed in your system or move
@@ -97,7 +99,7 @@ ones are checked. The required repositories are the project you chose: they are 
 read-only); optional ones can be left out, and a repository that depends on a removed one goes as well (row
 `UNINST_ADDED`). To remove only optional parts (e.g. the demos), uninstall them with their own repository URL, if
 they have an installation descriptor. A real uninstall
-asks for confirmation first. A project whose installation descriptor says
+asks for confirmation first and names the number of objects it deletes. A project whose installation descriptor says
 `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 
 - Removes the repositories in reverse order, and before them what would be left behind: scheduled jobs that run

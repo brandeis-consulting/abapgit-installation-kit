@@ -647,6 +647,12 @@ CLASS lcl_kit DEFINITION FINAL.
                                     EXPORTING e_exists  TYPE abap_bool
                                               e_objects TYPE i.
     CLASS-METHODS confirm_uninstall.
+    "! objects of the checked repositories (uninstall) and checked repositories not installed yet
+    CLASS-METHODS screen_plan_size EXPORTING e_objects TYPE i
+                                             e_new     TYPE i
+                                             et_names  TYPE string_table.
+    "! a big real run in the dialog: offer the background (#92 K43, dialog time limit)
+    CLASS-METHODS offer_background.
     CLASS-METHODS show_help IMPORTING i_field TYPE csequence.
     " result list (selection screen 2000): controls at PBO, control events at PAI
     CLASS-METHODS list_output.
@@ -985,6 +991,8 @@ CLASS lcl_kit DEFINITION FINAL.
     " the kit itself: this report against GitHub, its package P_KITPKG (abapGit repository P_KITURL)
     METHODS kit_state RETURNING VALUE(r) TYPE string.
     DATA mv_kit_quick TYPE abap_bool.    " screen start: short timeout, no abapGit fallback (#92 K40)
+    DATA mv_step_no    TYPE i.           " progress of a real dialog run: step count of the round (#92 K43)
+    DATA mv_step_total TYPE i.
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     "! raw URL of this report on GitHub: P_KITSRC, else on the branch P_KITPKG is registered with
     "! in abapGit (KIT_CHECK compares with what KIT_UPDATE pulls), else on main
@@ -1544,6 +1552,59 @@ CLASS lcl_kit IMPLEMENTATION.
        AND sy-batch = abap_false AND sy-calld = abap_false.
       confirm_uninstall( ).
     ENDIF.
+    " a big real run in the dialog: offer the background (#92 K43)
+    IF sscrfields-ucomm = 'ONLI' AND p_test = abap_false AND p_nodisp = abap_false
+       AND sy-batch = abap_false AND sy-calld = abap_false.
+      offer_background( ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD screen_plan_size.
+    CLEAR: e_objects, e_new, et_names.
+    DATA(lt_repos) = zcl_aik_descriptor=>gs-repositories.
+    LOOP AT lt_repos INTO DATA(ls_repo).
+      DATA(lr_check) = repo_box_ref( sy-tabix ).
+      CHECK lr_check IS BOUND AND lr_check->* = abap_true.
+      screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
+                         IMPORTING e_objects = DATA(lv_objects) ).
+      e_objects += lv_objects.
+      IF lv_objects = 0.
+        e_new += 1.
+        APPEND condense( ls_repo-name ) TO et_names.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD offer_background.
+    " a dialog step has a time limit (rdisp/scheduler/max_runtime, often 10 minutes): a big uninstall
+    " or a new installation runs safer as a job; the progress message per step resets the limit, a
+    " single long step (mass activation) does not
+    screen_plan_size( IMPORTING e_objects = DATA(lv_objects) e_new = DATA(lv_new) et_names = DATA(lt_new) ).
+    CHECK ( p_uninst = abap_true AND lv_objects > 100 ) OR ( p_uninst = abap_false AND lv_new > 0 ).
+    DATA lv_answer TYPE c LENGTH 1.
+    CALL FUNCTION 'POPUP_TO_CONFIRM'
+      EXPORTING
+        titlebar              = 'abapGit Installation Kit'
+        text_question         = COND string( WHEN p_uninst = abap_true
+                                  THEN |This run deletes { lv_objects } objects. |
+                                  ELSE |This run installs { concat_lines_of( table = lt_new sep = `, ` ) }. | ) &&
+                                `In the dialog a long step can hit the time limit of the dialog; a background job has ` &&
+                                `none (result: run log ZAIK_RUN, or this report's list via SM37). Run in background?`
+        text_button_1         = 'In background'
+        text_button_2         = 'Here'
+        default_button        = '1'
+        display_cancel_button = abap_true
+      IMPORTING
+        answer                = lv_answer
+      EXCEPTIONS
+        OTHERS                = 1.
+    IF sy-subrc <> 0 OR lv_answer = 'A'.
+      MESSAGE `Run cancelled - nothing was changed` TYPE 'E'.
+    ELSEIF lv_answer = '1'.
+      sscrfields-ucomm = 'SJOB'.    " the standard "Execute in background" (F9): start time and job
+    ENDIF.
   ENDMETHOD.
 
 
@@ -1720,9 +1781,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       UNASSIGN <lv_check>.
     ENDDO.
+    screen_plan_size( IMPORTING e_objects = DATA(lv_objects) ).
     DATA(lv_question) = |Uninstall { COND string( WHEN lt_names IS INITIAL THEN `the selected repositories`
                                                   ELSE concat_lines_of( table = lt_names sep = `, ` ) ) }? | &&
-                        |Deletes their objects with all data, scheduled jobs, application logs and Fiori content| &&
+                        |Deletes their { lv_objects } objects with all data, scheduled jobs, application logs and Fiori content| &&
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
@@ -2784,6 +2846,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD fix_all.
+    " steps of this round for the progress message (dialog only, see FIX)
+    CLEAR mv_step_no.
+    mv_step_total = REDUCE i( INIT n = 0 FOR ls_open IN mt_issues
+                              WHERE ( action IS NOT INITIAL AND status <> c_done ) NEXT n = n + 1 ).
     " the kit's package first: the launchpad and SU24 steps (install and uninstall) call its app deployer
     LOOP AT mt_issues ASSIGNING FIELD-SYMBOL(<ls_kit>)
          WHERE category = 'KIT_UPDATE' AND action IS NOT INITIAL.
@@ -7017,6 +7083,17 @@ CLASS lcl_kit IMPLEMENTATION.
                                 ELSE |NOT SELECTED: choose "Run safe steps" or "Run all steps", or click the row| ).
       cs_issue-status = c_open.
       RETURN.
+    ENDIF.
+    " a progress message per step in a dialog run: shows what runs and, as a GUI roundtrip, resets
+    " the time limit of the dialog step (rdisp/scheduler/max_runtime, #92 K43)
+    IF sy-batch = abap_false.
+      mv_step_no += 1.
+      cl_progress_indicator=>progress_report(
+        i_text               = |{ COND string( WHEN i_test = abap_true THEN `Test: ` ) }{ cs_issue-action }: | &&
+                               |{ condense( CONV string( cs_issue-obj_name ) ) }|
+        i_processed          = mv_step_no
+        i_total              = nmax( val1 = mv_step_total val2 = mv_step_no )
+        i_output_immediately = abap_true ).
     ENDIF.
 
     DATA(lv_result) = ``.

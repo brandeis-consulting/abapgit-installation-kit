@@ -95,6 +95,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   and **Update kit**. An outdated kit locks the screen until it is updated (no run on an old kit from the screen); a
   failed update names the reason and the way by hand. The product name is "abapGit Installation Kit" everywhere
   (report title, list header, object descriptions)
+- Real runs in the dialog (#92 K43): a progress message per step (it also resets the dialog time limit); a big run
+  (uninstall of more than 100 objects, or a new repository) offers the background first; the uninstall confirmation
+  names the number of objects. A kit-update-only run says so in its summary
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
   "A newer kit is available"; the button **Update kit** pulls the kit and its tools and restarts it. A project run
   no longer updates the kit as a step: an outdated kit or tool is a warning, only a missing tool is installed (#92 K40)
