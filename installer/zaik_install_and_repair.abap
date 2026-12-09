@@ -1526,19 +1526,23 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       MESSAGE `This kit is outdated - press "Update kit" first` TYPE 'E'.
     ENDIF.
-    IF ( p_url <> gv_desc_url OR p_gitdst <> gv_desc_dest ) AND sscrfields-ucomm <> 'LOAD'
-       AND sscrfields-ucomm IS NOT INITIAL.
-      gv_load = abap_false.
-    ENDIF.
-    IF sscrfields-ucomm = 'LOAD'.
+    " URL or destination changed after a Load: whatever the user pressed (Enter included), nothing of
+    " the previous project stays on the screen - root package, Fiori names, repository rows (Marcel,
+    " #92 K53: the PRC project stayed with another URL). Not when nothing was loaded before: a
+    " caller or the restart passes URL and destination together
+    DATA(lv_changed) = xsdbool( gv_desc_url IS NOT INITIAL AND ( p_url <> gv_desc_url OR p_gitdst <> gv_desc_dest ) ).
+    IF lv_changed = abap_true OR sscrfields-ucomm = 'LOAD'.
       " another repository: the destination belonged to the previous one - a public repository needs none,
       " a private one fails to load and shows the field again (Marcel, #92 K49: „wenn ich von privatem repo auf
-      " public wechsle verschwindet das eingabefeld nicht für sm59“). Not when nothing was loaded
-      " before: a caller or the restart passes URL and destination together
+      " public wechsle verschwindet das eingabefeld nicht für sm59“)
       IF gv_desc_url IS NOT INITIAL AND gv_desc_url <> p_url AND p_gitdst = gv_desc_dest.
         CLEAR p_gitdst.
       ENDIF.
       CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
+      zcl_aik_descriptor=>reset( ).    " no repository rows of the previous project
+      gv_load = xsdbool( sscrfields-ucomm = 'LOAD' OR sscrfields-ucomm IS INITIAL ).
+    ENDIF.
+    IF sscrfields-ucomm = 'LOAD'.
       gv_load = abap_true.
       RETURN.
     ELSEIF sscrfields-ucomm = 'MODE'.
