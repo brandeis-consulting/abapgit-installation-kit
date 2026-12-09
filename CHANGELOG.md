@@ -43,6 +43,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! Uninstall: the repository check boxes follow the installed state (a repository installed after the screen
   got its defaults is checked); F8 with none checked stops with a message; `UNINST_NONE` no longer says
   "empty = all" for the dialog. The list title keeps its 70 characters: short verdict first (#92 K24)
+! Before Load (or Enter) - and after the URL or the destination changed - only URL and destination can be
+  entered and Execute is not offered; F8 stops with "Press Load first". SUBMIT and jobs are not affected (#92 K25)
 
 ## v0.1.0 (Beta) – 2026-12-08 (c7b2afe, not tagged)
 

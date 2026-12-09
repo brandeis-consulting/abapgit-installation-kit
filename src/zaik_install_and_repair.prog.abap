@@ -355,6 +355,7 @@ TABLES: tadir, tdevc, sscrfields.
 DATA gv_category TYPE c LENGTH 14.    " for S_GO
 DATA gv_repo     TYPE c LENGTH 40.    " for S_REPO (repository names of the installation descriptor)
 DATA gv_desc_url TYPE string.         " repository whose descriptor defaults are on the screen
+DATA gv_desc_dest TYPE rfcdest.       " destination with which it was loaded (a change needs Load again)
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
@@ -608,6 +609,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS apply_defaults IMPORTING i_proposals TYPE abap_bool.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
+    CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
     CLASS-METHODS screen_repo_state IMPORTING i_package TYPE devclass
                                     EXPORTING e_exists  TYPE abap_bool
@@ -1232,8 +1234,9 @@ CLASS lcl_kit IMPLEMENTATION.
       p_safe = abap_false.
       p_full = abap_false.
     ENDIF.
-    IF gv_load = abap_true AND gv_desc_url <> p_url.
+    IF gv_load = abap_true AND ( gv_desc_url <> p_url OR gv_desc_dest <> p_gitdst ).
       gv_desc_url = p_url.
+      gv_desc_dest = p_gitdst.
       IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
         apply_defaults( abap_true ).
       ELSE.
@@ -1337,7 +1340,23 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lt_repos IS NOT INITIAL.
       gv_repo_key = lv_repo_key.
     ENDIF.
+    " before Load only URL and destination can be entered, and Execute is not offered (Marcel, #92 K25)
+    DATA(lv_ready) = screen_ready( ).
+    IF lv_ready = abap_false.
+      DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
+      lt_exclude = VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ).
+      CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
+        EXPORTING
+          p_status  = sy-pfkey
+        TABLES
+          p_exclude = lt_exclude.
+    ENDIF.
     LOOP AT SCREEN INTO DATA(ls_screen).
+      IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
+         AND ls_screen-group1 <> 'GIT'.
+        ls_screen-input = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
       " repository lines: only as many as the descriptor has; required ones cannot be deselected
       " when installing
       IF ( ls_screen-name CP 'P_R+' OR ls_screen-name CP 'T_R+' ) AND ls_screen-name+3(1) CA '12345678'.
@@ -1379,7 +1398,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " "Load": read the descriptor again and give the repository check boxes their defaults (PBO)
     " the settings that came from the previous descriptor go as well (another project, other packages)
     IF sscrfields-ucomm = 'LOAD'.
-      CLEAR: gv_desc_url, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
+      CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_all, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat, s_pref[].
       gv_load = abap_true.
       RETURN.
     ELSEIF sscrfields-ucomm = 'MODE'.
@@ -1392,9 +1411,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " a run needs the repositories of the descriptor on the screen
     " (SUBMIT and jobs pass S_REPO instead)
-    IF sscrfields-ucomm = 'ONLI' AND gv_load = abap_false
+    " (SUBMIT and jobs pass S_REPO instead). Load again after the URL or the destination changed,
+    " and only a readable descriptor allows a run (Marcel, #92 K25)
+    IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND screen_ready( ) = abap_false
        AND sy-batch = abap_false AND sy-calld = abap_false.
-      MESSAGE `Read the installation descriptor first: button Load (or Enter)` TYPE 'E'.
+      MESSAGE `Press Load first: it reads the installation descriptor of the URL and fills the fields` TYPE 'E'.
     ENDIF.
     " a real run in a root package with change recording needs a request: every change is recorded
     CHECK sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB'.
@@ -1422,6 +1443,13 @@ CLASS lcl_kit IMPLEMENTATION.
        AND sy-batch = abap_false AND sy-calld = abap_false.
       confirm_uninstall( ).
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD screen_ready.
+    " the descriptor of the URL on the screen was read (Load or Enter) with the current destination
+    r = xsdbool( gv_load = abap_true AND gv_desc_url = p_url AND gv_desc_dest = p_gitdst AND p_url IS NOT INITIAL
+                 AND zcl_aik_descriptor=>gv_error IS INITIAL ).
   ENDMETHOD.
 
 
