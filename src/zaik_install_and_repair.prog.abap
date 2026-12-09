@@ -1295,6 +1295,8 @@ CLASS lcl_kit IMPLEMENTATION.
       IMPORT old_version = lv_old_version FROM MEMORY ID c_restart_memory.
       IF sy-subrc = 0.
         FREE MEMORY ID c_restart_memory.
+        " also in the kit block: a status message can be overwritten by abapGit's own (#92 K47)
+        t_kitins = |Installed: { c_version } { c_stage } - updated just now{ COND string( WHEN lv_old_version <> c_version THEN | from { lv_old_version }| ) }|.
         MESSAGE COND string( WHEN lv_old_version <> c_version
                              THEN |Kit updated from { lv_old_version } to { c_version } and restarted|
                              ELSE |Kit updated (newer state of { c_version }) and restarted| ) TYPE 'S'.
