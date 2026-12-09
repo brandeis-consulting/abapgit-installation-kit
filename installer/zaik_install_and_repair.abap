@@ -6891,7 +6891,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
       IF lv_launchpad IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_launchpad } - deleted before the repository|
+             " the role goes with the deployer's step Basis: the plan names it (#92 K20, quality 2025)
+             i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
+                                          THEN |, role { p_role } with its user assignments if the deployer created it| ) } - deleted before the repository|
              i_action = 'Delete launchpad content (API)' ).
         find_deployer( c_uninst ).
         content_of( EXPORTING i_root = ls_repo-package IMPORTING es_content = DATA(ls_lp_content) ).
@@ -7008,7 +7010,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_root_launchpad) = lp_leftovers( p_all ).
     IF lv_root_launchpad IS NOT INITIAL.
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root tree: { lv_root_launchpad } - deleted before the rest|
+           i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
+                                        THEN |, role { p_role } with its user assignments if the deployer created it| ) } - deleted before the rest|
            i_action = 'Delete launchpad content (API)' ).
       find_deployer( c_uninst ).
       RETURN.
