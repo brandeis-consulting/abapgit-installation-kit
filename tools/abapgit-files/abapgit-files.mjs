@@ -1543,9 +1543,15 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       if (o.description !== undefined) res.warnings.push(`description "${o.description}" replaced by the installation descriptor's "${descText}" (must match)`);
       o = { ...o, description: descText };
     }
+    // the top package of a new repository: no parent given or listed and no package.devc.xml in the
+    // starting folder yet - it becomes the starting folder's package (#92 K73, aik-ux-test-base)
+    const topFree = !existing && !o.parentPackage && !o.package && !repo.descriptorPackages.get(name)?.parent
+      && !fs.existsSync(path.join(repo.srcRoot, 'package.devc.xml'));
     if (existing) dir = existing.dir;
-    else if (name === repo.rootPackage) dir = repo.srcRoot;
-    else {
+    else if (name === repo.rootPackage || topFree) {
+      dir = repo.srcRoot;
+      if (topFree) { repo.rootPackage = name; repo.rootPackageInferred = false; }
+    } else {
       // For DEVC, "package" (or "parentPackage") is the PARENT package. Default: the
       // parent listed in the installation descriptor.
       if (o.parentPackage && o.package && String(o.parentPackage).toUpperCase() !== String(o.package).toUpperCase()) {
@@ -1563,6 +1569,11 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     // for Standard ABAP). Without it every pull leaves the package different from GitHub (the
     // installer pulls again and again). From the descriptor: the package or its nearest listed
     // ancestor; unknown = left out
+    // "abapLanguageVersion" of the DEVC object itself wins (cloud = PACKKIND 5, standard = none)
+    if (o.abapLanguageVersion !== undefined && o.xml?.DEVC?.PACKKIND === undefined) {
+      const k = lvKind(o.abapLanguageVersion) || fail(`DEVC ${name}: abapLanguageVersion "${o.abapLanguageVersion}" - expected cloud or standard`);
+      o = { ...o, xml: { ...(o.xml || {}), DEVC: { ...(o.xml?.DEVC || {}), PACKKIND: k === 'cloud' ? '5' : null } } };
+    }
     if (!existing && o.xml?.DEVC?.PACKKIND === undefined) {
       let lv; const seen = new Set();
       for (let p = name; p && !seen.has(p); p = p === name ? devcParent : repo.parentPackage(p)) {

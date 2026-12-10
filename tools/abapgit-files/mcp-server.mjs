@@ -56,7 +56,7 @@ const TOOLS = [
       properties: {
         repo: REPO,
         objects: { type: 'array', items: { type: 'object' } },
-        packages: { type: 'array', items: { type: 'object' }, description: 'New packages first: [{name,description,parent}]' },
+        packages: { type: 'array', items: { type: 'object' }, description: 'New packages first: [{name,description,parent,languageVersion}] - without parent in an empty repository: its top package; languageVersion abapCloud or standardAbap' },
         package: { type: 'string', description: 'Default package for new objects without "package" (else: the only new package of this call)' },
         commit: { type: 'string', description: 'Commit message: commit the written folders if no error/problem' },
         push: { type: 'boolean', description: 'With commit: push as well (default false; only when the release rules allow it)' },
@@ -216,6 +216,9 @@ function writeObjects(args) {
     const o = { type: 'DEVC', name: p.name };
     if (p.description !== undefined) o.description = p.description;
     if (p.parent !== undefined) o.package = p.parent;
+    // abapCloud / standardAbap as in the descriptor - it was ignored before (#92 K73)
+    if (p.languageVersion !== undefined) o.abapLanguageVersion = p.languageVersion;
+    if (p.abapLanguageVersion !== undefined) o.abapLanguageVersion = p.abapLanguageVersion;
     return o;
   });
   // packages first (sorted by folder depth of the parent is not needed: a parent
