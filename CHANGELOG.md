@@ -136,6 +136,10 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- **Installed projects** (#92 K68): a list of the projects installed with the kit (run log), with root package,
+  installed version, version on GitHub and last real run; a chosen row fills the screen with the settings of its
+  last installation (test run, mode Install). New optional descriptor key `version` (older kits reject it); new
+  run log fields ROOT_PACKAGE, REPOS, GIT_DEST, VERSION
 - A real run without a request in packages that record changes is stopped at F8 with the cursor on the request
   field, before the run starts; inside a real uninstall NO_REQUEST no longer hides the other blockers (used
   outside, locks, routes) - all show at once, nothing is deleted (#92 K67)

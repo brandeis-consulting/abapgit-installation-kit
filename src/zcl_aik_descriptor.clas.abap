@@ -71,6 +71,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
            END OF ty_job_catalog,
            BEGIN OF ty_descriptor,
              schema_version      TYPE i,
+             version             TYPE string,    " optional: the project's version, shown in "Installed projects" (#92 K68)
              root_package        TYPE string,
              root_language_version TYPE string,  " abapCloud (default) / standardAbap
              uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)

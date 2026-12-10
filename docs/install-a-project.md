@@ -101,6 +101,15 @@ Update or repair later: the same run again.
   system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot run at
   all: the kit leaves ATC out with a row that says how to fix the setting, instead of ending with a short dump.
 
+### Update an installed project
+
+**Installed projects** in the kit block lists every project installed with the kit on this system (the last real
+installation per entry repository in the [run log](#run-log), without the ones a later uninstall removed): root
+package, the installed version, the version on GitHub (the descriptor key `version`) and the last real run. A
+private repository (SM59 destination) is not read for the list. Choose a row: the screen gets the settings of its
+last installation – URL, destination, root package, the optional repositories, the Fiori level, and the request if
+it is still open – in mode Install with a test run. The list runs nothing itself: start the test run, then F8.
+
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
@@ -172,6 +181,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
 | `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` green, `Y` yellow, `R` red – as the summary row |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
+| `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
 
 `ZAIK_RUN_ITEM` holds the rows of the result list (`PRIO`, `STATUS`, `CATEGORY`, object, `INFO`, `ACTION`,
 `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.

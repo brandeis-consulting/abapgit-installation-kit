@@ -64,6 +64,7 @@ with a message that names it.
 | Key | Type | Required / default | Meaning |
 | --- | --- | --- | --- |
 | `schemaVersion` | number | required, `1` | Version of this format. |
+| `version` | string | – | Version of your project, e.g. `1.2.0` (kit 0.2 and later). The kit stores it with every real installation and shows it in **Installed projects** next to the version on GitHub – raise it with every release, so users see an update is available. Older kits reject the key. |
 | `rootLanguageVersion` | string | `abapCloud` | Language version the root package must have: `abapCloud` or `standardAbap`. The user chooses the root package itself (no key for it since kit 0.2). |
 | `uninstallable` | boolean | `true` | `false`: the project is not uninstalled with the kit – the screen does not offer the mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
 | `repositories` | array | required | The repositories, in installation order. |

@@ -22,6 +22,11 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              job_name    TYPE btcjob,
              job_count   TYPE btcjobcnt,
              trkorr      TYPE trkorr,
+             " what "Installed projects" fills the screen with (#92 K68)
+             root_package TYPE devclass,
+             repos       TYPE c LENGTH 8,
+             git_dest    TYPE rfcdest,
+             version     TYPE c LENGTH 30,
            END OF ty_run,
            BEGIN OF ty_run_item,
              run_id   TYPE sysuuid_x16,

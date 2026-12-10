@@ -360,6 +360,7 @@ DATA gv_desc_dest TYPE rfcdest.       " destination with which it was loaded (a 
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
+DATA gv_fill_repos TYPE c LENGTH 8.   " repository check boxes of a project chosen in "Installed projects" (#92 K68)
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori level gets the mode's default
 DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked
 DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
@@ -386,6 +387,11 @@ SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
     SELECTION-SCREEN COMMENT 1(57) t_kitrun MODIF ID kit.    " the last run of the kit (#92 K51)
     " its result list, also of a background run (#92 K62)
     SELECTION-SCREEN PUSHBUTTON 59(20) b_kitres USER-COMMAND kitres MODIF ID kit.
+  SELECTION-SCREEN END OF LINE.
+  " the projects installed with the kit: version, GitHub state, a click fills the screen (#92 K68)
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN COMMENT 1(57) t_kitprj MODIF ID kit.
+    SELECTION-SCREEN PUSHBUTTON 59(20) b_kitprj USER-COMMAND kitprj MODIF ID kit.
   SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK bk.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
@@ -653,6 +659,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
+    "! the repository check boxes as 8 characters (X checked, - not), for the run log (#92 K68)
+    CLASS-METHODS repo_flags RETURNING VALUE(r) TYPE char8.
     "! the list on the screen (#92 K41): fine rows of a category as one row, the verdict on top - the
     "! run log keeps every row (saved before)
     METHODS compact_list.
@@ -1119,6 +1127,27 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
     CLASS-METHODS show_last_run.
+    TYPES: BEGIN OF ty_project,
+             url       TYPE c LENGTH 132,
+             root      TYPE devclass,
+             installed TYPE c LENGTH 30,
+             github    TYPE c LENGTH 30,
+             state     TYPE c LENGTH 40,
+             last_run  TYPE c LENGTH 60,
+             git_dest  TYPE rfcdest,
+             repos     TYPE c LENGTH 8,
+             stage     TYPE c LENGTH 3,
+             trkorr    TYPE trkorr,
+             started   TYPE timestampl,
+           END OF ty_project,
+           tt_project TYPE STANDARD TABLE OF ty_project WITH EMPTY KEY.
+    "! projects installed with the kit, from the run log: the last real installation per entry
+    "! repository, without the ones a later real uninstall removed (#92 K68)
+    CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
+    "! "Installed projects": the list with the version on GitHub; a chosen row fills the screen with
+    "! the settings of its last installation - the list runs nothing itself (#92 K68)
+    CLASS-METHODS show_projects.
+    CLASS-METHODS screen_projects.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
@@ -1244,6 +1273,7 @@ CLASS lcl_kit IMPLEMENTATION.
     b_load   = '@42@Load'.
     b_kitupd = '@2L@Update kit'.
     b_kitres = '@16@Show result'.
+    b_kitprj = '@3Z@Installed projects'.
     t_all    = 'Root package (all below)'.
     t_b01    = 'Mode'.
     t_inst   = 'Install, update or repair'.
@@ -1344,6 +1374,7 @@ CLASS lcl_kit IMPLEMENTATION.
       t_kitnew = '@AH@ GitHub: changed - update first'.
     ENDIF.
     screen_last_run( ).
+    screen_projects( ).
     IF gv_started = abap_false.
       gv_started = abap_true.
       " the result of "Update kit" that restarted the report (#92 K44), else why the check failed
@@ -1471,6 +1502,17 @@ CLASS lcl_kit IMPLEMENTATION.
         <lv_check> = abap_true.
       ENDIF.
     ENDDO.
+    " a project chosen in "Installed projects": the optional repositories of its last installation
+    IF gv_fill_repos IS NOT INITIAL AND lt_repos IS NOT INITIAL.
+      DO lines( lt_repos ) TIMES.
+        DATA(lr_fill) = repo_box_ref( sy-index ).
+        IF lr_fill IS BOUND AND sy-index <= 8.
+          lr_fill->* = xsdbool( gv_fill_repos+0(1) IS NOT INITIAL ).
+          SHIFT gv_fill_repos BY 1 PLACES.
+        ENDIF.
+      ENDDO.
+      CLEAR gv_fill_repos.
+    ENDIF.
     " required repositories are the project the user chose: checked and read-only in both modes - an
     " uninstall removes the project (Marcel, #92 K37: „das hauptrepo kann man nicht enfernen, das ist doch
     " gerade das ausgewählte hier“); only the optional ones can be left out
@@ -1562,6 +1604,14 @@ CLASS lcl_kit IMPLEMENTATION.
     " the result of the last run: always, also while the kit is outdated (#92 K62)
     IF sscrfields-ucomm = 'KITRES' AND sy-batch = abap_false.
       show_last_run( ).
+      RETURN.
+    ENDIF.
+    " the installed projects: open also while the kit is outdated - choosing one needs an up-to-date kit
+    IF sscrfields-ucomm = 'KITPRJ' AND sy-batch = abap_false.
+      IF gv_kit_state = 'O'.
+        MESSAGE `This kit is outdated - press "Update kit" first` TYPE 'E'.
+      ENDIF.
+      show_projects( ).
       RETURN.
     ENDIF.
     " "Load": read the descriptor again and give the repository check boxes their defaults (PBO)
@@ -1704,6 +1754,168 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
     lo_list->display( ).
+  ENDMETHOD.
+
+
+  METHOD repo_flags.
+    DO 8 TIMES.
+      DATA(lr_box) = repo_box_ref( sy-index ).
+      DATA(lv_pos) = sy-index - 1.
+      IF lr_box IS BOUND AND lr_box->* = abap_true.
+        r+lv_pos(1) = 'X'.
+      ELSE.
+        r+lv_pos(1) = '-'.
+      ENDIF.
+    ENDDO.
+  ENDMETHOD.
+
+
+  METHOD installed_projects.
+    SELECT repo_url, run_mode, stage, verdict, started_at, root_package, repos, git_dest, version, trkorr
+      FROM zaik_run
+      WHERE test_run = @abap_false AND ( run_mode = 'INSTALL' OR run_mode = 'UNINSTALL' )
+        AND finished_at IS NOT INITIAL
+      ORDER BY started_at DESCENDING
+      INTO TABLE @DATA(lt_runs).
+    DATA lt_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    LOOP AT lt_runs INTO DATA(ls_run).
+      DATA(lv_key) = to_lower( condense( CONV string( ls_run-repo_url ) ) ).
+      lv_key = replace( val = lv_key pcre = `(\.git)?/?$` with = `` ).
+      CHECK lv_key IS NOT INITIAL AND NOT line_exists( lt_seen[ table_line = lv_key ] ).
+      INSERT lv_key INTO TABLE lt_seen.
+      " the newest real run decides: an uninstall that ended fine removed the project
+      CHECK NOT ( ls_run-run_mode = 'UNINSTALL' AND ls_run-verdict <> 'R' ).
+      " its settings: the newest real installation
+      LOOP AT lt_runs INTO DATA(ls_inst) WHERE run_mode = 'INSTALL'.
+        DATA(lv_inst_key) = replace( val = to_lower( condense( CONV string( ls_inst-repo_url ) ) )
+                                     pcre = `(\.git)?/?$` with = `` ).
+        CHECK lv_inst_key = lv_key.
+        EXIT.
+      ENDLOOP.
+      CHECK ls_inst-run_mode = 'INSTALL' AND lv_inst_key = lv_key.
+      " the root package is gone: removed by hand, nothing to update
+      IF ls_inst-root_package IS NOT INITIAL.
+        SELECT SINGLE devclass FROM tdevc WHERE devclass = @ls_inst-root_package INTO @DATA(lv_root).
+        CHECK sy-subrc = 0.
+      ENDIF.
+      CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
+      APPEND VALUE #( url       = ls_inst-repo_url
+                      root      = ls_inst-root_package
+                      installed = COND #( WHEN ls_inst-version IS NOT INITIAL THEN ls_inst-version ELSE `-` )
+                      last_run  = |{ lv_date+6(2) }.{ lv_date+4(2) }.{ lv_date(4) } { lv_time(2) }:{ lv_time+2(2) } | &&
+                                  |{ COND string( WHEN ls_run-run_mode = 'UNINSTALL' THEN `Uninstall` ELSE `Install` ) }: | &&
+                                  |{ COND string( WHEN ls_run-verdict = 'R' THEN `errors`
+                                                  WHEN ls_run-verdict = 'Y' THEN `steps open` ELSE `fine` ) }|
+                      git_dest  = ls_inst-git_dest
+                      repos     = ls_inst-repos
+                      stage     = ls_inst-stage
+                      trkorr    = ls_inst-trkorr
+                      started   = ls_inst-started_at ) TO rt.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD screen_projects.
+    DATA(lv_count) = lines( installed_projects( ) ).
+    t_kitprj = COND #( WHEN lv_count = 0 THEN 'Installed projects: none yet'
+                       ELSE |Installed projects: { lv_count } - update one from the list| ).
+  ENDMETHOD.
+
+
+  METHOD show_projects.
+    DATA(lt_list) = installed_projects( ).
+    IF lt_list IS INITIAL.
+      MESSAGE `No project installed with the kit yet (real installation in the run log ZAIK_RUN)` TYPE 'S'.
+      RETURN.
+    ENDIF.
+    " the version on GitHub: the descriptor's "version", read like the kit check (5 s, never blocking)
+    LOOP AT lt_list ASSIGNING FIELD-SYMBOL(<ls_project>).
+      DATA lv_json  TYPE string.
+      DATA lv_error TYPE string.
+      CLEAR: lv_json, lv_error.
+      IF <ls_project>-git_dest IS INITIAL.
+        zcl_aik_descriptor=>fetch( EXPORTING i_url     = zcl_aik_descriptor=>raw_url( <ls_project>-url )
+                                             i_timeout = 5
+                                   IMPORTING e_json    = lv_json
+                                             e_error   = lv_error ).
+      ELSE.
+        lv_error = `private repository`.    " needs the SM59 login: not read for the list
+      ENDIF.
+      DATA lv_version TYPE string.
+      CLEAR lv_version.
+      FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES lv_version.
+      <ls_project>-github = COND #( WHEN lv_error IS NOT INITIAL THEN `not checked`
+                                    WHEN lv_version IS INITIAL THEN `-`
+                                    ELSE lv_version ).
+      <ls_project>-state = COND #( WHEN lv_error IS NOT INITIAL THEN |@5D@ not checked ({ lv_error })|
+                                   WHEN lv_version IS INITIAL THEN `@5D@ no version in the descriptor`
+                                   WHEN lv_version = <ls_project>-installed THEN `@5B@ up to date`
+                                   ELSE `@5D@ newer on GitHub - update` ).
+    ENDLOOP.
+    DATA lt_fcat TYPE slis_t_fieldcat_alv.
+    lt_fcat = VALUE #( ( fieldname = 'STATE'     seltext_l = 'State'          outputlen = 34 icon = abap_true )
+                       ( fieldname = 'URL'       seltext_l = 'Project (entry repository)' outputlen = 50 )
+                       ( fieldname = 'ROOT'      seltext_l = 'Root package'   outputlen = 18 )
+                       ( fieldname = 'INSTALLED' seltext_l = 'Installed version' outputlen = 12 )
+                       ( fieldname = 'GITHUB'    seltext_l = 'GitHub version' outputlen = 12 )
+                       ( fieldname = 'LAST_RUN'  seltext_l = 'Last real run'  outputlen = 32 ) ).
+    LOOP AT lt_fcat ASSIGNING FIELD-SYMBOL(<ls_fcat>).
+      <ls_fcat>-tabname = 'LT_LIST'.
+      <ls_fcat>-col_pos = sy-tabix.
+      <ls_fcat>-seltext_m = <ls_fcat>-seltext_l.
+      <ls_fcat>-seltext_s = <ls_fcat>-seltext_l.
+      <ls_fcat>-reptext_ddic = <ls_fcat>-seltext_l.
+    ENDLOOP.
+    DATA ls_choice TYPE slis_selfield.
+    DATA lv_exit   TYPE c LENGTH 1.
+    CALL FUNCTION 'REUSE_ALV_POPUP_TO_SELECT'
+      EXPORTING
+        i_title               = 'Installed projects - choose one to fill the screen for an update'
+        i_selection           = abap_true
+        i_zebra               = abap_true
+        i_tabname             = 'LT_LIST'
+        it_fieldcat           = lt_fcat
+        i_screen_start_column = 5
+        i_screen_start_line   = 3
+        i_screen_end_column   = 170
+        i_screen_end_line     = 8 + lines( lt_list )
+      IMPORTING
+        es_selfield           = ls_choice
+        e_exit                = lv_exit
+      TABLES
+        t_outtab              = lt_list
+      EXCEPTIONS
+        OTHERS                = 1.
+    IF sy-subrc <> 0 OR lv_exit IS NOT INITIAL OR ls_choice-tabindex = 0.
+      RETURN.
+    ENDIF.
+    DATA(ls_project) = lt_list[ ls_choice-tabindex ].
+    " the screen as after a Load of this project, with the settings of its last installation: the
+    " previous project's values go (as on a URL change), the user starts a test run or F8
+    CLEAR: gv_desc_url, gv_desc_dest, gv_repo_key, p_tplac, p_tplnac, p_fac, p_facnac, p_role, p_rolds, p_bcat,
+           s_pref[], gt_repo_state.
+    zcl_aik_descriptor=>load( i_url = `` i_json = `` ).
+    p_url    = ls_project-url.
+    p_gitdst = ls_project-git_dest.
+    p_all    = ls_project-root.
+    p_inst   = abap_true.
+    p_uninst = abap_false.
+    p_test   = abap_true.
+    p_safe   = abap_false.
+    p_full   = abap_false.
+    p_lpdev  = xsdbool( ls_project-stage <> 'BAS' AND ls_project-stage <> 'USR' ).
+    p_lpbas  = xsdbool( ls_project-stage = 'BAS' ).
+    p_lpusr  = xsdbool( ls_project-stage = 'USR' ).
+    " the request of the last installation only while it is still open
+    CLEAR p_trkorr.
+    IF ls_project-trkorr IS NOT INITIAL.
+      SELECT SINGLE trkorr FROM e070
+        WHERE trkorr = @ls_project-trkorr AND ( trstatus = 'D' OR trstatus = 'L' )
+        INTO @p_trkorr.
+    ENDIF.
+    gv_fill_repos = translate( val = ls_project-repos from = `-` to = ` ` ).
+    gv_load = abap_true.
+    MESSAGE |Settings of the last installation of { ls_project-url } on the screen - start a test run, then F8| TYPE 'S'.
   ENDMETHOD.
 
 
@@ -8951,7 +9163,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  run_user    = sy-uname
                                  job_name    = lv_name
                                  job_count   = lv_count
-                                 trkorr      = p_trkorr ).
+                                 trkorr      = p_trkorr
+                                 " what "Installed projects" fills the screen with (#92 K68)
+                                 root_package = p_all
+                                 repos       = repo_flags( )
+                                 git_dest    = p_gitdst
+                                 version     = zcl_aik_descriptor=>gs-version ).
     " single abapGit messages already moved out of the list are saved as well (after the findings)
     DATA(lt_all) = it_before.
     APPEND LINES OF mt_issues TO lt_all.
