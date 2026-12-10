@@ -1679,18 +1679,16 @@ CLASS lcl_kit IMPLEMENTATION.
     " (SUBMIT and jobs pass S_REPO instead). Load again after the URL or the destination changed,
     " and only a readable descriptor allows a run (Marcel, #92 K25)
     IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND screen_ready( ) = abap_false
-       AND sy-batch = abap_false.
+       AND sy-batch = abap_false AND p_nodisp = abap_false.
       MESSAGE `Press Load first: it reads the installation descriptor of the URL and fills the fields` TYPE 'E'.
     ENDIF.
-    " a real run in a root package with change recording needs a request: every change is recorded
+    " the checks below are questions to a user on the screen: a SUBMIT without screen (P_NODISP, also
+    " from a dialog work process) and a job get them as rows of the run instead - an E message here
+    " ended the caller (#92 K71: test case 7.8 (b) dumped the unit test that called the kit)
     CHECK sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB'.
-    IF p_test = abap_false AND p_trkorr IS INITIAL AND p_all IS NOT INITIAL.
-      SELECT SINGLE korrflag FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_record).
-      IF lv_record = abap_true.
-        MESSAGE |Package { p_all } records changes: enter a request (or start a test run)| TYPE 'E'.
-      ENDIF.
-    ENDIF.
-    " ... and the role changes of the Basis steps need a customizing request (#92 K21)
+    CHECK sy-batch = abap_false AND p_nodisp = abap_false.
+    " the role changes of the Basis steps need a customizing request (#92 K21); the request for the
+    " packages: below (#92 K67, the whole project tree, with the cursor on the field)
     IF p_test = abap_false.
       DATA(lv_role_request) = role_request_problem( ).
       IF lv_role_request IS NOT INITIAL.
