@@ -44,7 +44,22 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              risk     TYPE c LENGTH 8,
              duration_ms TYPE i,
            END OF ty_run_item,
-           tt_run_item TYPE STANDARD TABLE OF ty_run_item WITH EMPTY KEY.
+           tt_run_item TYPE STANDARD TABLE OF ty_run_item WITH EMPTY KEY,
+           "! a project installed with the kit: its last real installation and its last real run
+           BEGIN OF ty_project,
+             repo_url     TYPE c LENGTH 132,   " entry repository as entered
+             root_package TYPE devclass,       " empty for runs before kit 0.2 (#92 K68)
+             version      TYPE c LENGTH 30,    " descriptor key "version" at the last installation
+             git_dest     TYPE rfcdest,
+             repos        TYPE c LENGTH 8,     " repository check boxes: X checked, - not
+             stage        TYPE c LENGTH 3,     " Fiori level DEV / BAS / USR
+             trkorr       TYPE trkorr,         " request of the last installation
+             installed_at TYPE timestampl,     " start of the last real installation
+             last_mode    TYPE c LENGTH 10,    " INSTALL / UNINSTALL: the last real run
+             last_verdict TYPE c LENGTH 1,     " G fine, Y steps open, R errors
+             last_run_at  TYPE timestampl,
+           END OF ty_project,
+           tt_project TYPE STANDARD TABLE OF ty_project WITH EMPTY KEY.
     CONSTANTS: c_run_tab  TYPE tabname VALUE 'ZAIK_RUN',
                c_item_tab TYPE tabname VALUE 'ZAIK_RUN_ITEM'.
 
@@ -59,6 +74,11 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS close_stale IMPORTING i_keep   TYPE sysuuid_x16
                                         i_parent TYPE sysuuid_x16 OPTIONAL
                               RETURNING VALUE(r) TYPE i.
+    "! The projects installed with the kit in this client (#92 K68), newest first: per entry repository
+    "! the last real installation, without projects a later real uninstall removed (verdict not R)
+    "! or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
+    "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
+    CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
   PRIVATE SECTION.
     CLASS-METHODS log_type_ok IMPORTING i_tab TYPE tabname i_length TYPE i
                               RETURNING VALUE(r) TYPE abap_bool.
@@ -123,6 +143,55 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
       CATCH cx_sy_dynamic_osql_error.
         ROLLBACK WORK.
     ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD installed_projects.
+    CHECK available( ) = abap_true.
+    DATA lt_runs TYPE STANDARD TABLE OF ty_run WITH EMPTY KEY.
+    DATA lv_zero TYPE timestampl.
+    TRY.
+        SELECT * FROM (c_run_tab)
+          WHERE test_run = @space AND ( run_mode = 'INSTALL' OR run_mode = 'UNINSTALL' )
+            AND finished_at <> @lv_zero
+          ORDER BY started_at DESCENDING
+          INTO CORRESPONDING FIELDS OF TABLE @lt_runs.
+      CATCH cx_sy_dynamic_osql_error.
+        RETURN.
+    ENDTRY.
+    DATA lt_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    LOOP AT lt_runs INTO DATA(ls_last).
+      DATA(lv_key) = replace( val = to_lower( condense( CONV string( ls_last-repo_url ) ) )
+                              pcre = `(\.git)?/?$` with = `` ).
+      CHECK lv_key IS NOT INITIAL AND NOT line_exists( lt_seen[ table_line = lv_key ] ).
+      INSERT lv_key INTO TABLE lt_seen.
+      " the newest real run decides: an uninstall that did not end red removed the project
+      CHECK NOT ( ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R' ).
+      DATA ls_inst TYPE ty_run.
+      CLEAR ls_inst.
+      LOOP AT lt_runs INTO DATA(ls_run) WHERE run_mode = 'INSTALL'.
+        IF replace( val = to_lower( condense( CONV string( ls_run-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+          ls_inst = ls_run.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      CHECK ls_inst IS NOT INITIAL.
+      IF ls_inst-root_package IS NOT INITIAL.
+        SELECT SINGLE devclass FROM tdevc WHERE devclass = @ls_inst-root_package INTO @DATA(lv_root) ##NEEDED.
+        CHECK sy-subrc = 0.
+      ENDIF.
+      APPEND VALUE #( repo_url     = ls_inst-repo_url
+                      root_package = ls_inst-root_package
+                      version      = ls_inst-version
+                      git_dest     = ls_inst-git_dest
+                      repos        = ls_inst-repos
+                      stage        = ls_inst-stage
+                      trkorr       = ls_inst-trkorr
+                      installed_at = ls_inst-started_at
+                      last_mode    = ls_last-run_mode
+                      last_verdict = ls_last-verdict
+                      last_run_at  = ls_last-started_at ) TO rt.
+    ENDLOOP.
   ENDMETHOD.
 
 

@@ -103,12 +103,21 @@ Update or repair later: the same run again.
 
 ### Update an installed project
 
-**Installed projects** in the kit block lists every project installed with the kit on this system (the last real
-installation per entry repository in the [run log](#run-log), without the ones a later uninstall removed): root
-package, the installed version, the version on GitHub (the descriptor key `version`) and the last real run. A
-private repository (SM59 destination) is not read for the list. Choose a row: the screen gets the settings of its
-last installation – URL, destination, root package, the optional repositories, the Fiori level, and the request if
-it is still open – in mode Install with a test run. The list runs nothing itself: start the test run, then F8.
+On top of the screen the list **Installed projects** shows every project installed with the kit on this system (the
+last real installation per entry repository in the [run log](#run-log), without the ones a later uninstall removed):
+state, root package, the installed version, the version on GitHub (the descriptor key `version`, read once when the
+screen opens) and the last real run. A private repository (SM59 destination) is not read for the list. Double click
+a project (or click its URL): the screen gets the settings of its last installation – URL, destination, root
+package, the optional repositories, the Fiori level, and the request if it is still open – in mode Install with a
+test run. The list runs nothing itself: start the test run, then F8. A new project: enter its entry repository in
+the field below and press **Load**; after its first real installation it is in the list. The list is not shown in
+a job or a call without screen.
+
+**Without the screen (scripts, an AI):** `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` returns the same projects with
+their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `GIT_DEST`, `REPOS`, `STAGE`, `TRKORR`, last run). The same
+by SQL: rows of `ZAIK_RUN` with `TEST_RUN` empty, `RUN_MODE` `INSTALL` or `UNINSTALL` and an end time, newest
+`STARTED_AT` per `REPO_URL`; a project counts as installed when that row is an installation, or an uninstall that
+ended red. To update one, call the kit with `SUBMIT` and these values.
 
 ## Uninstall
 
