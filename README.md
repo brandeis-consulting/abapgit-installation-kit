@@ -47,7 +47,7 @@ which the kit installs as a local tool in `$ZAFD` when it is missing.
 - **Root package:** you choose it for a new installation; for an installed project the kit proposes the root it is
   installed below. A missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a local root together
   with a request (`ROOT_LOCAL`) stops the run before anything is changed.
-- **Installed projects:** a list on top with every project installed by the kit, its root package, installed
+- **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root package, installed
   version and version on GitHub. A double click fills the screen with the settings of the last installation.
 - **Install, update or repair** is one run; **Uninstall** removes the repositories in reverse order, with their
   launchpad content, scheduled jobs and application logs. F1 on every field explains what happens.

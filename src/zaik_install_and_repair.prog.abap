@@ -1819,7 +1819,7 @@ CLASS lcl_kit IMPLEMENTATION.
     TRY.
         go_proj_dock = NEW #( repid     = sy-repid
                               dynnr     = '1000'
-                              side      = cl_gui_docking_container=>dock_at_top
+                              side      = cl_gui_docking_container=>dock_at_bottom
                               extension = 30 + 22 * nmin( val1 = lines( gt_proj_rows ) val2 = 5 ) ).
         cl_salv_table=>factory( EXPORTING r_container  = go_proj_dock
                                 IMPORTING r_salv_table = go_proj_alv

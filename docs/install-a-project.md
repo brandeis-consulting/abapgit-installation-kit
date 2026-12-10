@@ -23,9 +23,9 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Install, update or repair
 
-On top of the screen is the block **abapGit Installation Kit** ([Update the kit](#update-the-kit)) and, once a project
-is installed, the list [Installed projects](#installed-projects). Below are the blocks **Project**, **Mode**,
-**Execution** and **Fiori apps**. Every field has F1 help: what happens, whether it is critical, reversible and
+On top of the screen is the block **abapGit Installation Kit** ([Update the kit](#update-the-kit)), below it the blocks
+**Project**, **Mode**, **Execution** and **Fiori apps**. Once a project is installed, the list
+[Installed projects](#installed-projects) is docked at the bottom of the screen. Every field has F1 help: what happens, whether it is critical, reversible and
 transported.
 
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
@@ -113,7 +113,7 @@ job.
 
 ## Installed projects
 
-On top of the screen the list **Installed projects** shows every project installed with the kit in this client:
+At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this client:
 the last real installation per entry repository in the [run log](#run-log), without the ones a later uninstall
 removed and the ones whose root package is gone. Columns: project (the entry repository's name), state, entry
 repository, root package, the installed version, the version on GitHub (descriptor key `version`, read once when
