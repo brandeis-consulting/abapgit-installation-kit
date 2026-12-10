@@ -61,8 +61,10 @@
 *& Priorities (a lower priority is checked only when the higher ones
 *& have no open repair - repairing objects in wrong packages is useless):
 *& Prio 0 - precondition:
-*&  RUN_STALE     earlier runs without end time (dump, cancel): marked as
-*&                stopped in ZAIK_RUN (this run holds the lock)
+*&  RUN_STALE     earlier runs without end time (dialog time limit, dump,
+*&                cancel): marked as stopped, this run completes them;
+*&                no background job from the screen (#92 K66); this
+*&                run holds the lock
 *&  KIT_RUNNING   another run of the kit is active on the system (any
 *&                user, dialog or job): two runs disturb each other (one
 *&                pulls what the other purges) - the run stops at once,
@@ -667,8 +669,6 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_plan_size EXPORTING e_objects TYPE i
                                              e_new     TYPE i
                                              et_names  TYPE string_table.
-    "! a big real run in the dialog: offer the background (#92 K43, dialog time limit)
-    CLASS-METHODS offer_background.
     CLASS-METHODS show_help IMPORTING i_field TYPE csequence.
     " result list (selection screen 2000): controls at PBO, control events at PAI
     CLASS-METHODS list_output.
@@ -1118,7 +1118,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
-    CLASS-METHODS start_job.
     CLASS-METHODS show_last_run.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
@@ -1489,7 +1488,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " list brings Execute back (#92 K30: Execute stayed hidden after Load)
     DATA(lv_ready) = screen_ready( ).
     DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
-    lt_exclude = COND #( WHEN lv_ready = abap_false OR gv_kit_state = 'O' THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) ) ).
+    " no background from the screen (Marcel, #92 K66: „ich würde den background job weg lassen, um ehrlich zu
+    " sein, wenn es länger dauert, dann bricht er halt ab und man macht einen repair“) - a run that hits the
+    " dialog time limit is completed by the next run (RUN_STALE); jobs and SUBMIT callers stay possible
+    lt_exclude = COND #( WHEN lv_ready = abap_false OR gv_kit_state = 'O' THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) )
+                         ELSE VALUE #( ( 'SJOB' ) ( 'PRIN' ) ) ).
     CALL FUNCTION 'RS_SET_SELSCREEN_STATUS'
       EXPORTING
         p_status  = sy-pfkey
@@ -1651,17 +1654,6 @@ CLASS lcl_kit IMPLEMENTATION.
        AND sy-batch = abap_false.
       confirm_uninstall( ).
     ENDIF.
-    " a big real run in the dialog: offer the background (#92 K43)
-    IF sscrfields-ucomm = 'ONLI' AND p_test = abap_false AND p_nodisp = abap_false
-       AND sy-batch = abap_false.
-      offer_background( ).
-    ENDIF.
-    " background ("Background" in the popup, or F9): the kit schedules the job itself - SAP's F9 asked
-    " for print parameters (output device, copies, print time) a user should not see (Marcel, #92 K60)
-    IF sscrfields-ucomm = 'SJOB' AND p_nodisp = abap_false AND sy-batch = abap_false.
-      start_job( ).
-      CLEAR sscrfields-ucomm.    " no SAP background dialog, no run in the dialog: the screen stays
-    ENDIF.
   ENDMETHOD.
 
 
@@ -1694,98 +1686,6 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
     lo_list->display( ).
-  ENDMETHOD.
-
-
-  METHOD start_job.
-    " the selection of the screen as a job, started at once; the list goes to the spool only (no
-    " output device needed, nothing printed) - also for a user without a default output device
-    DATA lv_count  TYPE tbtcjob-jobcount.
-    DATA lt_params TYPE STANDARD TABLE OF rsparams WITH EMPTY KEY.
-    DATA ls_print  TYPE pri_params.
-    DATA lv_valid  TYPE c LENGTH 1.
-    DATA(lv_name) = CONV tbtcjob-jobname( sy-cprog ).
-    CALL FUNCTION 'RS_REFRESH_FROM_SELECTOPTIONS'
-      EXPORTING
-        curr_report     = sy-repid
-      TABLES
-        selection_table = lt_params
-      EXCEPTIONS
-        OTHERS          = 1.
-    IF sy-subrc <> 0.
-      MESSAGE `Background job not started: the selection could not be read` TYPE 'E'.
-    ENDIF.
-    " the user's defaults without a dialog; without a default device LOCL, else the first device of
-    " the system (2025 has neither a default nor LOCL, only LP01 - quality, #92 K60). Nothing is
-    " printed: the list stays in the spool. No device at all: the job still runs (see below)
-    SELECT padest FROM tsp03 ORDER BY padest INTO @DATA(lv_first) UP TO 1 ROWS.
-    ENDSELECT.
-    DATA(lt_devices) = VALUE string_table( ( `` ) ( `LOCL` ) ).
-    IF lv_first IS NOT INITIAL AND lv_first <> 'LOCL'.
-      APPEND CONV string( lv_first ) TO lt_devices.
-    ENDIF.
-    LOOP AT lt_devices INTO DATA(lv_device).
-      CALL FUNCTION 'GET_PRINT_PARAMETERS'
-        EXPORTING
-          destination    = CONV rspopname( lv_device )
-          immediately    = space
-          release        = space
-          new_list_id    = abap_true
-          mode           = 'BATCH'
-          report         = sy-repid
-          no_dialog      = abap_true
-        IMPORTING
-          out_parameters = ls_print
-          valid          = lv_valid
-        EXCEPTIONS
-          OTHERS         = 1.
-      IF sy-subrc = 0 AND lv_valid IS NOT INITIAL.
-        EXIT.
-      ENDIF.
-      CLEAR: ls_print, lv_valid.
-    ENDLOOP.
-    CALL FUNCTION 'JOB_OPEN'
-      EXPORTING
-        jobname          = lv_name
-      IMPORTING
-        jobcount         = lv_count
-      EXCEPTIONS
-        OTHERS           = 1.
-    IF sy-subrc <> 0.
-      MESSAGE `Background job not started (JOB_OPEN) - run it here or with F9 in SE38` TYPE 'E'.
-    ENDIF.
-    TRY.
-        IF lv_valid IS NOT INITIAL.
-          SUBMIT (sy-repid) WITH SELECTION-TABLE lt_params
-                            TO SAP-SPOOL SPOOL PARAMETERS ls_print WITHOUT SPOOL DYNPRO
-                            VIA JOB lv_name NUMBER lv_count
-                            AND RETURN.
-        ELSE.
-          " no print parameters at all: the job runs, its list is not kept - the run log has the result
-          SUBMIT (sy-repid) WITH SELECTION-TABLE lt_params
-                            VIA JOB lv_name NUMBER lv_count
-                            AND RETURN.
-        ENDIF.
-      CATCH cx_root INTO DATA(lx_submit).
-        MESSAGE |Background job not started: { lx_submit->get_text( ) }| TYPE 'E'.
-    ENDTRY.
-    CALL FUNCTION 'JOB_CLOSE'
-      EXPORTING
-        jobname   = lv_name
-        jobcount  = lv_count
-        strtimmed = abap_true
-      EXCEPTIONS
-        OTHERS    = 1.
-    IF sy-subrc <> 0.
-      MESSAGE |Background job { lv_name } not released (JOB_CLOSE) - release it in SM37| TYPE 'E'.
-    ENDIF.
-    " a second real run is chosen on purpose (#92 K22): the screen offers a test run again
-    IF p_test = abap_false.
-      p_test = abap_true.
-      p_safe = abap_false.
-      p_full = abap_false.
-    ENDIF.
-    MESSAGE |Background job { lv_name } started - the result: line "Last run" (Enter refreshes) or SM37| TYPE 'S'.
   ENDMETHOD.
 
 
@@ -1839,65 +1739,6 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND condense( ls_repo-name ) TO et_names.
       ENDIF.
     ENDLOOP.
-  ENDMETHOD.
-
-
-  METHOD offer_background.
-    " a dialog step has a time limit (rdisp/scheduler/max_runtime, often 10 minutes): a big uninstall
-    " or a new installation runs safer as a job; the progress message per step resets the limit, a
-    " single long step (mass activation) does not
-    screen_plan_size( IMPORTING e_objects = DATA(lv_objects) e_new = DATA(lv_new) et_names = DATA(lt_new) ).
-    " expected duration, not the step count (Marcel, #92 K58: a re-run of PRC with a small plan took
-    " about 10 minutes - unit tests and ATC after the installation): the last real run of this project
-    " with the same mode, else the size of the installed project when the checks run
-    DATA(lv_mode) = COND zaik_run-run_mode( WHEN p_uninst = abap_true THEN 'UNINSTALL' ELSE 'INSTALL' ).
-    SELECT started_at, finished_at FROM zaik_run
-      WHERE repo_url = @p_url AND run_mode = @lv_mode AND test_run = @abap_false AND finished_at IS NOT INITIAL
-      ORDER BY started_at DESCENDING
-      INTO TABLE @DATA(lt_last) UP TO 1 ROWS.
-    DATA(lv_minutes) = 0.
-    IF lt_last IS NOT INITIAL.
-      TRY.
-          lv_minutes = round( val = cl_abap_tstmp=>subtract( tstmp1 = lt_last[ 1 ]-finished_at
-                                                             tstmp2 = lt_last[ 1 ]-started_at ) / 60
-                              dec = 0 mode = cl_abap_math=>round_up ).
-        CATCH cx_root.
-          CLEAR lv_minutes.
-      ENDTRY.
-    ENDIF.
-    DATA(lv_checks) = xsdbool( p_uninst = abap_false AND p_verify = abap_true AND lv_objects > 300 ).
-    CHECK ( p_uninst = abap_true AND lv_objects > 100 ) OR ( p_uninst = abap_false AND lv_new > 0 )
-          OR lv_minutes >= 5 OR lv_checks = abap_true.
-    DATA(lv_duration) = COND string( WHEN lv_minutes > 0 THEN |Expected: about { lv_minutes } min (last run). |
-                                     WHEN lv_checks = abap_true OR lv_new > 0
-                                       THEN |Expected: 10 min or more incl. unit tests and ATC. | ).
-    DATA lv_answer TYPE c LENGTH 1.
-    CALL FUNCTION 'POPUP_TO_CONFIRM'
-      EXPORTING
-        titlebar              = 'abapGit Installation Kit'
-        " short (Marcel, #92 K51): the size, the advice, where the result is
-        text_question         = COND string( WHEN p_uninst = abap_true
-                                  THEN |Large run: deletes about { lv_objects } objects. |
-                                  WHEN lv_new > 0
-                                  THEN |Large run: installs { lines( lt_new ) } repositories | &&
-                                       |({ concat_lines_of( table = lt_new sep = `, ` ) }). |
-                                  ELSE |Long run: about { lv_objects } objects, checked with unit tests and ATC. | ) &&
-                                lv_duration &&
-                                |Run in background (recommended, no time limit)? The result: line "Last run" | &&
-                                |on this screen, or SM37, job { sy-cprog }.|
-        text_button_1         = 'Background'
-        text_button_2         = 'Here'
-        default_button        = '1'
-        display_cancel_button = abap_true
-      IMPORTING
-        answer                = lv_answer
-      EXCEPTIONS
-        OTHERS                = 1.
-    IF sy-subrc <> 0 OR lv_answer = 'A'.
-      MESSAGE `Run cancelled - nothing was changed` TYPE 'E'.
-    ELSEIF lv_answer = '1'.
-      sscrfields-ucomm = 'SJOB'.    " the standard "Execute in background" (F9): start time and job
-    ENDIF.
   ENDMETHOD.
 
 
@@ -2354,9 +2195,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " a dump or a cancel ended - marked as stopped, with a row that says so (#92 K33)
     DATA(lv_stale) = zcl_aik_run_log=>close_stale( i_keep = mv_run_id i_parent = p_parent ).
     IF lv_stale > 0.
-      add( i_kind = c_install i_category = 'RUN_STALE' i_object = 'TABL' i_name = 'ZAIK_RUN' i_ok = abap_true
-           i_info = |{ lv_stale } earlier run(s) without end time (ended by a dump or a cancel) marked as stopped | &&
-                    `in the run log ZAIK_RUN - see ST22 for a dump` ).
+      " a hint, not "fine": the user sees that this run completes a stopped one (#92 K66)
+      add( i_kind = c_install i_category = 'RUN_STALE' i_object = 'TABL' i_name = 'ZAIK_RUN'
+           i_info = |{ lv_stale } earlier run(s) stopped before the end (dialog time limit, dump or cancel) - this | &&
+                    `run completes what it left; the run log ZAIK_RUN marks it as stopped (ST22 for a dump)` ).
     ENDIF.
 
     " only the kit's own package (P_KITONL): no project, no descriptor
@@ -3480,10 +3322,12 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_ADDED'   THEN `Information: a repository the selection did not name is uninstalled too - a required ` &&
                                  `repository goes only with the whole project, and a repository that depends on a removed ` &&
                                  `one cannot stay. Nothing extra happens beyond removing that repository like the others.`
-      WHEN 'RUN_STALE'      THEN `Information: an earlier run of the kit has no end time in the run log ZAIK_RUN - a short ` &&
-                                 `dump (ST22) or a cancel ended it. This run holds the kit's lock, so that run no longer ` &&
-                                 `runs: its row is marked as stopped (verdict red, summary says so). Nothing in the system ` &&
-                                 `changes; run the kit again to complete what that run left.`
+      WHEN 'RUN_STALE'      THEN `Information: an earlier run of the kit stopped before its end - the time limit of a ` &&
+                                 `dialog step (TIME_OUT), a short dump (ST22) or a cancel. This run holds the kit's lock, ` &&
+                                 `so that run no longer runs: its row in ZAIK_RUN is marked as stopped. This run completes ` &&
+                                 `what it left like any repair: inactive objects are activated, a repository whose files ` &&
+                                 `still differ from GitHub is pulled again, missing steps run (#92 K66: no background ` &&
+                                 `job from the screen - a stopped run is repaired by the next one).`
       WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock E_TABLE on ZAIK_INSTALL_AND_REPAIR ` &&
                                  `(SM12) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
@@ -9352,8 +9196,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD story_rank.
     " rows that need attention first (0), then the story of the project in place (#92 K59)
+    " a run that completes a stopped one says so right below the result (#92 K66)
     IF is_issue-action IS NOT INITIAL OR is_issue-status = c_failed OR is_issue-status = c_open
-       OR is_issue-status = c_warn OR is_issue-prio = 0.
+       OR is_issue-status = c_warn OR is_issue-prio = 0 OR is_issue-category = 'RUN_STALE'.
       r = 0.
       RETURN.
     ENDIF.
@@ -9381,6 +9226,7 @@ CLASS lcl_kit IMPLEMENTATION.
     r = SWITCH #( i_category
           WHEN 'SUMMARY'      THEN `Result`
           WHEN 'SUMMARY_MORE' THEN `Run details`
+          WHEN 'RUN_STALE'    THEN `Previous run`
           WHEN 'PLAN_WHAT'    THEN `Plan`
           WHEN 'PLAN_APP'     THEN `Apps`
           WHEN 'PLAN_JOB' OR 'UNINST_JOB' OR 'UNINST_JOB_RUN' THEN `Job catalogs`

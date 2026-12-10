@@ -95,9 +95,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   and **Update kit**. An outdated kit locks the screen until it is updated (no run on an old kit from the screen); a
   failed update names the reason and the way by hand. The product name is "abapGit Installation Kit" everywhere
   (report title, list header, object descriptions)
-- Real runs in the dialog (#92 K43): a progress message per step (it also resets the dialog time limit); a big run
-  (uninstall of more than 100 objects, or a new repository) offers the background first; the uninstall confirmation
-  names the number of objects. A kit-update-only run says so in its summary
+- Real runs in the dialog (#92 K43): a progress message per step (it also resets the dialog time limit); the
+  uninstall confirmation names the number of objects. A kit-update-only run says so in its summary
 - Kit check (#92 K44): falls back to abapGit when raw.githubusercontent.com is not reachable (e.g. no trusted
   certificate) before it says "not checked", and names the reason in the status bar; "Update kit anyway" then; after
   Update kit always a message: updated from X to Y and restarted, already up to date, or failed with the reason
@@ -115,10 +114,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 - A fresh installation reads as a plan (#92 K50): missing packages and repositories show the create icon without the
   warning color ("not there yet - will be created", "will be registered and pulled"); a repository after another one
   says "installed after Core in the same run" instead of "then run again"; no "Possible after ..." in a test run
-- Background offer (#92 K51): button "Background" (was cut), a short text with the size and where the result is; the
-  kit block has a line "Last run" (time, mode, user, job, running or verdict - Enter refreshes)
-- "Last run" in user words with the local time zone: "Kit update", "Install, real run", "Uninstall, test run",
-  "background" (#92 K52)
+- The kit block has a line "Last run" (time, mode, user, job, running or verdict - Enter refreshes) in user words:
+  "Kit update", "Install, real", "Uninstall, test" (#92 K51, K52)
 - Another URL or destination after a Load clears the previous project at the next screen action, Enter included
   (root package, Fiori names, repository rows); Enter loads the new URL, every other action needs Load (#92 K53)
 - The root package field (display only) has no F4 button any more
@@ -135,12 +132,14 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   wait for your go"), not red with "the rows say why" (#92 K65)
 - The line "Last run" fits next to "Show result": "Last run 10.12. 14:05 Uninstall, real, job: fine" - the user
   only when it is someone else (#92 K64)
-- "Show result" next to the line "Last run": the result list of the last run from the run log, also of a
-  background run (#92 K62)
+- "Show result" next to the line "Last run": the result list of the last run from the run log, also of a run
+  scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
-- Background (popup button or F9): the kit schedules the job itself - no SAP print parameters popup; the list goes
-  to the spool only, also without a default output device (#92 K60)
+- No background from the screen (#92 K66, replaces the background offer of K43/K51/K58 and the own job of K60): a
+  run in the dialog that hits the time limit is completed by the next run, which says so (RUN_STALE: "stopped
+  before the end - this run completes what it left"). F9 is not offered; jobs and SUBMIT callers (ZAIK_REGRESSION)
+  work as before
 - Back from the result list the kit is checked again; a locked screen always shows "update first" in the kit
   block (#92 K61)
 - Result list as a story (#92 K59): verdict, what needs attention, then what is in place (repositories, apps, job
@@ -148,10 +147,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   column Topic replaces the technical category (still in the layout and the run log); green only for what the run
   changed, "already there" is neutral; the root package is no longer repeated in the object column; translation
   rows are one row with counts; run details are short rows; empty Action and Result columns are hidden
-- Unit tests and ATC after a real installation show a progress line with the start time (#92 K58); the background
-  popup follows the expected duration: the last real run of the project (5 min or more) or more than 300 objects
-  checked with unit tests and ATC, and names the expected duration
-- F8, Execute and F9 check the kit against GitHub again and stop when a newer kit is there (#92 K55); a project
+- Unit tests and ATC after a real installation show a progress line with the start time (#92 K58)
+- F8 and Execute check the kit against GitHub again and stop when a newer kit is there (#92 K55); a project
   run from the screen has no KIT_OUTDATED / outdated-tool rows any more (the kit block shows it); "Kit part ..." instead
   of "Tool ... of the kit"; the outdated lock greys out every input, radio buttons included
 - Selection screen: the kit compares itself with GitHub when the screen opens (5 s timeout, never blocking) and shows
