@@ -136,6 +136,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- Run log REPOS: the repositories of the run (S_REPO, dependsOn) also for a SUBMIT - a fresh install
+  with the optional repository wrote it as not chosen (#92 K76)
 - Installed projects: the project name first; a run a blocker stopped before any change no longer marks a
   project red; the root of projects installed before 0.2 from abapGit; installed optional repositories stay
   checked; the list title fits; the kit line says "blocked" instead of "steps open" (#92 K75)

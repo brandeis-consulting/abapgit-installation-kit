@@ -658,7 +658,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
     "! the repository check boxes as 8 characters (X checked, - not), for the run log (#92 K68)
-    CLASS-METHODS repo_flags RETURNING VALUE(r) TYPE char8.
+    CLASS-METHODS repo_flags IMPORTING it_sel TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE char8.
     "! the list on the screen (#92 K41): fine rows of a category as one row, the verdict on top - the
     "! run log keeps every row (saved before)
     METHODS compact_list.
@@ -1773,6 +1773,19 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD repo_flags.
+    " the repositories of the run once they are chosen (S_REPO, the popup, dependsOn) - the check
+    " boxes of the screen are empty for a SUBMIT: a fresh install with Extra wrote XX- (#92 K76)
+    IF it_sel IS NOT INITIAL.
+      r = `--------`.
+      LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
+        DATA(lv_at) = sy-tabix - 1.
+        CHECK lv_at < 8.
+        IF line_exists( it_sel[ table_line = to_upper( condense( ls_repo-name ) ) ] ).
+          r+lv_at(1) = 'X'.
+        ENDIF.
+      ENDLOOP.
+      RETURN.
+    ENDIF.
     DO 8 TIMES.
       DATA(lr_box) = repo_box_ref( sy-index ).
       DATA(lv_pos) = sy-index - 1.
@@ -9344,7 +9357,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  trkorr      = p_trkorr
                                  " what "Installed projects" fills the screen with (#92 K68)
                                  root_package = p_all
-                                 repos       = repo_flags( )
+                                 repos       = repo_flags( mt_repo_sel )
                                  git_dest    = p_gitdst
                                  version     = zcl_aik_descriptor=>gs-version ).
     " single abapGit messages already moved out of the list are saved as well (after the findings)
