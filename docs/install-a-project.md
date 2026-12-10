@@ -182,10 +182,16 @@ next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. S
 The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code, as a
 background job, or by an AI through ADT (e.g. a throwaway ABAP Unit test in `$TMP` whose test method does the
 `SUBMIT` – ADT can run unit tests, not reports). Start with a test run, read the result, then the real run.
+A throwaway test class needs `RISK LEVEL DANGEROUS` (the real run changes the system) and `DURATION LONG`; its
+method does the `SUBMIT` and the `IMPORT` and passes the run id out, e.g. in the message of
+`cl_abap_unit_assert=>fail( )` - or read `ZAIK_RUN` afterwards (newest row of your user). Delete the class at the end.
+Real run: `P_SAFE` first; `P_FULL` only when the test run lists critical steps (`GO NEEDED`) you want to run -
+or give them one by one in `S_GO`.
 
 ```abap
 SUBMIT zaik_install_and_repair
   WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
+  WITH p_gitdst = 'GITHUB'                " private repositories only: SM59 destination (see the table)
   WITH p_all    = 'Z_MY_PROJECT_ALL'      " root package: required for a new installation
   WITH p_inst   = abap_true               " or p_uninst = abap_true
   WITH p_test   = abap_true               " test run; real run: p_test = space, p_safe = abap_true
@@ -235,6 +241,9 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` green, `Y` yellow, `R` red – as the summary row |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
+
+`SUMMARY` keeps 255 characters; the details (requests, repositories, descriptor source) are in the `ZAIK_RUN_ITEM` row
+with `CATEGORY = 'SUMMARY_MORE'`.
 
 `ZAIK_RUN_ITEM` holds the rows of the result list (`PRIO`, `STATUS`, `CATEGORY`, object, `INFO`, `ACTION`,
 `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.

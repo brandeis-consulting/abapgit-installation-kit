@@ -136,6 +136,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- Uninstall: a repository used by one that waits now waits as well - Base was removed before UX test,
+  which still used it; docs for callers without screen: P_GITDST in the example, the throwaway unit test,
+  P_SAFE or P_FULL, SUMMARY_MORE (#92 K74)
 - Repositories are pulled after the ones they depend on (dependsOn), whatever the descriptor order; the
   uninstall goes the reverse way. The entry repository is pulled at the commit its installation descriptor
   was read from, so a push during a run no longer mixes an old descriptor with new sources (#92 K73)

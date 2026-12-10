@@ -8097,6 +8097,8 @@ CLASS lcl_kit IMPLEMENTATION.
       IF line_exists( lt_waiting[ table_line = ls_repo-name ] ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_WAITING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } waits: the repositories that use it are uninstalled first| ).
+        " what it uses waits as well: Base went before UX test, which still used it (#92 K74, 2025 7.9)
+        APPEND LINES OF ls_repo-depends TO lt_waiting.
         CONTINUE.
       ENDIF.
       " launchpad content (and the kit's role) first: the class that defines it goes with the purge
