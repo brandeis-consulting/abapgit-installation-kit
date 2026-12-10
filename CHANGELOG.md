@@ -136,6 +136,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- Installed projects: the project name first; a run a blocker stopped before any change no longer marks a
+  project red; the root of projects installed before 0.2 from abapGit; installed optional repositories stay
+  checked; the list title fits; the kit line says "blocked" instead of "steps open" (#92 K75)
 - Uninstall: a repository used by one that waits now waits as well - Base was removed before UX test,
   which still used it; docs for callers without screen: P_GITDST in the example, the throwaway unit test,
   P_SAFE or P_FULL, SUMMARY_MORE (#92 K74)

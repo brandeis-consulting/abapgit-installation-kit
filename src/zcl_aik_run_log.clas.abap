@@ -58,6 +58,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              last_mode    TYPE c LENGTH 10,    " INSTALL / UNINSTALL: the last real run
              last_verdict TYPE c LENGTH 1,     " G fine, Y steps open, R errors
              last_run_at  TYPE timestampl,
+             blocked_mode TYPE c LENGTH 10,    " a newer real run a blocker stopped before any change
+             blocked_at   TYPE timestampl,
            END OF ty_project,
            tt_project TYPE STANDARD TABLE OF ty_project WITH EMPTY KEY.
     CONSTANTS: c_run_tab  TYPE tabname VALUE 'ZAIK_RUN',
@@ -79,6 +81,10 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
     "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
     CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
+    "! Category of the blocker (row with prio 0) that stopped a run before any change; empty = none
+    CLASS-METHODS blocker IMPORTING i_run_id TYPE sysuuid_x16 RETURNING VALUE(r) TYPE string.
+    "! Parent package of the package abapGit registered for the repository (URL lower case, without .git)
+    CLASS-METHODS abapgit_root IMPORTING i_url_key TYPE string RETURNING VALUE(r) TYPE devclass.
   PRIVATE SECTION.
     CLASS-METHODS log_type_ok IMPORTING i_tab TYPE tabname i_length TYPE i
                               RETURNING VALUE(r) TYPE abap_bool.
@@ -160,28 +166,47 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         RETURN.
     ENDTRY.
     DATA lt_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
-    LOOP AT lt_runs INTO DATA(ls_last).
-      DATA(lv_key) = replace( val = to_lower( condense( CONV string( ls_last-repo_url ) ) )
+    LOOP AT lt_runs INTO DATA(ls_first).
+      DATA(lv_key) = replace( val = to_lower( condense( CONV string( ls_first-repo_url ) ) )
                               pcre = `(\.git)?/?$` with = `` ).
       CHECK lv_key IS NOT INITIAL AND NOT line_exists( lt_seen[ table_line = lv_key ] ).
       INSERT lv_key INTO TABLE lt_seen.
-      " the newest real run decides: an uninstall that did not end red removed the project
-      CHECK NOT ( ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R' ).
-      DATA ls_inst TYPE ty_run.
-      CLEAR ls_inst.
-      LOOP AT lt_runs INTO DATA(ls_run) WHERE run_mode = 'INSTALL'.
-        IF replace( val = to_lower( condense( CONV string( ls_run-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+      " the newest real run that changed something decides; a run a blocker stopped before any change
+      " (a row with prio 0, e.g. NO_REQUEST) does not - it is shown as an attempt (#92 K75: PRC showed
+      " "errors" after a blocked uninstall)
+      DATA ls_last    TYPE ty_run.
+      DATA ls_blocked TYPE ty_run.
+      DATA ls_inst    TYPE ty_run.
+      CLEAR: ls_last, ls_blocked, ls_inst.
+      LOOP AT lt_runs INTO DATA(ls_run).
+        CHECK replace( val = to_lower( condense( CONV string( ls_run-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+        IF ls_last IS INITIAL.
+          IF ls_run-verdict <> 'G' AND blocker( ls_run-run_id ) IS NOT INITIAL.
+            IF ls_blocked IS INITIAL.
+              ls_blocked = ls_run.
+            ENDIF.
+            CONTINUE.
+          ENDIF.
+          ls_last = ls_run.
+        ENDIF.
+        IF ls_run-run_mode = 'INSTALL'.
           ls_inst = ls_run.
           EXIT.
         ENDIF.
       ENDLOOP.
-      CHECK ls_inst IS NOT INITIAL.
-      IF ls_inst-root_package IS NOT INITIAL.
-        SELECT SINGLE devclass FROM tdevc WHERE devclass = @ls_inst-root_package INTO @DATA(lv_root) ##NEEDED.
+      " an uninstall that did not end red removed the project
+      CHECK ls_inst IS NOT INITIAL AND NOT ( ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R' ).
+      " the root: of the run, else (runs before kit 0.2) the parent of the entry repository's package
+      DATA(lv_root) = ls_inst-root_package.
+      IF lv_root IS INITIAL.
+        lv_root = abapgit_root( lv_key ).
+      ENDIF.
+      IF lv_root IS NOT INITIAL.
+        SELECT SINGLE devclass FROM tdevc WHERE devclass = @lv_root INTO @DATA(lv_root_found) ##NEEDED.
         CHECK sy-subrc = 0.
       ENDIF.
       APPEND VALUE #( repo_url     = ls_inst-repo_url
-                      root_package = ls_inst-root_package
+                      root_package = lv_root
                       version      = ls_inst-version
                       git_dest     = ls_inst-git_dest
                       repos        = ls_inst-repos
@@ -190,7 +215,46 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
                       installed_at = ls_inst-started_at
                       last_mode    = ls_last-run_mode
                       last_verdict = ls_last-verdict
-                      last_run_at  = ls_last-started_at ) TO rt.
+                      last_run_at  = ls_last-started_at
+                      blocked_mode = ls_blocked-run_mode
+                      blocked_at   = ls_blocked-started_at ) TO rt.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD blocker.
+    " a blocker row (prio 0) stops a run before it changes anything
+    CHECK available( ) = abap_true.
+    TRY.
+        SELECT category FROM (c_item_tab) WHERE run_id = @i_run_id AND prio = 0
+          ORDER BY line_no INTO @r UP TO 1 ROWS.
+        ENDSELECT.
+      CATCH cx_sy_dynamic_osql_error.
+        CLEAR r.
+    ENDTRY.
+  ENDMETHOD.
+
+
+  METHOD abapgit_root.
+    " parent package of the package abapGit registered for the URL (abapGit table ZABAPGIT, read
+    " dynamically - the kit has no static dependency on abapGit)
+    TYPES: BEGIN OF ty_git,
+             data_str TYPE string,
+           END OF ty_git.
+    DATA lt_git TYPE STANDARD TABLE OF ty_git WITH EMPTY KEY.
+    TRY.
+        SELECT data_str FROM ('ZABAPGIT') WHERE type = 'REPO' INTO TABLE @lt_git.
+      CATCH cx_sy_dynamic_osql_error.
+        RETURN.
+    ENDTRY.
+    LOOP AT lt_git INTO DATA(ls_git).
+      FIND PCRE `<URL>([^<]*)</URL>` IN ls_git-data_str SUBMATCHES DATA(lv_url).
+      CHECK sy-subrc = 0.
+      CHECK replace( val = to_lower( condense( lv_url ) ) pcre = `(\.git)?/?$` with = `` ) = i_url_key.
+      FIND PCRE `<PACKAGE>([^<]*)</PACKAGE>` IN ls_git-data_str SUBMATCHES DATA(lv_package).
+      CHECK sy-subrc = 0.
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @r.
+      RETURN.
     ENDLOOP.
   ENDMETHOD.
 

@@ -1133,7 +1133,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_progress IMPORTING i_text TYPE string.
     CLASS-METHODS show_last_run.
     TYPES: BEGIN OF ty_project_row,
-             state     TYPE c LENGTH 40,
+             name      TYPE c LENGTH 40,    " the entry repository's name (#92 K75)
+             state     TYPE c LENGTH 60,
              url       TYPE c LENGTH 132,
              root      TYPE devclass,
              installed TYPE c LENGTH 30,
@@ -1519,7 +1520,11 @@ CLASS lcl_kit IMPLEMENTATION.
       DO lines( lt_repos ) TIMES.
         DATA(lr_fill) = repo_box_ref( sy-index ).
         IF lr_fill IS BOUND AND sy-index <= 8.
-          lr_fill->* = xsdbool( gv_fill_repos+0(1) IS NOT INITIAL ).
+          " checked when the last installation had it - an installed one stays checked (the default):
+          " Demos was installed but unchecked after the double click (#92 K75)
+          IF gv_fill_repos+0(1) IS NOT INITIAL.
+            lr_fill->* = abap_true.
+          ENDIF.
           SHIFT gv_fill_repos BY 1 PLACES.
         ENDIF.
       ENDDO.
@@ -1808,7 +1813,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                 CHANGING  t_table      = gt_proj_rows ).
         DATA(lo_columns) = go_proj_alv->get_columns( ).
         lo_columns->set_optimize( abap_true ).
-        DATA(lt_texts) = VALUE string_table( ( `STATE|State` ) ( `URL|Installed project (double click: update)` )
+        DATA(lt_texts) = VALUE string_table( ( `NAME|Project` ) ( `STATE|State` ) ( `URL|Entry repository (double click: update)` )
                                              ( `ROOT|Root package` ) ( `INSTALLED|Installed` )
                                              ( `GITHUB|On GitHub` ) ( `LAST_RUN|Last real run` ) ).
         LOOP AT lt_texts INTO DATA(lv_text).
@@ -1817,12 +1822,15 @@ CLASS lcl_kit IMPLEMENTATION.
           lo_column->set_long_text( CONV #( lv_label ) ).
           lo_column->set_medium_text( CONV #( lv_label ) ).
           lo_column->set_short_text( CONV #( lv_label ) ).
-          IF lv_column = 'URL'.
+          IF lv_column = 'URL' OR lv_column = 'NAME'.
             lo_column->set_cell_type( if_salv_c_cell_type=>hotspot ).
           ENDIF.
+          IF lv_column = 'NAME'.
+            lo_column->set_key( abap_true ).    " prominent: key colour, stays left when scrolling
+          ENDIF.
         ENDLOOP.
-        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click one to update it; ' &&
-                                                               'a new project: enter its URL below' ).
+        " at most 70 characters (LVC_TITLE): the longer text was cut (#92 K75)
+        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click to update; new project: URL below' ).
         DATA(lo_events) = go_proj_alv->get_event( ).
         SET HANDLER on_project_click FOR lo_events.
         SET HANDLER on_project_link FOR lo_events.
@@ -1863,17 +1871,25 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       ls_github = gt_github[ url = lv_url ].
       CONVERT TIME STAMP ls_project-last_run_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
-      APPEND VALUE #( url       = ls_project-repo_url
+      " the project's name: the entry repository's name from the URL, e.g. abap-prc (Marcel, #92 K75:
+      " „in der projektliste wäre der name recht prominent noch gut“) - no descriptor key
+      DATA(lv_proj_name) = replace( val = condense( CONV string( ls_project-repo_url ) ) pcre = `(\.git)?/?$` with = `` ).
+      FIND PCRE `([^/]+)$` IN lv_proj_name SUBMATCHES lv_proj_name.
+      DATA(lv_blocked) = COND string( WHEN ls_project-blocked_mode IS NOT INITIAL
+                                      THEN |, last { COND string( WHEN ls_project-blocked_mode = 'UNINSTALL'
+                                                                  THEN `uninstall` ELSE `install` ) } attempt blocked| ).
+      APPEND VALUE #( name      = lv_proj_name
+                      url       = ls_project-repo_url
                       root      = ls_project-root_package
                       installed = COND #( WHEN ls_project-version IS NOT INITIAL THEN ls_project-version ELSE `-` )
                       github    = COND #( WHEN ls_github-error IS NOT INITIAL THEN `not checked`
                                           WHEN ls_github-version IS INITIAL THEN `-`
                                           ELSE ls_github-version )
                       state     = COND #( WHEN ls_project-last_verdict = 'R' THEN `@5C@ last run had errors`
-                                          WHEN ls_github-error IS NOT INITIAL THEN |@5D@ GitHub not checked ({ ls_github-error })|
-                                          WHEN ls_github-version IS INITIAL THEN `@5B@ installed (no version)`
-                                          WHEN ls_github-version = ls_project-version THEN `@5B@ up to date`
-                                          ELSE `@5D@ update available` )
+                                          WHEN ls_github-error IS NOT INITIAL THEN |@5D@ GitHub not checked ({ ls_github-error }){ lv_blocked }|
+                                          WHEN ls_github-version IS INITIAL THEN |@5B@ installed (no version){ lv_blocked }|
+                                          WHEN ls_github-version = ls_project-version THEN |@5B@ up to date{ lv_blocked }|
+                                          ELSE |@5D@ update available{ lv_blocked }| )
                       last_run  = |{ lv_date+6(2) }.{ lv_date+4(2) }.{ lv_date(4) } { lv_time(2) }:{ lv_time+2(2) } | &&
                                   |{ COND string( WHEN ls_project-last_mode = 'UNINSTALL' THEN `Uninstall` ELSE `Install` ) }: | &&
                                   |{ COND string( WHEN ls_project-last_verdict = 'R' THEN `errors`
@@ -1930,7 +1946,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_last_run.
     " every PBO (Enter refreshes): the newest run in this client - running or finished, its verdict, the
     " background job; Marcel, #92 K51: after "Background" the way to the result
-    SELECT run_mode, test_run, started_at, finished_at, verdict, run_user, job_name
+    SELECT run_id, run_mode, test_run, started_at, finished_at, verdict, run_user, job_name
       FROM zaik_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
@@ -1939,6 +1955,10 @@ CLASS lcl_kit IMPLEMENTATION.
       t_kitrun = 'Last run: none yet'.
       RETURN.
     ENDIF.
+    " a blocker stopped it before any change (e.g. another run was active): say so, not "steps open"
+    " (#92 K75: a kit update during a run of quality showed "steps open")
+    DATA(lv_blocker) = COND string( WHEN ls_run-finished_at IS NOT INITIAL AND ls_run-verdict <> 'G'
+                                    THEN zcl_aik_run_log=>blocker( ls_run-run_id ) ).
     CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
     t_kitrun = |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `@5D@`
                                WHEN ls_run-verdict = 'R' THEN `@5C@`
@@ -1957,6 +1977,8 @@ CLASS lcl_kit IMPLEMENTATION.
                |{ COND string( WHEN ls_run-job_name = sy-cprog THEN `, job`
                                WHEN ls_run-job_name IS NOT INITIAL THEN |, job { ls_run-job_name }| ) }: | &&
                |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter)`
+                               WHEN lv_blocker = 'KIT_RUNNING' THEN `blocked: another run`
+                               WHEN lv_blocker IS NOT INITIAL THEN |blocked ({ lv_blocker })|
                                WHEN ls_run-verdict = 'R' THEN `errors`
                                WHEN ls_run-verdict = 'Y' THEN `steps open`
                                ELSE `fine` ) }|.
