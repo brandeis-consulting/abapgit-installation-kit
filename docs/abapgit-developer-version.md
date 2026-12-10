@@ -1,8 +1,8 @@
 # abapGit developer version
 
 The kit needs the abapGit developer version (report `ZABAPGIT` plus the classes `ZCL_ABAPGIT_*`), not only the
-standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's classes. Without them it stops with `REPO_ERROR`
-("abapGit developer version missing"). Once per system, local objects only, nothing transported:
+standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's global classes. Without them it stops with
+"abapGit developer version missing" (row `ABAPGIT_ABSENT`, in an uninstall `REPO_ERROR`). Once per system, local objects only, nothing transported:
 
 1. **SSL (STRUST):** the system must reach `github.com`, `codeload.github.com` and `raw.githubusercontent.com`
    over HTTPS. Import the root certificate of their chain (shown in the browser) into **SSL client Anonymous**
