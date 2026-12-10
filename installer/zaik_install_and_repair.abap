@@ -1134,7 +1134,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS show_last_run.
     TYPES: BEGIN OF ty_project_row,
              name      TYPE c LENGTH 40,    " the entry repository's name (#92 K75)
-             state     TYPE c LENGTH 60,
+             state     TYPE c LENGTH 80,
              url       TYPE c LENGTH 132,
              root      TYPE devclass,
              installed TYPE c LENGTH 30,
@@ -1502,6 +1502,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                                     THEN | ({ lv_kind })| ) }: { lv_repo_state } - | &&
                      |{ ls_repo-description }|.
       ENDIF.
+      " the comment holds 75 characters: the description is shortened, never name and state (#92
+      " acceptance: "... 3 package levels, on" was cut off)
+      IF strlen( <lv_label> ) > 75.
+        <lv_label> = |{ substring( val = <lv_label> len = 72 ) }...|.
+      ENDIF.
       " the default again when mode, URL or (uninstall) the installed state changed - a repository
       " installed after the screen got its defaults is checked for the uninstall (#92 K24)
       DATA(lv_state) = |{ lv_repo_key }{ lv_exists }|.
@@ -1564,7 +1569,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     LOOP AT SCREEN INTO DATA(ls_screen).
       IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
-         AND ls_screen-name <> 'B_KITUPD' AND ls_screen-group1 <> 'GIT'.
+         AND ls_screen-name <> 'B_KITUPD' AND ls_screen-name <> 'B_KITRES' AND ls_screen-group1 <> 'GIT'.
         ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
@@ -1744,7 +1749,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the result list of the newest run (the one of the line "Last run") from the run log - the same
     " list as after a run in the dialog, also for a background run (Marcel, #92 K62: „bin mir nicht
     " sicher, ob es das zu kompliziert macht...“)
-    SELECT run_id, started_at, finished_at, summary FROM zaik_run
+    SELECT run_id, started_at, finished_at, summary, warnings FROM zaik_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
     ENDSELECT.
@@ -1767,6 +1772,7 @@ CLASS lcl_kit IMPLEMENTATION.
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
     ENDLOOP.
     lo_list->mv_verdict = ls_run-summary.
+    lo_list->mv_warnings = ls_run-warnings.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
     lo_list->display( ).
   ENDMETHOD.
@@ -1843,7 +1849,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
         " at most 70 characters (LVC_TITLE): the longer text was cut (#92 K75)
-        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click to update; new project: URL below' ).
+        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click to update' ).
         DATA(lo_events) = go_proj_alv->get_event( ).
         SET HANDLER on_project_click FOR lo_events.
         SET HANDLER on_project_link FOR lo_events.
@@ -1890,7 +1896,7 @@ CLASS lcl_kit IMPLEMENTATION.
       FIND PCRE `([^/]+)$` IN lv_proj_name SUBMATCHES lv_proj_name.
       DATA(lv_blocked) = COND string( WHEN ls_project-blocked_mode IS NOT INITIAL
                                       THEN |, last { COND string( WHEN ls_project-blocked_mode = 'UNINSTALL'
-                                                                  THEN `uninstall` ELSE `install` ) } attempt blocked| ).
+                                                                  THEN `uninstall` ELSE `install` ) } blocked| ).
       APPEND VALUE #( name      = lv_proj_name
                       url       = ls_project-repo_url
                       root      = ls_project-root_package
@@ -1899,7 +1905,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                           WHEN ls_github-version IS INITIAL THEN `-`
                                           ELSE ls_github-version )
                       state     = COND #( WHEN ls_project-last_verdict = 'R' THEN `@5C@ last run had errors`
-                                          WHEN ls_github-error IS NOT INITIAL THEN |@5D@ GitHub not checked ({ ls_github-error }){ lv_blocked }|
+                                          " a short reason - the full error text did not fit the column (#92 acceptance)
+                                          WHEN ls_github-error IS NOT INITIAL
+                                            THEN |@5D@ GitHub not checked ({ COND string( WHEN ls_github-error = `private repository`
+                                                                                            THEN `private repository`
+                                                                                          WHEN ls_github-error CS `time limit`
+                                                                                            THEN `time limit`
+                                                                                          ELSE `descriptor not readable` ) }){ lv_blocked }|
                                           WHEN ls_github-version IS INITIAL THEN |@5B@ installed (no version){ lv_blocked }|
                                           WHEN ls_github-version = ls_project-version THEN |@5B@ up to date{ lv_blocked }|
                                           ELSE |@5D@ update available{ lv_blocked }| )
@@ -1959,7 +1971,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_last_run.
     " every PBO (Enter refreshes): the newest run in this client - running or finished, its verdict, the
     " background job; Marcel, #92 K51: after "Background" the way to the result
-    SELECT run_id, run_mode, test_run, started_at, finished_at, verdict, run_user, job_name
+    SELECT run_id, run_mode, test_run, started_at, finished_at, verdict, run_user, job_name, warnings
       FROM zaik_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
@@ -1975,7 +1987,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
     t_kitrun = |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `@5D@`
                                WHEN ls_run-verdict = 'R' THEN `@5C@`
-                               WHEN ls_run-verdict = 'Y' THEN `@5D@`
+                               WHEN ls_run-verdict = 'Y' OR ls_run-warnings > 0 THEN `@5D@`
                                ELSE `@5B@` ) }| &&
                " the line holds 57 characters next to "Show result" (#92 K62/K64): day and minute in local
                " time, the user only when it is someone else, "background" for the kit's own job
@@ -1994,6 +2006,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                WHEN lv_blocker IS NOT INITIAL THEN |blocked ({ lv_blocker })|
                                WHEN ls_run-verdict = 'R' THEN `errors`
                                WHEN ls_run-verdict = 'Y' THEN `steps open`
+                               WHEN ls_run-warnings > 0 THEN |{ ls_run-warnings } warning(s)|
                                ELSE `fine` ) }|.
   ENDMETHOD.
 
@@ -2994,10 +3007,18 @@ CLASS lcl_kit IMPLEMENTATION.
                                      COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the yellow rows| )
                               WHEN lv_open > 0
                                 THEN |{ lv_open } step(s) open - see the yellow rows|
+                              " warnings: done, but not "all fine" (Marcel, #92 acceptance)
+                              WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0
+                                THEN |nothing to do, { lv_warn } warning(s) - see the yellow rows|
+                              WHEN lv_warn > 0
+                                THEN |done, { lv_warn } warning(s) - see the yellow rows|
                               WHEN p_test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
-                 COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s)| ).
+                 COND string( WHEN lv_warn > 0 AND ( lv_error > 0 OR lv_open > 0 OR lv_go > 0 OR lv_unfinished = abap_true
+                                                     OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
+                                                     OR ( p_test = abap_true AND lv_steps > 0 ) )
+                                THEN |, { lv_warn } warning(s)| ).
     " the list title keeps 70 characters: test or real run and the state in short (#92 K24)
     mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
               |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
@@ -3008,9 +3029,14 @@ CLASS lcl_kit IMPLEMENTATION.
                            WHEN p_test = abap_true AND lv_steps > 0 THEN |{ lv_steps } step(s) would run|
                            WHEN lv_go > 0 THEN |{ lv_go } step(s) wait for your go|
                            WHEN lv_open > 0 THEN |{ lv_open } step(s) open|
+                           WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0 THEN |nothing to do, { lv_warn } warning(s)|
+                           WHEN lv_warn > 0 THEN |done, { lv_warn } warning(s)|
                            WHEN p_test = abap_true AND lv_done = 0 THEN `all fine, nothing to do`
                            ELSE `all fine` ) &&
-              COND string( WHEN lv_warn > 0 THEN |, { lv_warn } warning(s)| ).
+              COND string( WHEN lv_warn > 0 AND ( lv_error > 0 OR lv_open > 0 OR lv_go > 0 OR lv_unfinished = abap_true
+                                                  OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
+                                                  OR ( p_test = abap_true AND lv_steps > 0 ) )
+                             THEN |, { lv_warn } warning(s)| ).
     " the next action first (the verdict), the numbers after it (#73). The run log keeps 255
     " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
     " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
@@ -9447,10 +9473,16 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       DATA(ls_color) = VALUE lvc_s_colo( ).
       IF ls_issue-category = 'SUMMARY'.
-        ls_color = VALUE #( col = SWITCH #( ls_issue-status WHEN c_red    THEN col_negative
-                                                            WHEN c_yellow THEN col_total
-                                                            ELSE col_positive )
+        " warnings make a green result yellow (Marcel, #92 acceptance); the run log verdict stays G
+        DATA(lv_sum_yellow) = xsdbool( ls_issue-status = c_yellow OR ( ls_issue-status = c_green AND mv_warnings > 0 ) ).
+        ls_color = VALUE #( col = COND #( WHEN ls_issue-status = c_red THEN col_negative
+                                          WHEN lv_sum_yellow = abap_true THEN col_total
+                                          ELSE col_positive )
                             int = 1 ).
+        " a LED, not the traffic light: that one was unreadable on the coloured row (#92 acceptance)
+        <ls_row>-status = COND #( WHEN ls_issue-status = c_red THEN '@5C@'
+                                  WHEN lv_sum_yellow = abap_true THEN '@5D@'
+                                  ELSE '@5B@' ).
       ELSEIF is_restart( ls_issue ) = abap_true.
         " nothing broken, start again: yellow like an open step
         ls_color = VALUE #( col = col_total ).

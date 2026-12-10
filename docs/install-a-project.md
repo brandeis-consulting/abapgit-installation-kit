@@ -82,7 +82,8 @@ job.
   no info icon.
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
-  step waiting for your go, or "start it again" when another run was active), **green** = nothing open. Title and
+  step waiting for your go, or "start it again" when another run was active) or the run is done with warnings,
+  **green** = nothing open, no warning. Title and
   summary start with **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
   `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad content (api))`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
@@ -121,7 +122,7 @@ the screen opens, about 5 seconds at most for all projects) and the last real ru
 destination) is not read for the list.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
-  state; the state names it as "last … attempt blocked". A run still running is not counted until it ends.
+  state; the state names it as "last … blocked". A run still running is not counted until it ends.
 - The list is not shown in a job or a call without screen, and not before the first installation.
 
 ### Update an installed project
@@ -276,7 +277,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`) |
 | `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori level, test run |
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
-| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` green, `Y` yellow, `R` red – as the summary row |
+| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open, `R` errors; a `G` run with `WARNINGS` shows yellow in the list |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
 
