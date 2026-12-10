@@ -831,6 +831,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters, #92 K24)
     DATA mt_more     TYPE string_table.    " run details, one list row each (#92 K59)
+    DATA mt_pkg_created TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.  " created by this run (#92 K69)
+    CONSTANTS c_no_report TYPE string VALUE `Not reported by the app deployer - checked again in the next round`.
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
     DATA mv_light    TYPE c LENGTH 1.
@@ -1830,8 +1832,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD project_rows.
-    " the version on GitHub: the descriptor key "version" (3 s per project, once per program run)
+    " the version on GitHub: the descriptor key "version", once per program run, at most about 5 s
+    " for all projects together - the rest says "not checked" (orchestrator, #92 K68)
     CLEAR gt_proj_rows.
+    GET RUN TIME FIELD DATA(lv_start).
     LOOP AT gt_projects INTO DATA(ls_project).
       DATA(lv_url) = CONV string( ls_project-repo_url ).
       IF NOT line_exists( gt_github[ url = lv_url ] ).
@@ -1839,9 +1843,13 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA lv_json   TYPE string.
         CLEAR: ls_github, lv_json.
         ls_github-url = lv_url.
-        IF ls_project-git_dest IS INITIAL.
+        GET RUN TIME FIELD DATA(lv_now).
+        DATA(lv_left) = 5 - ( lv_now - lv_start ) DIV 1000000.
+        IF lv_left < 1.
+          ls_github-error = `time limit of the screen start`.
+        ELSEIF ls_project-git_dest IS INITIAL.
           zcl_aik_descriptor=>fetch( EXPORTING i_url     = zcl_aik_descriptor=>raw_url( lv_url )
-                                               i_timeout = 3
+                                               i_timeout = lv_left
                                      IMPORTING e_json    = lv_json
                                                e_error   = ls_github-error ).
           FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES ls_github-version.
@@ -2637,6 +2645,29 @@ CLASS lcl_kit IMPLEMENTATION.
         repo_syntax( lv_syn_pack ).
       ENDLOOP.
     ENDIF.
+    " earlier rounds among themselves: one row per finding (#92 K69: REPO_PULL, ROLE_UPDATE,
+    " USER_ASSIGN twice) - the last one, but a row that did something wins over one that reported nothing
+    DATA lt_hist_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    DATA(lv_hist) = lines( lt_history ).
+    WHILE lv_hist > 0.
+      ASSIGN lt_history[ lv_hist ] TO FIELD-SYMBOL(<ls_dup>).
+      IF <ls_dup>-category <> 'PULL_LOG' AND <ls_dup>-category <> 'UNINST_LOG' AND <ls_dup>-category <> 'LOG_DETAIL'
+         AND <ls_dup>-action IS NOT INITIAL.
+        DATA(lv_dup_key) = |{ <ls_dup>-category } { <ls_dup>-obj_name }|.
+        IF <ls_dup>-result = c_no_report AND line_exists( lt_history[ category = <ls_dup>-category
+                                                                       obj_name = <ls_dup>-obj_name
+                                                                       status   = c_done ] )
+           AND lines( VALUE tt_issue( FOR ls_d IN lt_history WHERE ( category = <ls_dup>-category
+                                                                    AND obj_name = <ls_dup>-obj_name ) ( ls_d ) ) ) > 1.
+          DELETE lt_history INDEX lv_hist.
+        ELSEIF line_exists( lt_hist_seen[ table_line = lv_dup_key ] ).
+          DELETE lt_history INDEX lv_hist.
+        ELSE.
+          INSERT lv_dup_key INTO TABLE lt_hist_seen.
+        ENDIF.
+      ENDIF.
+      lv_hist -= 1.
+    ENDWHILE.
     " earlier rounds: kept unless the last round has a row for the same finding (no doubles). An
     " error of an earlier round whose finding the last round no longer has was resolved by a later
     " round (e.g. a pull that needed a package with change recording first): it no longer counts
@@ -2650,6 +2681,20 @@ CLASS lcl_kit IMPLEMENTATION.
                                    THEN |Deleted in a later round - the first try: { <ls_hist>-result }|
                                    ELSE |{ c_resolved } { <ls_hist>-result }| ).
         <ls_hist>-status = c_done.
+      ENDIF.
+    ENDLOOP.
+    " a step the deployer reported nothing for, whose finding the last round no longer has: in place
+    " at the end; abapGit errors of a pull a later round completed: say so (#92 K69)
+    LOOP AT lt_history ASSIGNING <ls_hist>.
+      IF <ls_hist>-result = c_no_report.
+        <ls_hist>-result = `In place at the end of the run (an earlier step of this run created it)`.
+      ELSEIF <ls_hist>-category = 'PULL_LOG' AND <ls_hist>-info CS 'error(s)'
+             AND line_exists( lt_history[ category = 'REPO_PULL' obj_name = <ls_hist>-obj_name ] ).
+        DATA(lv_pull_result) = lt_history[ category = 'REPO_PULL' obj_name = <ls_hist>-obj_name ]-result.
+        IF lv_pull_result CS c_resolved OR line_exists( mt_issues[ category = 'REPO_PULL' obj_name = <ls_hist>-obj_name
+                                                                   status = c_done ] ).
+          <ls_hist>-info = |Resolved by a later pull - { <ls_hist>-info }|.
+        ENDIF.
       ENDIF.
     ENDLOOP.
     INSERT LINES OF lt_history INTO mt_issues INDEX 1.
@@ -4772,7 +4817,9 @@ CLASS lcl_kit IMPLEMENTATION.
       r = fail( |ERROR: { ls_row-info }| ).
       RETURN.
     ENDLOOP.
-    r = `Exists already (nothing to do)`.
+    " the deployer reported nothing for this step (e.g. it ran only up to a level whose result the
+    " step needs first): not "exists already" - the next round checks it again (#92 K69)
+    r = c_no_report.
   ENDMETHOD.
 
 
@@ -5808,7 +5855,11 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF package_exists( lv_pack ) = abap_true.
-      r = `Package exists`.
+      " created a moment ago as the parent of another package (#92 K69: "Package exists" under a plan
+      " "not there yet" read as a contradiction)
+      r = COND #( WHEN line_exists( mt_pkg_created[ table_line = lv_pack ] )
+                  THEN `Created in this run, as parent of a package of the rows above`
+                  ELSE `Package exists` ).
       RETURN.
     ENDIF.
 
@@ -5826,7 +5877,10 @@ CLASS lcl_kit IMPLEMENTATION.
       " a test run: the parent has its own row and is created first in the same run - the order is the
       " kit's business, not the user's (#92 K50: "Possible after ..." was noise)
       IF i_test = abap_false.
-        lv_prefix = |{ create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false i_depth = i_depth + 1 ) } / |.
+        " the parent's result first, named as such: "Created (ABAP Cloud ...) / Created (Standard
+        " ABAP ...)" read as if the package itself had the wrong language version (#92 K69)
+        lv_prefix = |Parent { ls_exp-parentcl }: { create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false
+                                                                   i_depth = i_depth + 1 ) } - then { lv_pack }: |.
         IF mv_failed = abap_true.
           r = lv_prefix.
           RETURN.
@@ -5904,6 +5958,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+    INSERT lv_pack INTO TABLE mt_pkg_created.
     r = |{ lv_prefix }Created ({ COND string( WHEN ls_attr-package_kind = space THEN `Standard ABAP`
                                               ELSE `ABAP Cloud` ) }, component { ls_attr-dlvunit }), | &&
         |recorded in { COND string( WHEN p_trkorr IS INITIAL THEN `-` ELSE CONV string( p_trkorr ) ) }|.
@@ -9366,6 +9421,35 @@ CLASS lcl_kit IMPLEMENTATION.
                        WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
                        ELSE |rows { ls_count-category }: fine| ) ) }|.
       ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
+      INSERT ls_keep INTO mt_issues INDEX lv_first.
+    ENDLOOP.
+    " steps of a real run that are done: five or more of one category become one row (#92 K69: 28
+    " PKG_TEXT, 20 SU24_MISSING, 13 FIORI_AUTH rows on a fresh installation); details list them all
+    CLEAR lt_count.
+    LOOP AT mt_issues INTO ls_issue WHERE status = c_done AND action IS NOT INITIAL AND category <> 'REPO_PULL'.
+      READ TABLE lt_count ASSIGNING <ls_count> WITH TABLE KEY category = ls_issue-category.
+      IF sy-subrc <> 0.
+        INSERT VALUE #( category = ls_issue-category ) INTO TABLE lt_count ASSIGNING <ls_count>.
+      ENDIF.
+      <ls_count>-count += 1.
+    ENDLOOP.
+    LOOP AT lt_count INTO ls_count WHERE count >= 5.
+      CLEAR: lv_first, lv_list, ls_keep.
+      LOOP AT mt_issues INTO ls_issue WHERE category = ls_count-category AND status = c_done AND action IS NOT INITIAL.
+        IF lv_first = 0.
+          lv_first = sy-tabix.
+          ls_keep = ls_issue.
+        ENDIF.
+        lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
+                  |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-result ) ) }|.
+      ENDLOOP.
+      DELETE mt_issues WHERE category = ls_count-category AND status = c_done AND action IS NOT INITIAL.
+      ls_keep-obj_name = p_all.
+      ls_keep-object   = 'DEVC'.
+      ls_keep-info     = |{ ls_count-count } done: { topic( ls_count-category ) } - { ls_keep-action }| &&
+                         |{ COND string( WHEN ls_count-category = 'FIORI_AUTH' THEN ` (service bindings the repositories ship)` ) }|.
+      ls_keep-result   = |{ ls_count-count } object(s), details: double click|.
+      ls_keep-explain  = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.
     " translations: one row with the count per repository (#92 K59)
