@@ -136,6 +136,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- Call without the screen documented (#92 K70): SUBMIT example, parameter table (P_ALL required for a new
+  installation, P_TEST / P_SAFE / P_FULL, S_GO, SM59 destination), and the run exports its `RUN_ID` to memory ID
+  `ZAIK_INSTALL_AND_REPAIR` (with `ISSUES`) so a caller reads its own run
 - Result list after a fresh installation (#92 K69): a package created as parent of another names it ("Parent X: Created
   ... - then Y: Created ...") instead of two results that read like a wrong language version; the parent's own row
   says "Created in this run" instead of "Package exists"; a finding repeated over rounds shows once; a deployer step

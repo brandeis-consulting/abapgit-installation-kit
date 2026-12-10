@@ -9163,7 +9163,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD save.
     " findings for callers (SUBMIT ... AND RETURN, e.g. from a test) - also without run log
-    EXPORT issues = mt_issues TO MEMORY ID c_memory.
+    " RUN_ID: this run's row in ZAIK_RUN - a caller reads its own run, not the newest one (#92 K70)
+    EXPORT issues = mt_issues run_id = mv_run_id TO MEMORY ID c_memory.
 
     " run log (ZCL_AIK_RUN_LOG: tables ZAIK_RUN, ZAIK_RUN_ITEM): one row per run, one item per finding
     DATA lv_name  TYPE btcjob.

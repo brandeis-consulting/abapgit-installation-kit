@@ -177,6 +177,50 @@ next run pulls `$ZAIK`, and abapGit moves the report from `$TMP` into `$ZAIK`. S
 [`installer/zaik_install_and_repair.abap`](../installer/zaik_install_and_repair.abap) stays a copy of
 [`src/zaik_install_and_repair.prog.abap`](../src/zaik_install_and_repair.prog.abap) for these systems.
 
+## Call without the screen (SUBMIT, job, AI)
+
+The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code, as a
+background job, or by an AI through ADT (e.g. a throwaway ABAP Unit test in `$TMP` whose test method does the
+`SUBMIT` – ADT can run unit tests, not reports). Start with a test run, read the result, then the real run.
+
+```abap
+SUBMIT zaik_install_and_repair
+  WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
+  WITH p_all    = 'Z_MY_PROJECT_ALL'      " root package: required for a new installation
+  WITH p_inst   = abap_true               " or p_uninst = abap_true
+  WITH p_test   = abap_true               " test run; real run: p_test = space, p_safe = abap_true
+  WITH p_safe   = abap_false
+  WITH p_trkorr = 'A4HK900123'            " needed when the packages record changes
+  WITH p_nodisp = abap_true               " no list (no GUI)
+  AND RETURN.
+DATA lv_run_id TYPE sysuuid_x16.
+IMPORT run_id = lv_run_id FROM MEMORY ID 'ZAIK_INSTALL_AND_REPAIR'.
+SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DATA(ls_run).
+" verdict G fine, Y steps open, R errors; the rows: ZAIK_RUN_ITEM with the same RUN_ID
+```
+
+Read the result by `RUN_ID` (exported to memory ID `ZAIK_INSTALL_AND_REPAIR`, together with `ISSUES`), not by the
+newest `STARTED_AT`: other users may run the kit at the same time. The installed projects and the settings of their
+last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see [Update an installed project](#update-an-installed-project)).
+
+| Parameter | Screen | Meaning |
+| --- | --- | --- |
+| `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
+| `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
+| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. Empty on a re-run or uninstall: the kit finds the root the project is installed below |
+| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`); empty = the required ones (uninstall: all installed) |
+| `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
+| `P_TEST` | Test run | Changes nothing except the run log (default) |
+| `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
+| `P_FULL` | Run all steps | Real run including critical steps |
+| `S_GO` | – | Categories of critical steps that get a go without `P_FULL`, e.g. `UNINST_USED` |
+| `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
+| `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer / … and Basis (role, business catalog) / … and the user's role assignment |
+| `P_RLTRK` | Customizing request | For the role steps (Basis) when they are recorded |
+| `P_NODISP` | – | No list: for callers without GUI |
+| `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
+| `P_VERIFY` | – | Unit tests and ATC after a real installation (default on) |
+
 ## Run log
 
 Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM` – for a

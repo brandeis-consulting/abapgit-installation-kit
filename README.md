@@ -76,7 +76,8 @@ sandboxes and development systems you own.
 ## More
 
 - [Install a project](docs/install-a-project.md) – the screen, reading the result, uninstall, updating the kit,
-  run log
+  run log, [call without the screen](docs/install-a-project.md#call-without-the-screen-submit-job-ai) (SUBMIT
+  parameters, run id for scripts and AI)
 - [abapGit developer version](docs/abapgit-developer-version.md) – once per system
 - [Make your project installable](docs/make-your-project-installable.md) – steps and installation descriptor
 - [Private repositories](docs/private-repositories.md) – one-time setup per system
