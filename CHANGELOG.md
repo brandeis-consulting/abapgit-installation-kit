@@ -29,7 +29,7 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! The confirmation popup also appears when the report was started from SE38/SA38
 
 **Screen and result list**
-+ **Installed projects** on top: state, root, installed and GitHub version; double click fills the settings of
++ **Installed projects** at the bottom of the screen: state, root, installed and GitHub version; double click fills the settings of
   the last installation. Kit block with version, GitHub state, **Update kit**, **Last run** and **Show result**
 + [BREAKING] **Customizing request for roles** (`P_RLTRK`) for the Fiori levels Basis and My user, required when
   the client records customizing changes (`NO_ROLE_REQ`)
