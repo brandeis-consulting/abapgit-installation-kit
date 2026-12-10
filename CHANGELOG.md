@@ -136,6 +136,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- Repositories are pulled after the ones they depend on (dependsOn), whatever the descriptor order; the
+  uninstall goes the reverse way. The entry repository is pulled at the commit its installation descriptor
+  was read from, so a push during a run no longer mixes an old descriptor with new sources (#92 K73)
 - An optional repository that is not chosen gets no empty package any more; the row "Previous run" (RUN_STALE)
   stays in the list of a real run with several rounds (#92 K72)
 - A SUBMIT without screen (P_NODISP) or a job is no longer stopped by the screen's questions (request, Load):

@@ -846,6 +846,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mr_packages TYPE RANGE OF devclass.
     DATA mv_pool       TYPE program.
     DATA mv_pool_error TYPE string.
+    DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
     DATA mv_critical   TYPE abap_bool.   " a critical repair with go is running
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
     DATA ms_content       TYPE ty_content.
@@ -1114,6 +1115,10 @@ CLASS lcl_kit DEFINITION FINAL.
                               i_verb TYPE csequence RETURNING VALUE(r) TYPE string.
     " installation via the abapGit API
     METHODS repo_catalog RETURNING VALUE(rt) TYPE tt_repo.
+    " the catalog in installation order: a repository after those it depends on (#92 K73)
+    METHODS repo_install_order RETURNING VALUE(rt) TYPE tt_repo.
+    " reads the descriptor and the commit it was read from (MV_DESC_SHA, #92 K73)
+    METHODS load_pinned RETURNING VALUE(r) TYPE abap_bool.
     " the project's object names from the file lists of the registered repositories (S_PREF)
     METHODS derive_object_names IMPORTING i_keys_only TYPE abap_bool DEFAULT abap_false.
     "! #83: the object is in the file list of a registered repository
@@ -2484,7 +2489,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
 
     " installation descriptor: read again for every run (the screen may show an older state)
-    DATA(lv_loaded) = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
+    DATA(lv_loaded) = load_pinned( ).
     " the project declares that it is not uninstalled with the kit (uninstallable false): stop
     " before anything is checked or changed (the screen does not offer it, a SUBMIT still can) -
     " also for a descriptor of local tools ($ZAIK, $ZAFD), which is no project for the run
@@ -3328,7 +3333,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " uninstallation: repositories in reverse catalog order, then the rest of the root tree
     IF p_uninst = abap_true.
-      DATA(lt_reverse) = repo_catalog( ).
+      DATA(lt_reverse) = repo_install_order( ).
       SORT lt_reverse BY step DESCENDING.
       LOOP AT lt_reverse INTO DATA(ls_reverse).
         LOOP AT mt_issues ASSIGNING FIELD-SYMBOL(<ls_uninst>)
@@ -6629,6 +6634,70 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD repo_install_order.
+    " stable: the descriptor order, except that a repository comes after the ones it depends on;
+    " the descriptor check rejects cycles - what is left anyway goes last
+    DATA(lt_rest) = repo_catalog( ).
+    WHILE lt_rest IS NOT INITIAL.
+      DATA(lv_found) = abap_false.
+      LOOP AT lt_rest INTO DATA(ls_repo).
+        DATA(lv_index) = sy-tabix.
+        DATA(lv_ready) = abap_true.
+        LOOP AT ls_repo-depends INTO DATA(lv_dep).
+          IF line_exists( lt_rest[ name = condense( lv_dep ) ] ).
+            lv_ready = abap_false.
+          ENDIF.
+        ENDLOOP.
+        IF lv_ready = abap_true.
+          APPEND ls_repo TO rt.
+          DELETE lt_rest INDEX lv_index.
+          lv_found = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      IF lv_found = abap_false.
+        APPEND LINES OF lt_rest TO rt.
+        CLEAR lt_rest.
+      ENDIF.
+    ENDWHILE.
+    LOOP AT rt ASSIGNING FIELD-SYMBOL(<ls_order>).
+      <ls_order>-step = sy-tabix.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD load_pinned.
+    " the head of main before and after the read must be the same commit - otherwise a push came in
+    " between: read again (at most 3 times). P_DESC, a .json URL or no abapGit: no commit, the pull
+    " takes the head of main as before
+    CLEAR mv_desc_sha.
+    IF p_desc IS NOT INITIAL OR p_url IS INITIAL OR to_lower( p_url ) CP '*.json'
+       OR abapgit_installed( ) = abap_false.
+      r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
+      RETURN.
+    ENDIF.
+    DATA(lv_pool) = git_pool( ).
+    DATA(lv_url) = git_url( p_url ).
+    DO 3 TIMES.
+      DATA(lv_before) = ``.
+      DATA(lv_after) = ``.
+      DATA(lv_error) = ``.
+      IF lv_pool IS NOT INITIAL.
+        PERFORM remote_head IN PROGRAM (lv_pool) USING lv_url CHANGING lv_before lv_error.
+      ENDIF.
+      r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
+      IF lv_before IS INITIAL OR r = abap_false.
+        RETURN.
+      ENDIF.
+      PERFORM remote_head IN PROGRAM (lv_pool) USING lv_url CHANGING lv_after lv_error.
+      IF lv_after = lv_before.
+        mv_desc_sha = lv_before.
+        RETURN.
+      ENDIF.
+    ENDDO.
+  ENDMETHOD.
+
+
   METHOD repo_selected.
     r = xsdbool( mt_repo_sel IS NOT INITIAL ).
   ENDMETHOD.
@@ -6961,7 +7030,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
 
-    LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
+    " in installation order: a repository that depends on a later one in the descriptor waits for it
+    " (#92 K73 - PRC listed Tools before Core)
+    LOOP AT repo_install_order( ) INTO DATA(ls_repo) WHERE selected = abap_true.
       DATA(lv_name) = CONV sobj_name( ls_repo-package ).
       DATA(lv_waits_for) = ``.
       LOOP AT ls_repo-depends INTO DATA(lv_depends).
@@ -7224,8 +7295,24 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
+    " the entry repository at the commit its descriptor was read from (#92 K73): a push during the run
+    " mixed an old descriptor with new sources (2025, aik-ux-test f63ff04)
+    DATA(lv_pin) = xsdbool( mv_desc_sha IS NOT INITIAL AND same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true ).
+    DATA(lv_pin_error) = ``.
+    IF lv_pin = abap_true.
+      PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package mv_desc_sha CHANGING lv_pin_error.
+    ENDIF.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover
                                            CHANGING lt_messages lv_status lv_error.
+    IF lv_pin = abap_true.
+      " back to the branch head: abapGit and the next run follow main again
+      DATA(lv_unpin_error) = ``.
+      PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package `` CHANGING lv_unpin_error.
+      IF lv_pin_error IS NOT INITIAL.
+        APPEND |W DEVC { ls_repo-package } pulled at the head of main, not at commit | &&
+               |{ substring( val = mv_desc_sha len = 7 ) } of the descriptor: { lv_pin_error }| TO lt_messages.
+      ENDIF.
+    ENDIF.
 
     " every warning and error of the pull as its own row (once): material to improve the kit.
     " Known harmless: abapGit cannot import translations of package texts (name > 30 characters
@@ -7899,7 +7986,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " catalogs that tie it to a repository)
     read_descriptors( ).
 
-    DATA(lt_catalog) = repo_catalog( ).
+    DATA(lt_catalog) = repo_install_order( ).
     SORT lt_catalog BY step DESCENDING.
 
     " blockers first, for every selected repository: objects outside the project use it, its objects
