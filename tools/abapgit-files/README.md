@@ -133,7 +133,11 @@ A bare array or a single object is accepted as well. Rules:
   Moving objects between packages is not supported.
   **For a `DEVC` object, `package` is the parent package** (same as
   `parentPackage`). If omitted, the parent listed for the package in the
-  installation descriptor is used; otherwise it is an error.
+  installation descriptor is used; otherwise it is an error - except in a new
+  repository without `src/package.devc.xml`: there the package becomes the top
+  package. `abapLanguageVersion` (`cloud`/`standard`) of a `DEVC` object sets its
+  ABAP language version (`PACKKIND`); in `write_objects` `packages` also as
+  `languageVersion` (`abapCloud`/`standardAbap`).
 - A key that is **omitted** keeps the existing value; for a new object the default
   is used. `null` or `""` on a source key deletes that file (e.g.
   `"testclasses": null`).
