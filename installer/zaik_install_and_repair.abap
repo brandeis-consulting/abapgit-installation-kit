@@ -2559,9 +2559,10 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_round += 1.
       IF lv_round > 1.
         " keep what the previous round repaired or tried
+        " RUN_STALE: found once before the first round, no result - it was lost with round 2 (#92 K72)
         LOOP AT mt_issues INTO DATA(ls_done)
              WHERE result IS NOT INITIAL OR category = 'PULL_LOG' OR category = 'UNINST_LOG' OR category = 'LOG_DETAIL'
-                OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX'.
+                OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX' OR category = 'RUN_STALE'.
           APPEND ls_done TO lt_history.
         ENDLOOP.
         CLEAR mt_issues.
@@ -5739,7 +5740,22 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD find_missing_packages.
-    LOOP AT expected_packages( ) INTO DATA(ls_exp).
+    " packages of a repository that is not chosen (an optional one left out) and everything below it:
+    " not created - an empty package for a repository that is not installed (#92 K72, ZABAP_UXT_OPT)
+    DATA lr_skip TYPE RANGE OF devclass.
+    LOOP AT repo_catalog( ) INTO DATA(ls_skip_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_skip_repo-package ) TO lr_skip.
+    ENDLOOP.
+    DATA(lt_all_exp) = expected_packages( ).
+    IF lr_skip IS NOT INITIAL.
+      DO 5 TIMES.    " children of skipped packages, level by level
+        LOOP AT lt_all_exp INTO DATA(ls_child) WHERE parentcl IN lr_skip AND devclass NOT IN lr_skip.
+          APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_child-devclass ) TO lr_skip.
+        ENDLOOP.
+      ENDDO.
+      DELETE lt_all_exp WHERE devclass IN lr_skip.
+    ENDIF.
+    LOOP AT lt_all_exp INTO DATA(ls_exp).
       " exists, but not where the descriptor wants it - e.g. a repository package that abapGit
       " created itself (no parent, component HOME) when the kit could not create it first
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @ls_exp-devclass INTO @DATA(lv_parent_now).

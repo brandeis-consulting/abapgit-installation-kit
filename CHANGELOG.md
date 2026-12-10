@@ -136,6 +136,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- An optional repository that is not chosen gets no empty package any more; the row "Previous run" (RUN_STALE)
+  stays in the list of a real run with several rounds (#92 K72)
 - A SUBMIT without screen (P_NODISP) or a job is no longer stopped by the screen's questions (request, Load):
   an E message there ended the caller; the run reports them as rows (NO_REQUEST) instead (#92 K71)
 - Call without the screen documented (#92 K70): SUBMIT example, parameter table (P_ALL required for a new
