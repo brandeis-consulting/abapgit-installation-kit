@@ -1646,6 +1646,24 @@ CLASS lcl_kit IMPLEMENTATION.
        AND p_r5 = abap_false AND p_r6 = abap_false AND p_r7 = abap_false AND p_r8 = abap_false.
       MESSAGE `Uninstall: check the repositories to remove` TYPE 'E'.
     ENDIF.
+    " a real run in packages that record changes needs a request: asked at F8 with the field, before the
+    " run starts - not as the only red row of a run (Marcel, #92 K67: „warum wurde es nicht früher
+    " getestet?“). The run itself still checks it (jobs, SUBMIT)
+    IF sscrfields-ucomm = 'ONLI' AND p_test = abap_false AND p_trkorr IS INITIAL
+       AND p_nodisp = abap_false AND sy-batch = abap_false.
+      DATA lr_recording TYPE RANGE OF devclass.
+      lr_recording = VALUE #( FOR lv_tree IN NEW lcl_kit( )->root_tree( ) WHERE ( table_line IS NOT INITIAL )
+                              ( sign = 'I' option = 'EQ' low = lv_tree ) ).
+      IF lr_recording IS NOT INITIAL.
+        SELECT devclass FROM tdevc WHERE devclass IN @lr_recording AND korrflag = @abap_true
+          INTO TABLE @DATA(lt_recording) UP TO 1 ROWS.
+        IF lt_recording IS NOT INITIAL.
+          SET CURSOR FIELD 'P_TRKORR'.
+          MESSAGE |Package { lt_recording[ 1 ]-devclass } records changes: enter a workbench request in | &&
+                  |"Record changes in request" - a test run lists all blockers at once| TYPE 'E'.
+        ENDIF.
+      ENDIF.
+    ENDIF.
     " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters). Not
     " SY-CALLD: the restart after "Update kit" (SUBMIT VIA SELECTION-SCREEN) and SA38 set it, and the
     " popup did not come (Marcel, #92 K45: „eine sicherheitsabfrage habe ich nicht gesehen“) - a SUBMIT
@@ -7591,7 +7609,9 @@ CLASS lcl_kit IMPLEMENTATION.
                i_info = |Package { lt_record[ 1 ]-devclass } records changes: the uninstall records every | &&
                         |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
                         |or start a test run| ).
-          RETURN.
+          " the other blockers too (used outside, locks, routes - read only), so the user fixes them
+          " together, not one after the other (#92 K67); nothing is deleted
+          DATA(lv_no_request) = abap_true.
         ENDIF.
       ENDIF.
     ENDIF.
@@ -7691,7 +7711,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_blocked = abap_true.
       ENDIF.
     ENDIF.
-    IF lv_blocked = abap_true.
+    IF lv_blocked = abap_true OR lv_no_request = abap_true.
       RETURN.
     ENDIF.
     LOOP AT lt_catalog INTO DATA(ls_repo).

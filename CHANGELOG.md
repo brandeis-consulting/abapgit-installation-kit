@@ -136,6 +136,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   scheduled as a job (#92 K62)
 - "Update kit" is no longer stopped by the project field checks ("Press Load first") when no project is loaded
   (#92 K63)
+- A real run without a request in packages that record changes is stopped at F8 with the cursor on the request
+  field, before the run starts; inside a real uninstall NO_REQUEST no longer hides the other blockers (used
+  outside, locks, routes) - all show at once, nothing is deleted (#92 K67)
 - No background from the screen (#92 K66, replaces the background offer of K43/K51/K58 and the own job of K60): a
   run in the dialog that hits the time limit is completed by the next run, which says so (RUN_STALE: "stopped
   before the end - this run completes what it left"). F9 is not offered; jobs and SUBMIT callers (ZAIK_REGRESSION)
