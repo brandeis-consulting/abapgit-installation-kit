@@ -68,6 +68,9 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
   are expected to work but are not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
+- An optional repository cannot be uninstalled alone yet: in mode Uninstall the required repositories stay checked.
+- ATC runs with the system's default check variant. When it is missing or broken, the kit leaves ATC out with a
+  warning: set a valid default in transaction ATC.
 
 ## More
 

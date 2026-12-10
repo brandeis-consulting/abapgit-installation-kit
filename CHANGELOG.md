@@ -2,7 +2,7 @@
 
 Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must act.
 
-## v0.2.0 (Beta) – unreleased
+## v0.2.0 (Beta) – 2026-12-10
 
 **Install and update**
 * [BREAKING] The kit is an abapGit repository: `ZABAPGIT` → New Online → this repository, local package `$ZAIK`.
