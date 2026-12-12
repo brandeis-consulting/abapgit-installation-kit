@@ -26,8 +26,8 @@ Example: the descriptor of the
    `SUBMIT zaik_install_and_repair WITH p_desc = <json> ...`.
 5. **Test it** with a test run, then a real installation and an uninstall in a sandbox system; the
    [run log](install-a-project.md#read-the-run-log) shows every step. A correct test run shows your repositories in
-   the plan, a `REF_PROJECT` row and a child run for each reference it installs, and a `REPO_RELEASE` row for each package of
-   another release.
+   the plan, a `REF_PROJECT` row and a child run for each reference it installs, and a `REPO_RELEASE` row for each
+   package of another release.
 6. **Tell your users:** link to [Install a project](install-a-project.md), name your entry repository and the
    language version of the root package. Private repositories need a one-time setup per system:
    [Private repositories](private-repositories.md).

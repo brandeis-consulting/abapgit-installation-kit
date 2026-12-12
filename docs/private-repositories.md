@@ -3,9 +3,11 @@
 The standard case is a public repository: it needs no login and no setup. This page is for projects in
 private GitHub repositories.
 
-Private repositories go through an **SM59 destination** that holds the GitHub
-token in the SAP secure store: the token is never on the kit's screen, in a variant, in a job or in the kit, and
-nobody can read it back. Set up once per system:
+Private repositories go through an **SM59 destination** that holds the GitHub token in the SAP secure store. The
+kit never shows, stores or logs the token: it is not on the kit's screen, in a variant, in a job or in the run log.
+Whoever may use the destination can act with the token, so protect it like any credential – limit who may use the
+destination (in SM59 an authorization for the destination, checked with `S_ICF`) and give the token read access
+to these repositories only. Set up once per system:
 
 1. **Token** on GitHub (Settings → Developer settings → Personal access tokens → Fine-grained tokens): resource
    owner = the owner of the repositories, repository access = only the repositories of the descriptor, permission
