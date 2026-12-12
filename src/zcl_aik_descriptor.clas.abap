@@ -31,6 +31,15 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              " P_BRANCH still wins where the repository has that branch
              branch      TYPE string,
            END OF ty_repository,
+           " another project with its own installation descriptor (#150, Marcel: a cross association):
+           " installed by its own run of the kit, never uninstalled with this project
+           BEGIN OF ty_reference,
+             name        TYPE string,
+             url         TYPE string,    " entry repository of the other project
+             branch      TYPE string,    " empty = main (P_BRANCH wins where it exists)
+             optional    TYPE abap_bool,
+             description TYPE string,
+           END OF ty_reference,
            BEGIN OF ty_title,
              langu    TYPE string,
              title    TYPE string,
@@ -90,6 +99,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              manual_content      TYPE ty_pair,   " earlier name of fioriAuthContent (still read)
              packages            TYPE STANDARD TABLE OF ty_package WITH EMPTY KEY,
              repositories        TYPE STANDARD TABLE OF ty_repository WITH EMPTY KEY,
+             references          TYPE STANDARD TABLE OF ty_reference WITH EMPTY KEY,
              launchpad           TYPE ty_launchpad,
              apps                TYPE STANDARD TABLE OF ty_app WITH EMPTY KEY,
              job_catalogs        TYPE STANDARD TABLE OF ty_job_catalog WITH EMPTY KEY,
@@ -442,11 +452,28 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         RETURN.
       ENDIF.
       LOOP AT ls_repo-depends_on INTO DATA(lv_dep).
-        IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ).
-          r = |repository { ls_repo-name }: dependsOn '{ lv_dep }' is no repository of the descriptor|.
+        IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ) AND NOT line_exists( is_desc-references[ name = lv_dep ] ).
+          r = |repository { ls_repo-name }: dependsOn '{ lv_dep }' is no repository or reference of the descriptor|.
           RETURN.
         ENDIF.
       ENDLOOP.
+    ENDLOOP.
+    " references (#150): other projects with their own descriptor - name and GitHub URL, not one of
+    " this project's repositories
+    LOOP AT is_desc-references INTO DATA(ls_ref).
+      IF ls_ref-name IS INITIAL OR ls_ref-url IS INITIAL.
+        r = |references: every entry needs name and url|.
+        RETURN.
+      ENDIF.
+      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_ref-url.
+      IF sy-subrc <> 0.
+        r = |reference { ls_ref-name }: url '{ ls_ref-url }' - expected https://github.com/<owner>/<repository>|.
+        RETURN.
+      ENDIF.
+      IF line_exists( is_desc-repositories[ name = ls_ref-name ] ) OR line_exists( is_desc-repositories[ url = ls_ref-url ] ).
+        r = |reference { ls_ref-name }: also a repository of this descriptor - a project is either included or referenced|.
+        RETURN.
+      ENDIF.
     ENDLOOP.
   ENDMETHOD.
 
