@@ -866,6 +866,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_pool_error TYPE string.
     DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
     DATA mt_branch     TYPE string_table.  " cache of BRANCH_FOR: <repository URL>|<branch>
+    DATA mt_foreign    TYPE string_table.  " cache of REPO_FOREIGN: <package>|<reason or empty>
     DATA mv_critical   TYPE abap_bool.   " a critical repair with go is running
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
     DATA ms_content       TYPE ty_content.
@@ -1222,6 +1223,9 @@ CLASS lcl_kit DEFINITION FINAL.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
     METHODS detect_uninstall.
     METHODS repo_registered IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
+    "! Repository package of the descriptor that abapGit holds for another repository (another URL,
+    "! or an offline repository): the reason, empty when the package is the project's or free (#150)
+    METHODS repo_foreign IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
     METHODS delete_packages IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
@@ -3751,6 +3755,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `of the installation descriptor (default AC). The root package is a precondition: ` &&
                                  `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
                                  `another root package with the right one), then run the report again. Nothing was changed.`
+      WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
+                                 `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
+                                 `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
+                                 `To let the kit manage it, remove that registration in abapGit ("Remove", the objects ` &&
+                                 `stay) and run again: the kit registers the repository and pulls it. Changes nothing.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
                                  `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
@@ -5813,6 +5822,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " language version than its parent (abapGit takes the parent's), e.g. Standard ABAP below ABAP Cloud
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       CHECK NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = ls_repo-package ] ).
+      " held by another abapGit repository: not part of the installation (REPO_FOREIGN, #150)
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       APPEND VALUE #( devclass = ls_repo-package parentcl = p_all
                       text_en  = |{ ls_repo-name } ({ p_all })| ) TO rt.
     ENDLOOP.
@@ -7283,6 +7294,15 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
+      " another abapGit repository holds the package: skipped, never registered a second time (#150)
+      DATA(lv_foreign) = repo_foreign( ls_repo-package ).
+      IF lv_foreign IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: { ls_repo-package } is { lv_foreign } - skipped (not pulled, not | &&
+                      |registered again). To let the kit take it over, remove that registration in abapGit| ).
+        CONTINUE.
+      ENDIF.
       DATA(lv_found)  = abap_false.
       DATA(lv_url)    = ``.
       DATA(lv_branch) = ``.
@@ -8407,6 +8427,16 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_registered) = repo_registered( ls_repo-package ).
       DATA(lv_exists)     = package_exists( ls_repo-package ).
       CHECK lv_registered = abap_true OR lv_exists = abap_true.
+      " held by another abapGit repository: never deleted by this project's uninstall (#150)
+      DATA(lv_uninst_foreign) = repo_foreign( ls_repo-package ).
+      IF lv_uninst_foreign IS NOT INITIAL.
+        IF ls_repo-selected = abap_true.
+          add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = lv_name
+               i_warn = abap_true
+               i_info = |{ ls_repo-name }: { ls_repo-package } is { lv_uninst_foreign } - not uninstalled| ).
+        ENDIF.
+        CONTINUE.
+      ENDIF.
 
       IF ls_repo-selected = abap_false.
         IF ls_repo-depends IS NOT INITIAL.
@@ -8537,7 +8567,7 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_issues TRANSPORTING NO FIELDS
          WHERE kind = c_uninst AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING'
             OR category = 'UNINST_LOCKED' OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN'
-            OR category = 'UNINST_USED' ).
+            OR category = 'UNINST_USED' OR category = 'REPO_FOREIGN' ).
       RETURN.
     ENDLOOP.
     CHECK package_exists( p_all ) = abap_true.
@@ -8584,6 +8614,47 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Root tree: { lv_root_packages } empty package(s) left (the root package stays)|
            i_action = 'Delete packages' ).
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD repo_foreign.
+    " a package another abapGit repository holds is not the project's: never pulled, registered a
+    " second time, moved or deleted by the kit (quality tc-aik-kit-03 6.2; /DMO on the trials: SAP's
+    " own registration, or an offline ZIP import). The same repository under another owner name
+    " (GitHub forwards a moved repository, e.g. SAP -> SAP-samples) is the project's: REPO_URL hint
+    DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
+    LOOP AT mt_foreign INTO DATA(lv_cached).
+      SPLIT lv_cached AT '|' INTO DATA(lv_cached_pkg) DATA(lv_cached_reason).
+      IF lv_cached_pkg = lv_package.
+        r = lv_cached_reason.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+    READ TABLE zcl_aik_descriptor=>gs-repositories INTO DATA(ls_desc_repo) WITH KEY package = lv_package.
+    DATA(lv_pool) = COND string( WHEN sy-subrc = 0 THEN git_pool( ) ).
+    IF lv_pool IS NOT INITIAL.
+      DATA lv_found  TYPE abap_bool.
+      DATA lv_url    TYPE string.
+      DATA lv_branch TYPE string.
+      DATA lv_error  TYPE string.
+      DATA(lv_devclass) = CONV devclass( lv_package ).
+      PERFORM repo_info IN PROGRAM (lv_pool) USING lv_devclass
+                                             CHANGING lv_found lv_url lv_branch lv_error.
+      IF lv_found = abap_true.
+        DATA(lv_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
+        DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
+        IF lv_have <> lv_want
+           AND replace( val = lv_have pcre = `^.*/` with = `` ) <> replace( val = lv_want pcre = `^.*/` with = `` ).
+          r = |registered in abapGit for { lv_url }|.
+        ENDIF.
+      ELSEIF lv_error IS INITIAL.
+        PERFORM repo_offline IN PROGRAM (lv_pool) USING lv_devclass CHANGING lv_found lv_error.
+        IF lv_found = abap_true.
+          r = `registered in abapGit as an offline repository (ZIP import)`.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    APPEND |{ lv_package }\|{ r }| TO mt_foreign.
   ENDMETHOD.
 
 
@@ -10242,6 +10313,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK NOT line_exists( mt_issues[ category = 'NOT_FINISHED' ] ).
     DATA lt_left TYPE string_table.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
       DATA(lv_objects) = COND i( WHEN package_exists( ls_repo-package ) = abap_true
                                  THEN lines( release_content( ls_repo-package ) ) ).
       IF lv_objects > 0.
