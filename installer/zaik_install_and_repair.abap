@@ -2342,8 +2342,8 @@ CLASS lcl_kit IMPLEMENTATION.
                         |Deletes their { lv_objects } objects with all data, scheduled jobs, application logs and Fiori content| &&
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
                         COND string( WHEN p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL
-                                     THEN `, then the referenced projects no other installed project uses (each by ` &&
-                                          `its own run, all its repositories)` ) &&
+                                          AND all_selected( ) = abap_true
+                                     THEN `, then referenced projects no other project uses` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
                         COND string( WHEN p_full = abap_false
@@ -2536,12 +2536,14 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_UNREF'.
         lv_what = `Uninstall only, whole project: also uninstalls the projects the installation descriptor ` &&
                   `references (references[]), each by its own run of the kit after this project is gone - only when ` &&
-                  `no other installed project (run log: last real run an installation) names its entry repository in ` &&
-                  `its repositories or references. A reference used elsewhere stays (row UNINST_REF_KEPT). The test ` &&
-                  `run plans it (row UNINST_REF). Default off: references stay installed.`.
+                  `no other installed project names its entry repository in its repositories or references ` &&
+                  `(installed: in the run log and a repository package of its descriptor exists, also after a ` &&
+                  `partial uninstall; a descriptor that cannot be read, e.g. of a private project, counts as naming ` &&
+                  `it while that project's last real run was an installation). A reference used elsewhere stays (row ` &&
+                  `UNINST_REF_KEPT). The test run plans it (row UNINST_REF). Default off: references stay installed.`.
         lv_critical = `Yes - UNINST_REF is CRITICAL: the go runs every uninstall step of the other project.`.
         lv_reversible = `Only by a new installation of the referenced project.`.
-        lv_transport = `Its deletions are recorded in P_TRKORR, like this project's.`.
+        lv_transport = `Its deletions are recorded in P_TRKORR, like this project's; role changes in P_RLTRK.`.
       WHEN 'P_FULL'.
         lv_what = `Run all steps in one run, without questions: the SAFE steps and every CRITICAL ` &&
                   `category of the chosen mode, except UNINST_USED and RELEASE_OBJ (they need S_GO naming them). Uninstall: deletes the selected ` &&
@@ -3423,6 +3425,14 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_su24_text) = COND string( WHEN ls_su24-object IS INITIAL THEN `no SU24 values`
                                         ELSE |SU24 values { plan_word( i_exists = lv_su24_exists i_want = lv_obj_want
                                                                        i_noun = `exist` i_verb = `maintained` ) }| ).
+      " a later app on the same service binding: the binding's SU24 values come with its first app
+      IF ls_su24-object IS INITIAL AND ls_desc-object = 'SRVB'.
+        LOOP AT mt_descriptors INTO DATA(ls_same) WHERE object = 'SRVB' AND obj_name = ls_desc-obj_name.
+          IF ls_same-descriptor-su24-object IS NOT INITIAL.
+            lv_su24_text = `SU24 values with the first app of the binding`.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
       DATA(lv_su24_ok) = xsdbool( ls_su24-object IS INITIAL OR lv_su24_exists = lv_obj_want ).
       DATA(ls_app) = ls_desc-descriptor-launchpad_app.
       IF ls_app-semantic_object IS NOT INITIAL.
