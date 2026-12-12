@@ -16,6 +16,11 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 * Descriptor names the language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap`
   are still read with the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
 
++ Descriptor key `references[]`: another project with its own descriptor, installed by its own kit run (`REF_PROJECT`);
+  key `repositories[].branch`; `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`)
++ A repository package that abapGit holds for another repository (other URL, offline ZIP) is skipped, never
+  registered twice or deleted (`REPO_FOREIGN`)
+
 **Checks and uninstall**
 * Unit tests run for every installed repository of the project, ATC for the selected ones
 * ATC left out for a missing default check variant is `ATC NOT VERIFIED` – the run is yellow, not green

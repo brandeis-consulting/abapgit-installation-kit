@@ -81,9 +81,13 @@ or a package without name and parent or that is its own parent stops the run wit
 | `repositories[].optional` | boolean | `false` | Optional repositories are a check box on the screen; required ones are always installed. |
 | `repositories[].dependsOn` | array of names | empty | Repositories this one needs. The pull order is the descriptor order, except that a repository waits for those it depends on; an uninstall goes the reverse way. An uninstall that removes a repository also removes the ones that depend on it. |
 | `repositories[].description` | string | empty | Text next to the check box. |
+| `repositories[].branch` | string | `main` | Branch the repository is installed from, e.g. `ABAP-platform-2025` of an SAP sample. `P_BRANCH` still wins where the repository has that branch. Kit 0.3 or later. |
+| `references` | array | empty | Other projects with their own installation descriptor (e.g. ABAP-PRC in a demo set). Each is installed or updated by its own run of the kit (critical step `REF_PROJECT`, a child run in the run log), below the root package it is installed in, else below the chosen root. An uninstall of your project never removes a reference. Kit 0.3 or later. |
+| `references[].name`, `.url` | string | required | Name (`dependsOn` of a repository may name it) and the entry repository `https://github.com/<owner>/<repository>` of the other project. |
+| `references[].branch`, `.optional`, `.description` | | `main`, `false`, empty | As for `repositories`; an optional reference is installed when `S_REPO` names it. |
 | `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed only for a package whose language version differs from its parent, or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, or another package (e.g. a repository package or another entry of `packages`). |
+| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, kit 0.3), or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. |
 | `packages[].description` | string | empty | Package short text. |
 | `packages[].releases` | array of years | empty = every release | The ABAP Platform releases the package is for, as years: `["2025"]`, `["2023", "2025"]`. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` deletes it. Kit 0.3 or later. |
