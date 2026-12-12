@@ -3,14 +3,18 @@
 "! abapGit Installation Kit (report ZAIK_INSTALL_AND_REPAIR, #88)
 CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
+    " a value per ABAP language version: keys AC / NAC (#148, Kit 0.3), the old keys abapCloud /
+    " standardAbap are still read (deprecated); after READ the values are in ABAP_CLOUD / STANDARD_ABAP
     TYPES: BEGIN OF ty_pair,
+             ac            TYPE string,
+             nac           TYPE string,
              abap_cloud    TYPE string,
              standard_abap TYPE string,
            END OF ty_pair,
            BEGIN OF ty_package,
              name             TYPE string,
              parent           TYPE string,    " ROOT = root package
-             language_version TYPE string,    " abapCloud / standardAbap
+             language_version TYPE string,    " AC / NAC (old: abapCloud / standardAbap)
              description      TYPE string,
              " years of the ABAP Platform releases the package is for, e.g. 2025; empty = every
              " release (#149). Not listed: not created, its folders not pulled
@@ -76,7 +80,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              schema_version      TYPE i,
              version             TYPE string,    " optional: the project's version, shown in "Installed projects" (#92 K68)
              root_package        TYPE string,
-             root_language_version TYPE string,  " abapCloud (default) / standardAbap
+             root_language_version TYPE string,  " AC (default) / NAC (old: abapCloud / standardAbap)
              uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)
              templates           TYPE ty_pair,
              fiori_auth_content  TYPE ty_pair,   " packages for Fiori and authorization content
@@ -93,6 +97,8 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
     "! Descriptor read with uninstallable false
     CLASS-DATA gv_no_uninstall TYPE abap_bool READ-ONLY.
+    "! Old names the descriptor still uses (abapCloud / standardAbap, #148): a hint, not an error
+    CLASS-DATA gv_old_names TYPE string READ-ONLY.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
     "! I_BRANCH: the branch of the entry repository (P_BRANCH, Kit 0.3), default main
@@ -104,9 +110,15 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS read IMPORTING i_url    TYPE csequence
                                  i_json   TYPE string
                                  i_branch TYPE string DEFAULT `main`
-                       EXPORTING es       TYPE ty_descriptor
-                                 e_error  TYPE string
-                                 e_source TYPE string.
+                       EXPORTING es          TYPE ty_descriptor
+                                 e_error     TYPE string
+                                 e_source    TYPE string
+                                 e_old_names TYPE string.
+    "! Language version of the descriptor (AC, NAC, old abapCloud, standardAbap; any case) as AC or
+    "! NAC; empty when it is none of them. E_OLD: it was an old name
+    CLASS-METHODS language_version IMPORTING i_value  TYPE csequence
+                                   EXPORTING e_old    TYPE abap_bool
+                                   RETURNING VALUE(r) TYPE string.
     "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch
     "! I_BRANCH, default main); a URL ending with .json is taken as it is
     CLASS-METHODS raw_url IMPORTING i_url    TYPE csequence
@@ -121,7 +133,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! Package of the descriptor relevant for the release of year I_YEAR (key releases, #149):
     "! true when the package is not in the descriptor or names no releases
     CLASS-METHODS relevant IMPORTING i_package TYPE csequence i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
-    "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
+    "! AC (old abapCloud) -> '5', NAC (old standardAbap) -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
     CLASS-METHODS fetch IMPORTING i_url     TYPE string
@@ -164,14 +176,14 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
   METHOD load.
     " the descriptor of the project: kept in GS for the whole run
     read( EXPORTING i_url = i_url i_json = i_json i_branch = i_branch
-          IMPORTING es = gs e_error = gv_error e_source = gv_source ).
+          IMPORTING es = gs e_error = gv_error e_source = gv_source e_old_names = gv_old_names ).
     gv_no_uninstall = xsdbool( gv_error IS INITIAL AND gs-uninstallable = abap_false ).
     r = xsdbool( gv_error IS INITIAL ).
   ENDMETHOD.
 
 
   METHOD read.
-    CLEAR: es, e_error, e_source.
+    CLEAR: es, e_error, e_source, e_old_names.
     DATA(lv_json) = i_json.
     IF lv_json IS INITIAL AND i_url IS INITIAL.
       e_error = `Enter the URL of the project's entry repository (P_URL, e.g. https://github.com/<owner>/<repository>)`.
@@ -234,6 +246,10 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     ELSE.
       e_source = `P_DESC (JSON)`.
     ENDIF.
+    " #148: the keys AC / NAC (upper case) map to the fields AC / NAC - the camelCase mapping of the
+    " JSON parser and of the key check (KNOWN_KEYS) knows them in lower case
+    lv_json = replace( val = lv_json pcre = `"AC"(\s*):` with = `"ac"$1:` occ = 0 ).
+    lv_json = replace( val = lv_json pcre = `"NAC"(\s*):` with = `"nac"$1:` occ = 0 ).
     TRY.
         /ui2/cl_json=>deserialize( EXPORTING json        = lv_json
                                              pretty_name = /ui2/cl_json=>pretty_mode-camel_case
@@ -251,21 +267,63 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       " rootPackage: no longer part of the contract (#92 K57) - the user chooses the root; an old
       " descriptor that still names it is read, the key is ignored (the kit shows a hint)
       e_error = |Installation descriptor { e_source }: repositories missing|.
-    ELSEIF es-root_language_version IS NOT INITIAL
-       AND to_lower( es-root_language_version ) <> `abapcloud` AND to_lower( es-root_language_version ) <> `standardabap`.
+    ELSEIF es-root_language_version IS NOT INITIAL AND language_version( es-root_language_version ) IS INITIAL.
       e_error = |Installation descriptor { e_source }: rootLanguageVersion '{ es-root_language_version }' - | &&
-                 |expected abapCloud or standardAbap|.
+                 |expected AC or NAC|.
     ELSEIF lv_uninstallable = `invalid`.
       e_error = |Installation descriptor { e_source }: uninstallable - expected true or false (without quotes)|.
     ENDIF.
     " the root package's ABAP language version comes from the descriptor; without the key: ABAP Cloud
     IF es-root_language_version IS INITIAL.
-      es-root_language_version = `abapCloud`.
+      es-root_language_version = `AC`.
     ENDIF.
     IF e_error IS NOT INITIAL.
       CLEAR es.
       RETURN.
     ENDIF.
+    " #148 compatibility: old and new names are read, the old ones are named in a hint. The same
+    " setting under an old and a new key is an error (which one counts would be a guess)
+    DATA lt_old TYPE string_table.
+    DATA(lt_pairs) = VALUE string_table( ( `templates` ) ( `fioriAuthContent` ) ( `manualContent` ) ).
+    LOOP AT lt_pairs INTO DATA(lv_pair_key).
+      ASSIGN COMPONENT SWITCH string( lv_pair_key WHEN `templates` THEN `TEMPLATES`
+                                                  WHEN `fioriAuthContent` THEN `FIORI_AUTH_CONTENT`
+                                                  ELSE `MANUAL_CONTENT` ) OF STRUCTURE es TO FIELD-SYMBOL(<ls_pair>).
+      ASSIGN COMPONENT `AC` OF STRUCTURE <ls_pair> TO FIELD-SYMBOL(<lv_ac>).
+      ASSIGN COMPONENT `NAC` OF STRUCTURE <ls_pair> TO FIELD-SYMBOL(<lv_nac>).
+      ASSIGN COMPONENT `ABAP_CLOUD` OF STRUCTURE <ls_pair> TO FIELD-SYMBOL(<lv_cloud>).
+      ASSIGN COMPONENT `STANDARD_ABAP` OF STRUCTURE <ls_pair> TO FIELD-SYMBOL(<lv_std>).
+      IF ( <lv_ac> IS NOT INITIAL AND <lv_cloud> IS NOT INITIAL ) OR ( <lv_nac> IS NOT INITIAL AND <lv_std> IS NOT INITIAL ).
+        e_error = |Installation descriptor { e_source }: { lv_pair_key } names the same setting twice | &&
+                  |(abapCloud and AC, or standardAbap and NAC) - keep only AC / NAC|.
+        CLEAR es.
+        RETURN.
+      ENDIF.
+      IF <lv_cloud> IS NOT INITIAL OR <lv_std> IS NOT INITIAL.
+        APPEND |{ lv_pair_key }.abapCloud/standardAbap| TO lt_old.
+      ENDIF.
+      IF <lv_ac> IS NOT INITIAL.
+        <lv_cloud> = <lv_ac>.
+      ENDIF.
+      IF <lv_nac> IS NOT INITIAL.
+        <lv_std> = <lv_nac>.
+      ENDIF.
+      CLEAR: <lv_ac>, <lv_nac>.
+    ENDLOOP.
+    DATA lv_old_value TYPE abap_bool.
+    es-root_language_version = language_version( EXPORTING i_value = es-root_language_version IMPORTING e_old = lv_old_value ).
+    IF lv_old_value = abap_true.
+      APPEND `rootLanguageVersion` TO lt_old.
+    ENDIF.
+    LOOP AT es-packages ASSIGNING FIELD-SYMBOL(<ls_lv_package>) WHERE language_version IS NOT INITIAL.
+      DATA(lv_value) = language_version( EXPORTING i_value = <ls_lv_package>-language_version IMPORTING e_old = lv_old_value ).
+      CHECK lv_value IS NOT INITIAL.   " VALIDATE names the wrong value
+      <ls_lv_package>-language_version = lv_value.
+      IF lv_old_value = abap_true AND NOT line_exists( lt_old[ table_line = `packages[].languageVersion` ] ).
+        APPEND `packages[].languageVersion` TO lt_old.
+      ENDIF.
+    ENDLOOP.
+    e_old_names = concat_lines_of( table = lt_old sep = `, ` ).
     " package names in upper case, as in TDEVC
     es-root_package = to_upper( condense( es-root_package ) ).
     es-templates-abap_cloud         = to_upper( condense( es-templates-abap_cloud ) ).
@@ -341,9 +399,8 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
             |and remove rootPackage (the user chooses the root package)|.
         RETURN.
       ENDIF.
-      IF ls_package-language_version IS NOT INITIAL
-         AND to_lower( ls_package-language_version ) <> `abapcloud` AND to_lower( ls_package-language_version ) <> `standardabap`.
-        r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
+      IF ls_package-language_version IS NOT INITIAL AND language_version( ls_package-language_version ) IS INITIAL.
+        r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected AC or NAC|.
         RETURN.
       ENDIF.
       " releases: the years of ABAP Platform releases the kit knows (#149)
@@ -476,7 +533,24 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
 
 
   METHOD package_kind.
-    r = COND #( WHEN to_lower( i_language_version ) = `standardabap` THEN space ELSE '5' ).
+    r = COND #( WHEN language_version( i_language_version ) = `NAC` THEN space ELSE '5' ).
+  ENDMETHOD.
+
+
+  METHOD language_version.
+    CLEAR e_old.
+    CASE to_upper( condense( i_value ) ).
+      WHEN `AC`.
+        r = `AC`.
+      WHEN `NAC`.
+        r = `NAC`.
+      WHEN `ABAPCLOUD`.
+        r = `AC`.
+        e_old = abap_true.
+      WHEN `STANDARDABAP`.
+        r = `NAC`.
+        e_old = abap_true.
+    ENDCASE.
   ENDMETHOD.
 
 
