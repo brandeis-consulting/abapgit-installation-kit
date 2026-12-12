@@ -179,6 +179,8 @@
 *&                ABAP types): error, the uninstall does nothing at all -
 *&                uninstall the other product first (go only by
 *&                S_GO = UNINST_USED)
+*&  UNINST_IGNORED with that go: the uninstall goes on and names every
+*&                object outside the project that breaks (warning)
 *&  ACT_FOREIGN   a pull could not activate an object outside the project
 *&                that uses a missing object of it: names the object, its
 *&                package and the missing entities (warning)
@@ -1240,7 +1242,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! UNINST_COLLECT: merge an own open request into P_TRKORR (SE09 API)
     METHODS merge_own_request IMPORTING i_request TYPE sobj_name i_test TYPE abap_bool
                               RETURNING VALUE(r)  TYPE string.
-    METHODS used_outside IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
+    METHODS used_outside IMPORTING i_package TYPE devclass
+                                   i_all     TYPE abap_bool DEFAULT abap_false
+                         RETURNING VALUE(r)  TYPE string.
     METHODS foreign_blockers IMPORTING it_messages TYPE string_table
                                        i_repo      TYPE string
                                        i_name      TYPE sobj_name.
@@ -3813,6 +3817,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `P_TRKORR (your own requests are then merged into it, UNINST_COLLECT), then start the uninstall again. ` &&
                                  `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
                                  `Utilities). The repositories it uses wait for it. Changes nothing.`
+      WHEN 'UNINST_IGNORED' THEN `Warning - objects outside the project use this repository, and the uninstall deletes it ` &&
+                                 `anyway because the run got the deliberate go S_GO = UNINST_USED (SUBMIT or job, never ` &&
+                                 `"Run all steps"). The row names every such object: after the uninstall they cannot be ` &&
+                                 `activated, and a new installation of the project re-activates them. Use it only when ` &&
+                                 `you may not change those objects and will reinstall the project. Not reversible ` &&
+                                 `except by installing the project again.`
       WHEN 'UNINST_USED'    THEN `Error - the uninstall did nothing at all (no repository of the project): objects outside ` &&
                                  `the project use it (CDS select from, association or value help; ABAP types). After ` &&
                                  `the uninstall they could not be activated, and a new installation of the project ` &&
@@ -8319,8 +8329,14 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       " objects outside the project use it: after the uninstall they cannot be activated, and a new
       " installation of the project fails on them
-      DATA(lv_used) = COND string( WHEN lv_used_go = abap_false THEN used_outside( ls_check-package ) ).
-      IF lv_used IS NOT INITIAL.
+      " with the go S_GO = UNINST_USED the usages are still read and every one is named in a warning row
+      " (run log): they break after the uninstall (Marcel, 2026-12-12, foreign package using ABAP-PRC)
+      DATA(lv_used) = used_outside( i_package = ls_check-package i_all = lv_used_go ).
+      IF lv_used IS NOT INITIAL AND lv_used_go = abap_true.
+        add( i_prio = 1 i_kind = c_uninst i_category = 'UNINST_IGNORED' i_object = 'DEVC' i_name = lv_check_name
+             i_warn = abap_true
+             i_info = |{ ls_check-name }: deleted despite usage (go S_GO = UNINST_USED) - these break: { lv_used }| ).
+      ELSEIF lv_used IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_USED' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
              i_info = |{ ls_check-name }: { lv_used }| ).
@@ -9136,12 +9152,14 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
 
     CHECK lt_used IS NOT INITIAL.
-    LOOP AT lt_used INTO DATA(lv_used) TO 2.
+    " the error row has room for two names; I_ALL (ignored usages, warning row and run log) names all
+    DATA(lv_names) = COND i( WHEN i_all = abap_true THEN lines( lt_used ) ELSE 2 ).
+    LOOP AT lt_used INTO DATA(lv_used) TO lv_names.
       lv_used = substring( val = lv_used off = 1 ).
       r = COND #( WHEN r IS INITIAL THEN lv_used ELSE |{ r }, { lv_used }| ).
     ENDLOOP.
     r = |{ lines( lt_used ) } object(s) outside the project use it: { r }| &&
-        |{ COND string( WHEN lines( lt_used ) > 2 THEN | and { lines( lt_used ) - 2 } more| ) }|.
+        |{ COND string( WHEN lines( lt_used ) > lv_names THEN | and { lines( lt_used ) - lv_names } more| ) }|.
   ENDMETHOD.
 
 
