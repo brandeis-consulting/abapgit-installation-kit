@@ -43,6 +43,9 @@ PARAMETERS p_inst RADIOBUTTON GROUP mode.
 PARAMETERS p_uninst RADIOBUTTON GROUP mode.
 PARAMETERS p_cycle RADIOBUTTON GROUP mode.
 PARAMETERS p_go AS CHECKBOX.
+" deliberate go to uninstall although objects outside the project use it (the kit's S_GO =
+" UNINST_USED): they break and are named in the run log (UNINST_IGNORED). Default off
+PARAMETERS p_usego AS CHECKBOX.
 PARAMETERS p_job AS CHECKBOX DEFAULT 'X'.
 
 CLASS lcl_regression DEFINITION FINAL.
@@ -132,6 +135,7 @@ CLASS lcl_regression IMPLEMENTATION.
                   WITH p_uninst = p_uninst
                   WITH p_cycle  = p_cycle
                   WITH p_go     = p_go
+                  WITH p_usego  = p_usego
                   WITH p_job    = abap_false
                   VIA JOB lv_name NUMBER lv_count
                   AND RETURN.
@@ -184,6 +188,12 @@ CLASS lcl_regression IMPLEMENTATION.
     DATA lv_repo TYPE c LENGTH 40.
     DATA lr_repo LIKE RANGE OF lv_repo.
     lr_repo = VALUE #( ( sign = 'I' option = 'CP' low = '*' ) ).
+    " the kit's S_GO (character 14): only the go for UNINST_USED, when P_USEGO is set
+    DATA lv_go TYPE c LENGTH 14.
+    DATA lr_go LIKE RANGE OF lv_go.
+    IF p_usego = abap_true.
+      lr_go = VALUE #( ( sign = 'I' option = 'EQ' low = 'UNINST_USED' ) ).
+    ENDIF.
     DATA(lv_install) = xsdbool( i_uninstall = abap_false ).
     DATA(lv_full)    = xsdbool( i_test = abap_false ).
     SUBMIT (c_kit) WITH p_url    = p_url
@@ -197,6 +207,7 @@ CLASS lcl_regression IMPLEMENTATION.
                    WITH p_safe   = abap_false
                    WITH p_full   = lv_full
                    WITH s_repo   IN lr_repo
+                   WITH s_go     IN lr_go
                    WITH p_nodisp = abap_true
                    WITH p_parent = mv_parent
                    " the kit stays as it is during the regression run: no KIT_UPDATE between
