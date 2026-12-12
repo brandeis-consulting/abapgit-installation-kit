@@ -42,6 +42,12 @@
     </item>
     <item>
      <ID>S</ID>
+     <KEY>P_BRANCH</KEY>
+     <ENTRY>Branch (empty = main)</ENTRY>
+     <LENGTH>29</LENGTH>
+    </item>
+    <item>
+     <ID>S</ID>
      <KEY>P_TEST</KEY>
      <ENTRY>Test run (changes nothing)</ENTRY>
      <LENGTH>34</LENGTH>
@@ -69,6 +75,12 @@
      <KEY>P_GO</KEY>
      <ENTRY>Go: change the system</ENTRY>
      <LENGTH>29</LENGTH>
+    </item>
+    <item>
+     <ID>S</ID>
+     <KEY>P_USEGO</KEY>
+     <ENTRY>Go: uninstall although used</ENTRY>
+     <LENGTH>35</LENGTH>
     </item>
     <item>
      <ID>S</ID>
