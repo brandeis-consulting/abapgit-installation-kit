@@ -1236,6 +1236,9 @@ CLASS lcl_kit DEFINITION FINAL.
                                 i_test     TYPE abap_bool
                                 i_takeover TYPE abap_bool DEFAULT abap_false
                       RETURNING VALUE(r) TYPE string.
+    METHODS pull_locks IMPORTING i_package TYPE devclass
+                                 i_pool    TYPE string
+                       RETURNING VALUE(r) TYPE string.
     METHODS activate_inactive IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
     METHODS detect_uninstall.
@@ -7842,6 +7845,51 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD pull_locks.
+    " locks (TLOCK) of objects the repository delivers, held by another open request than P_TRKORR -
+    " also of objects not in the system any more (deleted in an open request, e.g. by an uninstall)
+    DATA lt_names TYPE string_table.
+    DATA lt_keys  TYPE string_table.
+    git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
+    PERFORM repo_object_names IN PROGRAM (i_pool) USING i_package lv_user lv_token
+                                                CHANGING lt_names lt_keys.
+    CHECK lt_names IS NOT INITIAL.
+    DATA lt_name_set TYPE HASHED TABLE OF string WITH UNIQUE KEY table_line.
+    lt_name_set = VALUE #( FOR lv_n IN lt_names ( lv_n ) ).
+    SELECT l~trkorr, h~strkorr, l~object, l~lokey
+      FROM tlock AS l INNER JOIN e070 AS h ON h~trkorr = l~trkorr
+      WHERE l~lokey LIKE 'Z%' OR l~lokey LIKE 'Y%' OR l~lokey LIKE '/%'
+      INTO TABLE @DATA(lt_locks).
+    DATA lt_found TYPE string_table.
+    DATA lt_requests TYPE string_table.
+    LOOP AT lt_locks INTO DATA(ls_lock).
+      " lock keys are padded and may carry suffixes (sub-object): the base name
+      DATA(lv_key) = CONV string( ls_lock-lokey ).
+      FIND FIRST OCCURRENCE OF REGEX `^[A-Z0-9_/]+` IN lv_key MATCH LENGTH DATA(lv_len).
+      CHECK sy-subrc = 0.
+      DATA(lv_base) = substring( val = lv_key len = lv_len ).
+      CHECK line_exists( lt_name_set[ table_line = lv_base ] ).
+      DATA(lv_request) = COND trkorr( WHEN ls_lock-strkorr IS NOT INITIAL THEN ls_lock-strkorr ELSE ls_lock-trkorr ).
+      CHECK lv_request <> p_trkorr.
+      DATA(lv_entry) = |{ ls_lock-object } { lv_base }|.
+      IF NOT line_exists( lt_found[ table_line = lv_entry ] ).
+        APPEND lv_entry TO lt_found.
+      ENDIF.
+      IF NOT line_exists( lt_requests[ table_line = CONV string( lv_request ) ] ).
+        APPEND CONV string( lv_request ) TO lt_requests.
+      ENDIF.
+    ENDLOOP.
+    CHECK lt_found IS NOT INITIAL.
+    DATA(lv_list) = ``.
+    LOOP AT lt_found INTO DATA(lv_f) TO 5.
+      lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `, ` ) }{ lv_f }|.
+    ENDLOOP.
+    r = |{ lines( lt_found ) } object(s) locked in open request { concat_lines_of( table = lt_requests sep = `, ` ) } | &&
+        |({ lv_list }{ COND string( WHEN lines( lt_found ) > 5 THEN `, ...` ) }): CTS records an object | &&
+        |in one request only. Enter that request as P_TRKORR, or release it (SE09), and run again|.
+  ENDMETHOD.
+
+
   METHOD pull_repo.
     DATA lt_messages TYPE string_table.
     DATA lv_status   TYPE sy-msgty.
@@ -7851,6 +7899,14 @@ CLASS lcl_kit IMPLEMENTATION.
     IF sy-subrc <> 0.
       r = fail( `ERROR: not in the repository catalog` ).
       RETURN.
+    ENDIF.
+    IF i_test = abap_true AND git_pool( ) IS NOT INITIAL.
+      " the test run shows the lock stop the real run would hit (#150 K15)
+      DATA(lv_test_locks) = pull_locks( i_package = ls_repo-package i_pool = git_pool( ) ).
+      IF lv_test_locks IS NOT INITIAL.
+        r = fail( |ERROR: would not be pulled - { lv_test_locks }| ).
+        RETURN.
+      ENDIF.
     ENDIF.
     IF i_test = abap_true.
       r = |Pull { ls_repo-name }: { COND string( WHEN i_takeover = abap_true
@@ -7867,6 +7923,13 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
+    " objects of the repository locked in another open request: abapGit's deserializer dumps
+    " (CX_WB_OBJECT_OPERATION_ERROR, #150 K15: SKTD locked in the uninstall's request) - stop first
+    DATA(lv_locks) = pull_locks( i_package = ls_repo-package i_pool = lv_pool ).
+    IF lv_locks IS NOT INITIAL.
+      r = fail( |ERROR: not pulled - { lv_locks }| ).
+      RETURN.
+    ENDIF.
     " the entry repository at the commit its descriptor was read from (#92 K73): a push during the run
     " mixed an old descriptor with new sources (2025, aik-ux-test f63ff04)
     DATA(lv_pin) = xsdbool( mv_desc_sha IS NOT INITIAL AND same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true ).
