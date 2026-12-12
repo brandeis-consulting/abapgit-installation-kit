@@ -16,16 +16,19 @@ project that ships an installation descriptor, e.g. the [ABAP Processing Center]
 
 1. **Install the kit:** `ZABAPGIT` → *New Online* → URL `https://github.com/brandeis-consulting/abapgit-installation-kit`,
    new local package `$ZAIK`, branch `main` → *Clone online repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR`
-   and its run log as local objects, never transported.
-2. **Create the root package** with the ABAP language version the project needs (ABAP Processing Center: ABAP for
-   Cloud Development), any name, e.g. `ZABAP_PROCESSING_CENTER_ALL`. The kit never creates or changes it; it
-   creates the project's packages below it.
+   with its helper classes, the report `ZAIK_REGRESSION` and the run log tables, all local objects, never
+   transported.
+2. **Create the root package** in ADT (*New → ABAP Package*) or SE21: any name, e.g.
+   `ZABAP_PROCESSING_CENTER_ALL`, with the ABAP language version the project needs (ABAP Processing Center: ABAP
+   for Cloud Development), your software component and transport layer (or a local `$` package for a sandbox,
+   then without request). The kit never creates or changes it; it creates the project's packages below it.
 3. **Start `ZAIK_INSTALL_AND_REPAIR`:** entry repository (e.g. `https://github.com/brandeis-consulting/abap-prc`),
    **Load**, your root package, your workbench request, F8. The test run changes nothing except its run log and
    lists every step.
 4. **Run it:** read the rows marked critical in the test run (`GO NEEDED` in the summary). If you agree, choose
    **Run all steps – including critical ones**, F8 again; otherwise choose **Run safe steps** and click the critical
-   rows you want. Green = installed; yellow = installed, read the yellow rows.
+   rows you want. Green = installed; yellow = read the yellow rows – a warning, or steps that still wait for your
+   go.
 
 Details: [Install a project](docs/install-a-project.md). Your own project:
 [Make your project installable](docs/make-your-project-installable.md).
@@ -44,10 +47,12 @@ interrupted run.
   record object changes in your request; what is not transportable (jobs, logs, business catalog, user assignment,
   direct table repairs) is named in its row. Critical steps – deleting objects or data, direct table changes where
   SAP has no API, overwriting objects changed in your system, switching branches, installing a referenced project
-  with all its steps, roles and user assignments – run only with an explicit go. Safe steps may remove directory
-  and worklist entries of objects that no longer exist and install a missing tool of the kit. A real run needs
-  `S_DEVELOP` for the root package, direct table changes also `S_TABU_DIS` (`NO_AUTH_DEV`): see
-  [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
+  with all its steps, roles and user assignments – run only with an explicit go. "Safe" means only "not in the
+  list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
+  longer exist, delete empty subpackages that block abapGit's registration of a repository, and install a missing
+  tool of the kit (on a kit 0.2 system this uninstalls the app deployer's old package `$ZAFD`). A real run needs
+  `S_DEVELOP` for the root package, an uninstall and the direct table changes also `S_TABU_DIS` (`NO_AUTH_DEV`):
+  see [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
 - **Repairs instead of instructions:** known broken states are detected and fixed – [problems the kit solves](docs/problems-it-solves.md).
 - **Says what happened:** every run ends with a verdict and a run log, for a human and for an AI.
 
@@ -100,3 +105,6 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 
 [MIT](LICENSE), provided as is, without warranty. Report vulnerabilities privately as described in
 [SECURITY.md](SECURITY.md).
+
+SAP, ABAP, SAP S/4HANA, SAP Fiori, SAP GUI and other SAP products and services mentioned are trademarks or
+registered trademarks of SAP SE in Germany and other countries.
