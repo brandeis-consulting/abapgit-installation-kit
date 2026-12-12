@@ -1194,6 +1194,14 @@ CLASS lcl_kit DEFINITION FINAL.
     " type and name ("SUSH ZNAME") of every object the registered repositories deliver, sorted
     DATA mt_repo_keys      TYPE string_table.
     DATA mv_repo_keys_read TYPE abap_bool.
+    " files of a repository that differed before its pull in this run (REPO_DIFFSTAYS)
+    TYPES: BEGIN OF ty_pull_seen,
+             package TYPE devclass,
+             files   TYPE string,
+             pulled  TYPE abap_bool,
+             logged  TYPE abap_bool,
+           END OF ty_pull_seen.
+    DATA mt_pull_seen TYPE SORTED TABLE OF ty_pull_seen WITH UNIQUE KEY package.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
@@ -4112,6 +4120,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the list ` &&
                                  `first. Reversible only from version management or by restoring the objects.`
+      WHEN 'REPO_DIFFSTAYS' THEN `Warning: the repository was pulled in this run, but the same files still differ from ` &&
+                                 `GitHub - abapGit writes them differently from the files in Git (for example a final ` &&
+                                 `line break or an attribute the system sets). Another pull would change nothing, so the ` &&
+                                 `run goes on with the next steps. Each file is in the run log (double-click). Fix: ` &&
+                                 `bring the files in the repository in line with what abapGit writes. Nothing changed.`
       WHEN 'INACTIVE'       THEN `Records inactive objects in P_TRKORR (RS_CORR_INSERT) and activates them in passes. ` &&
                                  `Long-term: the objects run. Reversible: version management.`
       WHEN 'ORPHAN_TADIR'   THEN `Removes the object directory entry of an object that no longer exists ` &&
@@ -7846,7 +7859,34 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
-      IF lv_count > 0.
+      " pulled in this run and the same files still differ: abapGit writes them differently from the
+      " files in Git (e.g. a final line break) - another pull changes nothing; a warning, the run goes on
+      DATA(lv_diff_sig) = concat_lines_of( table = lt_files sep = `,` ).
+      DATA(lv_diff_stays) = abap_false.
+      IF lv_count > 0 AND p_test = abap_false.
+        READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pull_seen>) WITH TABLE KEY package = ls_repo-package.
+        IF sy-subrc <> 0.
+          INSERT VALUE #( package = ls_repo-package files = lv_diff_sig ) INTO TABLE mt_pull_seen ASSIGNING <ls_pull_seen>.
+        ELSEIF <ls_pull_seen>-pulled = abap_true AND <ls_pull_seen>-files = lv_diff_sig.
+          lv_diff_stays = abap_true.
+        ELSE.
+          <ls_pull_seen>-files  = lv_diff_sig.
+          <ls_pull_seen>-pulled = abap_false.
+        ENDIF.
+      ENDIF.
+      IF lv_diff_stays = abap_true.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_DIFFSTAYS' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: pulled in this run, the same { lv_count } file(s) still differ from GitHub | &&
+                      |({ lv_branch }) - the run goes on; the files are listed in the run log: { file_list( lt_files ) }| ).
+        IF <ls_pull_seen>-logged = abap_false.
+          LOOP AT lt_files INTO DATA(lv_diff_file).
+            add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+                 i_info = |differs after the pull: { lv_diff_file }| ).
+          ENDLOOP.
+          <ls_pull_seen>-logged = abap_true.
+        ENDIF.
+      ELSEIF lv_count > 0.
         " what the pull would overwrite (changed in the system, same name in another package): a go first
         DATA(lt_takeover) = VALUE string_table( ).
         DATA(lv_take_error) = ``.
@@ -8229,6 +8269,12 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover
                                            CHANGING lt_messages lv_status lv_error.
+    IF lv_error IS INITIAL.
+      READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pulled>) WITH TABLE KEY package = ls_repo-package.
+      IF sy-subrc = 0.
+        <ls_pulled>-pulled = abap_true.
+      ENDIF.
+    ENDIF.
     IF lv_pin = abap_true.
       " back to the branch head: abapGit and the next run follow the branch again
       DATA(lv_unpin_error) = ``.
