@@ -12,6 +12,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              parent           TYPE string,    " ROOT = root package
              language_version TYPE string,    " abapCloud / standardAbap
              description      TYPE string,
+             " years of the ABAP Platform releases the package is for, e.g. 2025; empty = every
+             " release (#149). Not listed: not created, its folders not pulled
+             releases         TYPE string_table,
            END OF ty_package,
            BEGIN OF ty_repository,
              name        TYPE string,
@@ -115,6 +118,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
     CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
+    "! Package of the descriptor relevant for the release of year I_YEAR (key releases, #149):
+    "! true when the package is not in the descriptor or names no releases
+    CLASS-METHODS relevant IMPORTING i_package TYPE csequence i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! abapCloud -> '5', standardAbap -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
@@ -340,6 +346,15 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected abapCloud or standardAbap|.
         RETURN.
       ENDIF.
+      " releases: the years of ABAP Platform releases the kit knows (#149)
+      LOOP AT ls_package-releases INTO DATA(lv_release).
+        DATA(lv_year) = condense( lv_release ).
+        IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
+          r = |package { ls_package-name }: releases '{ lv_release }' - expected the year of an ABAP Platform | &&
+              |release, e.g. "2023" or "2025"|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
       " parent chain within the list: a cycle would create packages forever
       DATA(lv_parent) = ls_package-parent.
       DO lines( is_desc-packages ) + 1 TIMES.
@@ -441,6 +456,22 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     IF sy-subrc = 0.
       r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/{ i_branch }/installer/installation-descriptor.json|.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD relevant.
+    r = abap_true.
+    READ TABLE gs-packages INTO DATA(ls_package) WITH KEY name = to_upper( condense( CONV string( i_package ) ) ).
+    IF sy-subrc <> 0 OR ls_package-releases IS INITIAL OR i_year IS INITIAL.
+      RETURN.
+    ENDIF.
+    r = abap_false.
+    LOOP AT ls_package-releases INTO DATA(lv_release).
+      IF condense( lv_release ) = condense( CONV string( i_year ) ).
+        r = abap_true.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
