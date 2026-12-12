@@ -9,12 +9,14 @@ stack value `"2023"` of `packages[].stacks`.
 
 **Authorizations**
 * [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
-  `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (the
-  kit's own update and the abapGit user exit come before this check). A real uninstall and every step that changes
-  SAP tables directly also need `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from
-  `TDDAT` – on a standard system `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run
-  names what is missing (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop:
-  grant them to the user that runs the kit
+  `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (not
+  covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit). A real uninstall,
+  every step that changes SAP tables directly and `REPO_MISSING` before it deletes empty subpackages also need
+  `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from `TDDAT` – on a standard system
+  `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run names what is missing
+  (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop: grant them to the user
+  that runs the kit. This beta has been tested only with a user who has these authorizations; a run without them
+  has been checked by code review only
 
 **Install and update**
 + `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install the project from another branch, e.g. to test a change
@@ -26,8 +28,8 @@ stack value `"2023"` of `packages[].stacks`.
   `S_GO = RELEASE_OBJ`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
-  (in the safe step `REPO_MISSING`, needs `S_TABU_DIS`), registers the repository and creates them again after it
-  (`PKG_RECORD`)
+  (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`), registers the repository and
+  creates them again after it (`PKG_RECORD`)
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
@@ -36,7 +38,8 @@ stack value `"2023"` of `packages[].stacks`.
   every package is installed (kit 0.2 rejects the key)
 * Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with
   the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
-* [BREAKING] Repository and reference names longer than 40 characters are rejected: shorten them
+* [BREAKING] Repository names longer than 40 characters are rejected: shorten them (reference names, new in 0.3,
+  have the same limit)
 ! An optional repository with a name of 31 to 40 characters can be selected (was: cut to 30)
 + Key `references[]`: another project with its own descriptor, installed by its own kit run (`REF_PROJECT`,
   critical: its go runs all steps of that project, its required repositories at the Fiori level Developer) from
