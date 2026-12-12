@@ -2381,7 +2381,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_transport = `The deletions are recorded in the request - a transport deletes them in the follow-on ` &&
                        `systems as well. The abapGit registration is local.`.
       WHEN 'P_URL'.
-        lv_what = `Entry repository on GitHub. The kit reads installer/installation-descriptor.json on branch main via HTTPS ` &&
+        lv_what = `Entry repository on GitHub. The kit reads installer/installation-descriptor.json on branch main (or P_BRANCH) via HTTPS ` &&
                   `(raw.githubusercontent.com, SSL setup as for abapGit; otherwise through abapGit). The descriptor ` &&
                   `names the package structure with language versions, repositories, references, ` &&
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
