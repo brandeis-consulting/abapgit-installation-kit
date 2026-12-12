@@ -49,11 +49,8 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   steps `DRAFT_NOTADIR` and `G4BA_NOHASH` delete from: it assumes they have none (`&NC&`). A real uninstall without
   this authorization stops before any change (`NO_AUTH_DEV`). The other steps of the list below need it every time
   they run, whether or not a direct change turns out to be needed: without it such a step is not run and fails
-  with `NO_AUTH_DEV` (also on a click in the list); the other steps of the run go on. A click on an uninstall row
-  of a test run's list is not covered by the up-front stop of a real uninstall: the rows for jobs, application logs
-  and launchpad content (`UNINST_JOB`, `UNINST_APPLOG`, `UNINST_LP`) run without `S_TABU_DIS`, while the rows that
-  delete the objects and packages are refused (`NO_AUTH_DEV`) – the project is left half removed.
-  Without `S_TABU_DIS`, do not run an uninstall step by step.
+  with `NO_AUTH_DEV` (also on a click in the list); the other steps of the run go on. A click on any uninstall row
+  of a test run's list (`UNINST_*`) also needs `S_TABU_DIS`; without it the step is not run (`NO_AUTH_DEV`).
 - **The safe step `REPO_MISSING`, only when it must delete empty subpackages:** when abapGit refuses to register a
   repository because its package tree mixes packages with and without change recording, the kit deletes the empty
   subpackages with recording (for example left by an uninstall), registers the repository and creates them again
@@ -102,7 +99,7 @@ does not check them in advance.
 | Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks). Merging a request (`UNINST_COLLECT`, function `TR_MERGE_REQUESTS`) is checked by SAP when the step runs; its activities are not listed here |
 | Always (Developer) | developer key | – | Changing repository objects: the key of your user, registered in SSCR (asked at your first change in SE38 or ADT) |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall `06`) | Launchpad content – checked in advance by the app deployer |
-| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance; none for an app on a service binding outside the project |
 | Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
 | Basis | PFCG's objects for menu entries and values | – | Checked by PFCG when the role is changed, not in advance; the objects and values are not listed here |
 | My user | `S_USER_AGR` | `ACT_GROUP` = the role; `ACTVT` = `22` | Role assignment – checked in advance |
@@ -373,8 +370,8 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   launchpad content, then scheduled jobs, application logs, objects and packages, one step per repository and
   round; a repository that others use waits until they are gone (row `UNINST_WAITING`, "waits: the repositories
   that use it are uninstalled first"). The test run lists the steps of the first round only, and the step count
-  in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content`, although the
-  objects go as well. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
+  in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content; further rounds remove
+  the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
   (`UNINST_AUTH`, `REPO_FOREIGN`). A click on a row runs that one step only – do not remove a project row by row.
 - The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall.
@@ -392,6 +389,8 @@ What the uninstall removes and checks:
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
+  For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
+  values stay with their owner.
 - The kit checks every selected repository first. If one of the following applies to any of them, it is an
   error and the uninstall deletes **nothing at all** – fix it, then start again:
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see

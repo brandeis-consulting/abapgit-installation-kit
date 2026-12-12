@@ -1,5 +1,7 @@
 # abapGit developer version
 
+For the basis administrator, or a developer with authorization for STRUST and SE38, once per system.
+
 The kit needs the abapGit developer version (report `ZABAPGIT` plus the classes `ZCL_ABAPGIT_*`), not only the
 standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's global classes. Without them it stops with
 "abapGit developer version missing" (row `ABAPGIT_ABSENT`, in an uninstall `REPO_ERROR`). Once per system, local objects only, nothing transported:

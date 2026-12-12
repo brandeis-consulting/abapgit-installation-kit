@@ -11,7 +11,8 @@ stack value `"2023"` of `packages[].stacks`.
 * [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
   `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (not
   covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit). A real uninstall,
-  every step that changes SAP tables directly and `REPO_MISSING` before it deletes empty subpackages also need
+  every step that changes SAP tables directly, a click on an uninstall row (`UNINST_*`) and `REPO_MISSING` before
+  it deletes empty subpackages also need
   `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from `TDDAT` – on a standard system
   `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run names what is missing
   (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop: grant them to the user
@@ -38,6 +39,8 @@ stack value `"2023"` of `packages[].stacks`.
   every package is installed (kit 0.2 rejects the key)
 * Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with
   the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
+* [BREAKING] A `dependsOn` cycle between repositories is rejected and the run stops (kit 0.2 accepted it):
+  remove one dependency
 * [BREAKING] Repository names longer than 40 characters are rejected: shorten them (reference names, new in 0.3,
   have the same limit)
 ! An optional repository with a name of 31 to 40 characters can be selected (was: cut to 30)
@@ -46,6 +49,9 @@ stack value `"2023"` of `packages[].stacks`.
   `references[].branch`; a reference cycle stops with a red `REF_PROJECT` row. Key `repositories[].branch`;
   `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`). Kit 0.2 rejects `references` and `branch` and
   reads `NONE` as a package name
+! An app on a service binding outside the project (e.g. an SAP demo service) gets its launchpad content when the
+  project delivers its BSP application (`launchpadApp.bsp`); it goes on uninstall with the BSP's repository. Its
+  `su24` is ignored: the binding's SU24 values stay with its owner (was: the app was skipped)
 + A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
   never registered twice or deleted (`REPO_FOREIGN`), and left out of Fiori content moves, object checks, unit
   tests and ATC

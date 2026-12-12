@@ -126,16 +126,13 @@ names the entry when:
 - `uninstallable` is not `true` or `false` without quotes;
 - a repository lacks `name` or `package`, its `url` is not `https://github.com/<owner>/<repository>`, or its name
   is longer than 40 characters;
-- a `dependsOn` names neither a repository nor a reference;
+- a `dependsOn` names neither a repository nor a reference, or a `dependsOn` chain leads back to a repository
+  (a cycle: a repository that depends on itself or on a repository that depends on it); a reference ends a chain;
 - a reference lacks `name` or `url`, its URL is not a GitHub repository URL, its name is longer than 40
   characters, or it is also a repository (same name or URL);
 - a package lacks `name` or `parent`, its `parent` chain within `packages` leads back to it, it has the old
   `rootPackage` as parent, or it has a `stacks` value that is not allowed;
 - the same setting has an old and a new key (e.g. `abapCloud` and `AC` in `fioriAuthContent`).
-
-Not checked: a cycle in `dependsOn` (a repository that depends on itself or on a repository that depends on it).
-The kit then installs the repositories of the cycle, and those that wait for them, last in descriptor order.
-Avoid it.
 
 | Key | Type | Required / default | Meaning |
 | --- | --- | --- | --- |
@@ -238,7 +235,11 @@ What abapGit cannot deliver is described in the installation descriptor, one ent
 `su24` has `object` (`G4BA` or `SAJC`), `name` and `authorizations` – per authorization object `object`, `okflag`
 and optional `fields` (`field`, `values`). `launchpadApp` is optional (an app with SU24 values only). The catalog of
 a launchpad app must be listed in `launchpad.catalogs`. An entry counts only when its service binding or job
-catalog exists below the root package. Example:
+catalog exists below the root package – or, for an app whose service binding is not part of the project (e.g. an
+SAP demo service in a foreign package), when that binding exists in the system and `launchpadApp.bsp` names a BSP
+application of the project. Such an app gets launchpad content only and belongs to the repository of its BSP
+application; its `su24` is ignored: the SU24 values of the binding stay with its owner, the kit neither writes nor
+deletes them. Example:
 
 ```json
 "apps": [
@@ -272,5 +273,6 @@ catalog exists below the root package. Example:
 ```
 
 The kit creates this content after the pull, once the service binding or job catalog exists below the root
-package, and deletes it on uninstall. Check: after a real installation the plan rows of the result list show the
+package (for an app on a binding outside the project: once its BSP application exists in the project), and deletes
+it on uninstall. Check: after a real installation the plan rows of the result list show the
 apps and job catalogs, and the launchpad app opens.
