@@ -4090,7 +4090,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `still different after its last run (for a pull: the files), or the steps still ` &&
                                  `open. A CRITICAL step that waits for a go is no error (GO NEEDED, yellow). ` &&
                                  `Changes nothing; fix the cause and start again.`
-      WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG). Saved with the ` &&
+      WHEN 'LOG_DETAIL'     THEN `Single abapGit message behind a summary row (PULL_LOG, UNINST_LOG), or one file that ` &&
+                                 `still differs after a pull (REPO_DIFFSTAYS). Saved with the ` &&
                                  `run (ZAIK_RUN_ITEM), not shown in the result list: double-click the summary row. ` &&
                                  `Changes nothing.`
       WHEN 'LOCKED_IN_REQ'  THEN `Hint only: objects of the installation are locked in another open request than ` &&
@@ -11298,8 +11299,12 @@ CLASS lcl_kit IMPLEMENTATION.
                          WHEN c_hint        THEN `Information`
                          ELSE                    `Summary of the run` ).
       DATA(lv_messages) = ``.
-      IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG'.
+      " details of a summary row: abapGit messages (PULL_LOG, UNINST_LOG) or the files that still
+      " differ after a pull (REPO_DIFFSTAYS) - told apart by the text the kit writes for the latter
+      IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'.
         LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
+          CHECK xsdbool( ls_detail-info CP 'differs after the pull: *' )
+              = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
         ENDLOOP.
       ENDIF.
