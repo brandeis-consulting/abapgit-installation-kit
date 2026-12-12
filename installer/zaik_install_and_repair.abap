@@ -33,7 +33,8 @@
 *& descriptor); F1 on every field explains what happens.
 *&
 *& Flow: the kit always checks everything (read only). Dialog: the
-*& repositories are check boxes (required ones always included), a real
+*& repositories are check boxes (install: required ones always included;
+*& uninstall: any, dependents follow), a real
 *& run executes the SAFE steps (P_SAFE) or all steps (P_FULL); CRITICAL
 *& ones otherwise only with a click on the row. SUBMIT/background: S_REPO
 *& (repository names, empty = required ones; uninstall: all), P_SAFE or
@@ -889,6 +890,12 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS subtree IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE tt_devclass.
     " release-dependent packages (suffix _YYYY) and transport routes
     METHODS system_release RETURNING VALUE(r) TYPE i.
+    " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
+    METHODS system_year RETURNING VALUE(r) TYPE string.
+    " packages of the descriptor that name other releases (key releases, #149)
+    METHODS other_release_packages RETURNING VALUE(rt) TYPE string_table.
+    " 'for SAP_BASIS 816 or higher' / 'for release 2025 only' - why a package does not fit this system
+    METHODS release_reason IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE string.
     METHODS required_release IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE i.
     METHODS release_packages IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE string_table.
     METHODS release_tree RETURNING VALUE(rt) TYPE tt_devclass.
@@ -1554,10 +1561,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDDO.
       CLEAR gv_fill_repos.
     ENDIF.
-    " required repositories are the project the user chose: checked and read-only in both modes - an
-    " uninstall removes the project (Marcel, #92 K37: „das hauptrepo kann man nicht enfernen, das ist doch
-    " gerade das ausgewählte hier“); only the optional ones can be left out
+    " install: required repositories are the project - checked and read-only (#92 K37). Uninstall: every
+    " repository can be left out, so an optional one goes alone (Marcel's acceptance 7 of 0.2: Extra could
+    " not be uninstalled without the project); what depends on a removed one goes with it (UNINST_ADDED)
     LOOP AT lt_repos INTO DATA(ls_req) WHERE optional = abap_false.
+      CHECK p_inst = abap_true.
       DATA(lr_req) = repo_box_ref( sy-tabix ).
       IF lr_req IS BOUND.
         lr_req->* = abap_true.
@@ -1598,8 +1606,9 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_line) = CONV i( ls_screen-name+3(1) ).
         IF lv_line > lines( lt_repos ).
           ls_screen-active = 0.
-        ELSEIF ls_screen-name(1) = 'P' AND ( lt_repos[ lv_line ]-optional = abap_false OR lines( lt_repos ) = 1 ).
-          " required ones and a single repository: the project itself - read-only in both modes (#92 K37)
+        ELSEIF ls_screen-name(1) = 'P' AND ( ( lt_repos[ lv_line ]-optional = abap_false AND p_inst = abap_true )
+                                             OR lines( lt_repos ) = 1 ).
+          " install: required ones read-only (#92 K37); a single repository is the project in both modes
           ls_screen-input = 0.
         ENDIF.
         MODIFY SCREEN FROM ls_screen.
@@ -1644,7 +1653,12 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_kitonl = abap_false.
     " the result of the last run: always, also while the kit is outdated (#92 K62)
     IF sscrfields-ucomm = 'KITRES' AND sy-batch = abap_false.
+      " the result list is selection screen 2000 inside this event: F3 there left its function code in
+      " SSCRFIELDS, which screen 1000 then took as its own - back to an empty SAP GUI instead of here
+      " (#92, 0.3 list). Restored after the list
+      DATA(lv_ucomm) = sscrfields-ucomm.
       show_last_run( ).
+      sscrfields-ucomm = lv_ucomm.
       RETURN.
     ENDIF.
     " a project clicked in "Installed projects": its settings on the screen (needs an up-to-date kit)
@@ -2324,8 +2338,9 @@ CLASS lcl_kit IMPLEMENTATION.
                   `safe steps" or "Run all steps", or click single steps (column ACTION) in the result list.`.
       WHEN 'S_REPO'.
         lv_what = `Repositories (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
-                  `background). Empty: install = the required repositories, uninstall = all. Required ` &&
-                  `repositories and the repositories a selected one depends on are always included. In dialog ` &&
+                  `background). Empty: install = the required repositories, uninstall = all. Install: required ` &&
+                  `repositories and the repositories a selected one depends on are always included. Uninstall: ` &&
+                  `the named ones plus every repository that depends on one of them. In dialog ` &&
                   `the check boxes instead.`.
       WHEN 'P_SAFE'.
         lv_what = `Real run of the SAFE steps (official APIs, recorded in the request) in rounds until nothing ` &&
@@ -2443,12 +2458,14 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_REPOS'.
         lv_what = `Repositories of the installation descriptor (read when the entry repository is entered). ` &&
                   `Install: the required ones always, optional ones by choice, plus what they depend on. ` &&
-                  `Uninstall: the checked ones (all by default). Without dialog: S_REPO.`.
+                  `Uninstall: the checked ones (the installed ones by default) plus what depends on them. ` &&
+                  `Without dialog: S_REPO.`.
         lv_reversible = `Install: uninstall; uninstall: new installation.`.
         lv_transport = `Every change in P_TRKORR.`.
       WHEN 'P_VERIFY'.
         lv_what = `After a real installation: ABAP Unit tests (risk level harmless) and ATC with the system ` &&
-                  `default check variant for every installed repository (VERIFY_UNIT, VERIFY_ATC). Failed tests ` &&
+                  `default check variant (VERIFY_UNIT for every installed repository, VERIFY_ATC for the ` &&
+                  `selected ones). Failed tests ` &&
                   `are errors, priority 1 findings warnings. Takes a few minutes per repository.`.
         lv_critical = `No - it only reads and checks; the ATC result is also kept in the ATC result list.`.
         lv_reversible = `Nothing to reverse.`.
@@ -2842,8 +2859,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_install) = xsdbool( p_uninst = abap_false ).
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       DATA(lv_upper) = to_upper( ls_repo-name ).
-      " required repositories always: they are the project, also in an uninstall (#92 K37)
-      DATA(lv_required) = xsdbool( ls_repo-optional = abap_false ).
+      " install: required repositories always (#92 K37); uninstall: the chosen ones, dependents follow below
+      DATA(lv_required) = xsdbool( ls_repo-optional = abap_false AND lv_install = abap_true ).
       DATA(lv_named) = xsdbool( lr_names IS NOT INITIAL AND lv_upper IN lr_names ).
       APPEND VALUE #( sel  = xsdbool( lv_required = abap_true OR lv_named = abap_true
                                       OR ( lr_names IS INITIAL AND lv_install = abap_false ) )
@@ -2994,8 +3011,13 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " traffic light and verdict for the list header: all fine is visible at a glance
+    " ATC left out (no usable default check variant): the run is not verified - never green (quality, #43)
+    DATA(lv_no_atc) = xsdbool( line_exists( mt_issues[ category = 'VERIFY_ATC' status = c_warn ] )
+                               AND REDUCE i( INIT n = 0 FOR ls_atc IN mt_issues
+                                             WHERE ( category = 'VERIFY_ATC' AND info CS 'ATC NOT VERIFIED' )
+                                             NEXT n = n + 1 ) > 0 ).
     DATA(lv_light) = COND #( WHEN lv_error > 0                              THEN c_red
-                             WHEN lv_open > 0 OR lv_go > 0              THEN c_yellow
+                             WHEN lv_open > 0 OR lv_go > 0 OR lv_no_atc = abap_true THEN c_yellow
                              ELSE c_green ).
     mv_light    = COND #( WHEN lv_light = c_red THEN 'R' WHEN lv_light = c_yellow THEN 'Y' ELSE 'G' ).
     mv_errors   = lv_error.
@@ -3037,7 +3059,8 @@ CLASS lcl_kit IMPLEMENTATION.
                  COND string( WHEN lv_warn > 0 AND ( lv_error > 0 OR lv_open > 0 OR lv_go > 0 OR lv_unfinished = abap_true
                                                      OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
                                                      OR ( p_test = abap_true AND lv_steps > 0 ) )
-                                THEN |, { lv_warn } warning(s)| ).
+                                THEN |, { lv_warn } warning(s)| ) &&
+                 COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
     " the list title keeps 70 characters: test or real run and the state in short (#92 K24)
     mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
               |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
@@ -3830,9 +3853,11 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
                                  `excludes packages for newer releases. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay).`
-      WHEN 'REPO_RELEASE'   THEN `Excludes folders for a newer release in the local abapGit settings (not transported, ` &&
+      WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
+                                 `releases of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
-      WHEN 'RELEASE_OBJ'    THEN `CRITICAL: deletes objects that need a newer release via the abapGit API (they cannot ` &&
+      WHEN 'RELEASE_OBJ'    THEN `CRITICAL: deletes objects that are for another release (a newer one, or not listed ` &&
+                                 `in key releases of the installation descriptor) via the abapGit API (they cannot ` &&
                                  `work here); the deletion is recorded in P_TRKORR. Directory entries left behind in the ` &&
                                  `open request get the deletion flag directly (no API). A new installation does not need ` &&
                                  `this: the folders are excluded before the first pull. Reversible on a newer release by a pull.`
@@ -5628,7 +5653,51 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD system_year.
+    DATA(lv_system) = system_release( ).
+    CHECK lv_system > 0.
+    DATA(lv_year) = 2019.
+    WHILE lv_year < 2100.
+      lv_year += 1.
+      IF zcl_aik_abapgit=>release_of_year( |{ lv_year }| ) = lv_system.
+        r = |{ lv_year }|.
+        RETURN.
+      ENDIF.
+    ENDWHILE.
+  ENDMETHOD.
+
+
+  METHOD other_release_packages.
+    " key releases of the descriptor (#149, Marcel: „pro Paket spezifiziert für welches Release es
+    " relevant ist. default alle. ansonsten pro release eine klare aussage“)
+    DATA(lv_year) = system_year( ).
+    CHECK lv_year IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE releases IS NOT INITIAL.
+      IF zcl_aik_descriptor=>relevant( i_package = ls_package-name i_year = lv_year ) = abap_false.
+        APPEND to_upper( condense( ls_package-name ) ) TO rt.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD release_reason.
+    READ TABLE zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( i_devclass ).
+    IF sy-subrc = 0 AND ls_package-releases IS NOT INITIAL.
+      r = |for release { concat_lines_of( table = ls_package-releases sep = `, ` ) } only (installation | &&
+          |descriptor, releases), this system is { system_year( ) }|.
+    ELSE.
+      r = |for SAP_BASIS { required_release( i_devclass ) } or higher, this system has { system_release( ) }|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD required_release.
+    " a package the descriptor marks for other releases (#149): not for this system, whatever its name
+    DATA(lt_other) = other_release_packages( ).
+    IF line_exists( lt_other[ table_line = condense( CONV string( i_devclass ) ) ] ).
+      r = 9999.
+      RETURN.
+    ENDIF.
     " package name suffix _YYYY = needs the on-premise release of that year (SAP_BASIS);
     " no suffix: 0 = any release
     DATA(lv_name) = condense( CONV string( i_devclass ) ).
@@ -5840,6 +5909,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lr_skip TYPE RANGE OF devclass.
     LOOP AT repo_catalog( ) INTO DATA(ls_skip_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_skip_repo-package ) TO lr_skip.
+    ENDLOOP.
+    " packages the descriptor marks for other releases (#149): not created here
+    LOOP AT other_release_packages( ) INTO DATA(lv_other).
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_other ) TO lr_skip.
     ENDLOOP.
     DATA(lt_all_exp) = expected_packages( ).
     IF lr_skip IS NOT INITIAL.
@@ -6519,9 +6592,12 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_inst = abap_true AND p_test = abap_false AND p_verify = abap_true.
     " packages or installation not in order (POSTPONED): the checks follow with the run that completes it
     CHECK NOT line_exists( mt_issues[ category = 'POSTPONED' ] ).
-    " only the repositories selected for this run: the others were not touched (#92 K27)
-    LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
+    " ATC only for the repositories selected for this run: the others were not touched (#92 K27). Unit
+    " tests for every installed repository: a pull of one can break the tests of another that uses it
+    " (0.3 list, 2025: Extra was left out)
+    LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK package_exists( ls_repo-package ) = abap_true.
+      CHECK ls_repo-selected = abap_true OR repo_registered( ls_repo-package ) = abap_true.
       " a repository that waits for another one or whose pull failed has nothing complete to check -
       " its own row (REPO_WAITING, REPO_PULL) is the finding, not an empty or broken ATC object set
       CHECK NOT line_exists( mt_issues[ category = 'REPO_WAITING' obj_name = CONV sobj_name( ls_repo-package ) ] ).
@@ -6533,7 +6609,9 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK sy-subrc <> 0.
       CHECK release_content( ls_repo-package ) IS NOT INITIAL.
       verify_unit( ls_repo ).
-      verify_atc( ls_repo ).
+      IF ls_repo-selected = abap_true.
+        verify_atc( ls_repo ).
+      ENDIF.
     ENDLOOP.
   ENDMETHOD.
 
@@ -6641,7 +6719,8 @@ CLASS lcl_kit IMPLEMENTATION.
             lv_variant_error = |default check variant { lv_default } not usable ({ exception_text( lx_variant ) })|.
         ENDTRY.
         IF lv_variant_error IS NOT INITIAL.
-          lv_variant_error = |ATC left out: { lv_variant_error } - set a valid default variant in transaction | &&
+          " louder than a plain warning (quality, #43): a run without ATC is not verified, the summary says so
+          lv_variant_error = |ATC NOT VERIFIED: { lv_variant_error } - set a valid default variant in transaction | &&
                              `ATC (Setup, Configure ATC), then run the kit again`.
         ENDIF.
         IF lv_variant_error IS INITIAL.
@@ -7224,12 +7303,33 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         IF lt_missing IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_RELEASE' i_object = 'DEVC' i_name = lv_name
-               i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_release sep = `, ` ) } need(s) a newer | &&
-                        |release than SAP_BASIS { system_release( ) } - exclude { concat_lines_of( table = lt_missing sep = `, ` ) }|
+               i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_release sep = `, ` ) } not for this release | &&
+                        |({ release_reason( CONV #( lt_release[ 1 ] ) ) }) - exclude | &&
+                        |{ concat_lines_of( table = lt_missing sep = `, ` ) }|
                i_action = 'Exclude locally (abapGit)' ).
           APPEND ls_repo-name TO lt_open.
           CONTINUE.
         ENDIF.
+      ENDIF.
+      " packages the descriptor marks for other releases (#149) that are not here yet: their folders are
+      " excluded before the pull - also for an installed repository whose descriptor got the key later
+      DATA(lt_other_rel) = other_release_packages( ).
+      IF lt_other_rel IS NOT INITIAL.
+        DATA(lt_other_missing) = VALUE string_table( ).
+        git_credentials( IMPORTING e_user = DATA(lv_rel_user) e_token = DATA(lv_rel_token) ).
+        PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING ls_repo-package lv_rel_user lv_rel_token
+                                                                      lt_other_rel abap_false
+                                                                CHANGING lt_other_missing lv_error.
+        IF lv_error IS INITIAL AND lt_other_missing IS NOT INITIAL.
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_RELEASE' i_object = 'DEVC' i_name = lv_name
+               i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_other_rel sep = `, ` ) } not for this | &&
+                        |release ({ release_reason( CONV #( lt_other_rel[ 1 ] ) ) }) - exclude | &&
+                        |{ concat_lines_of( table = lt_other_missing sep = `, ` ) }|
+               i_action = 'Exclude locally (abapGit)' ).
+          APPEND ls_repo-name TO lt_open.
+          CONTINUE.
+        ENDIF.
+        CLEAR lv_error.
       ENDIF.
 
       " one request per pull: all recording packages must fit P_TRKORR (no popup, no dump)
@@ -7353,8 +7453,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       add( i_prio = 2 i_kind = c_install i_category = 'RELEASE_OBJ' i_object = 'DEVC'
            i_name = CONV #( lv_release ) i_devclass = CONV #( lv_release )
-           i_info = |{ lines( lt_content ) } object(s) for SAP_BASIS { required_release( CONV #( lv_release ) ) }| &&
-                    | or higher (system { system_release( ) }):{ lv_names }| &&
+           i_info = |{ lines( lt_content ) } object(s) { release_reason( CONV #( lv_release ) ) }:{ lv_names }| &&
                     COND string( WHEN lines( lt_content ) > 6 THEN ` ...` )
            i_action = 'Delete content (abapGit)' ).
     ENDLOOP.
@@ -7603,7 +7702,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_missing TYPE string_table.
     DATA(lt_release) = release_packages( CONV #( i_name ) ).
     IF lt_release IS INITIAL.
-      r = `Nothing to exclude`.
+      " only packages the descriptor marks for other releases (#149), not here yet: by the remote list
+      r = COND #( WHEN other_release_packages( ) IS INITIAL THEN `Nothing to exclude`
+                  ELSE exclude_release_remote( i_name = i_name i_test = i_test ) ).
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -7619,6 +7720,9 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN i_test = abap_true      THEN |Exclude { concat_lines_of( table = lt_missing sep = `, ` ) }|
                 ELSE |Excluded { concat_lines_of( table = lt_missing sep = `, ` ) }| ).
+    IF lv_error IS INITIAL AND other_release_packages( ) IS NOT INITIAL.
+      r = |{ r } / { exclude_release_remote( i_name = i_name i_test = i_test ) }|.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -7639,6 +7743,14 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error)   = ``.
     PERFORM repo_exclude_remote IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lv_release lv_apply
                                                     CHANGING lt_missing lv_error.
+    " and the folders of packages the descriptor marks for other releases (#149)
+    DATA(lt_other) = other_release_packages( ).
+    IF lv_error IS INITIAL AND lt_other IS NOT INITIAL.
+      DATA lt_missing_other TYPE string_table.
+      PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lt_other lv_apply
+                                                            CHANGING lt_missing_other lv_error.
+      APPEND LINES OF lt_missing_other TO lt_missing.
+    ENDIF.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lt_missing IS INITIAL   THEN `Nothing to exclude (remote)`
                 ELSE |Excluded before the first pull: { concat_lines_of( table = lt_missing sep = `, ` ) }| ).
