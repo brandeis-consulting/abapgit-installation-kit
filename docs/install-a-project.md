@@ -162,8 +162,9 @@ what happens, whether it is critical, reversible and transported.
    root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), is local (`$...`)
    while a request is set (`ROOT_LOCAL`), or is itself a package of the project's descriptor – an entry of
    `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package
-   above them). Repository packages installed below another root are named with a
-   warning (`ROOT_PARENTS`): a real run with a go moves them below the chosen root (`PKG_REPARENT`, critical).
+   above them). A repository package whose first package above the project's own packages is not the chosen
+   root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is fine): a real run with a go
+   moves the packages to where the descriptor expects them, below the chosen root (`PKG_REPARENT`, critical).
 3. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
    of an older version – it is always the same run.
 4. **Execution – Record changes in request:** a workbench request (F4 lists your modifiable requests). Packages,
@@ -324,10 +325,12 @@ background job.
   before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
   it. To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
 - **Files that still differ after a pull** (`REPO_DIFFSTAYS`, warning, real run only): the kit pulled the
-  repository in this run, but the same files still differ from GitHub – abapGit writes them differently from the
-  files in Git, e.g. a final line break. Another pull would change nothing, so the kit does not pull it again and
-  the run goes on with the next steps (launchpad content included); each file is a detail row in the run log. Fix:
-  make the files in the repository match what abapGit writes.
+  repository completely in this run – no error message, nothing skipped for data loss, no package without change
+  recording – but the same files still differ from GitHub: abapGit writes them differently from the files in Git,
+  e.g. a final line break. Another pull would change nothing, so the kit does not pull it again and the run goes
+  on with the next steps (launchpad content included). Double-click the row for the files; each is also a detail
+  row in the run log. Fix: make the files in the repository match what abapGit writes. A pull with errors is no
+  such case: the kit pulls the repository again in the next round and shows the errors (`PULL_LOG`).
 - **Content for another release** (`RELEASE_OBJ`, warning): objects in a package meant for another release or
   stack. A run never deletes them, because something may still use them. Delete them yourself if nothing uses them,
   or give the go `S_GO = RELEASE_OBJ` ([without the screen](#call-without-the-screen-submit-job-ai)).
@@ -679,7 +682,8 @@ row with `CATEGORY = 'SUMMARY_MORE'`.
 `ZAIK_RUN_ITEM` holds the rows of the result list (`LINE_NO`, `PRIO`, `STATUS` = `TESTED`, `OPEN`, `DONE`, `OK`,
 `ERROR`, `WARNING`, `HINT` or `SUMMARY`, `KIND`, `CATEGORY`, `OBJECT`,
 `OBJ_NAME`, `DEVCLASS`, `INFO`, `ACTION`, `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the
-single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
+single abapGit messages of a pull or purge and the files that still differ after a pull (`REPO_DIFFSTAYS`) are
+saved there as rows `LOG_DETAIL`.
 
 The run log holds SAP user names: the user that started each run (`RUN_USER`) and, in the row texts (`INFO`,
 `RESULT_TEXT`), other users – owners of requests that lock objects, the holder of the kit's lock, the user checked
