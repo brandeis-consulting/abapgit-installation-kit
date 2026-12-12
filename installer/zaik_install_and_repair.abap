@@ -5618,6 +5618,12 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD subtree.
     rt = VALUE #( ( i_root ) ).
+    " no package (no root chosen yet): nothing below it - the walk would read every top package
+    " of the system (parentcl empty), and the ranges built from it dump with DBSQL_STMNT_TOO_LARGE
+    " (kit 0.2.0 test run without P_ALL on 2025, user report 2026-12-11)
+    IF i_root IS INITIAL.
+      RETURN.
+    ENDIF.
     " the root package is only the parent of the project's packages (Marcel, 2026-12-09): its tree
     " is the root itself plus the packages the installation descriptor names (repository packages,
     " its packages, the packages for Fiori and authorization content) with their subpackages. Other
