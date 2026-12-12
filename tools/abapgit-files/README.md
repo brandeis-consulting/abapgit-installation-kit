@@ -18,6 +18,10 @@ syntax and a trivial JSON shape, not the abapGit XML and file-name conventions.
   [ABAP language version](#abap-language-version)) - never guessed.
 - Line endings: LF as abapGit writes them. If a working-tree file is CRLF
   (`core.autocrlf`), the tool keeps CRLF for that file.
+- Final line break as abapGit writes it: ABAP sources end with one, a DDLS source
+  without one gets CR LF; new DCLS, DDLX, SRVD and BDEF sources end without one (a
+  trailing line break in `source` is dropped), an existing one keeps the ending of
+  its file whatever `source` ends with.
 
 ## Usage
 

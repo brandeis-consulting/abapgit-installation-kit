@@ -323,6 +323,11 @@ background job.
   another repository – another URL or owner, or an offline ZIP import (e.g. SAP demo content you installed
   before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
   it. To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
+- **Files that still differ after a pull** (`REPO_DIFFSTAYS`, warning, real run only): the kit pulled the
+  repository in this run, but the same files still differ from GitHub – abapGit writes them differently from the
+  files in Git, e.g. a final line break. Another pull would change nothing, so the kit does not pull it again and
+  the run goes on with the next steps (launchpad content included); each file is a detail row in the run log. Fix:
+  make the files in the repository match what abapGit writes.
 - **Content for another release** (`RELEASE_OBJ`, warning): objects in a package meant for another release or
   stack. A run never deletes them, because something may still use them. Delete them yourself if nothing uses them,
   or give the go `S_GO = RELEASE_OBJ` ([without the screen](#call-without-the-screen-submit-job-ai)).

@@ -39,6 +39,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
   registered yet: register it first (`REPO_MISSING`), then run again
+! With an empty root package, a re-run, repair or uninstall takes the first package above the project's own
+  packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
+  of the project itself)
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
   `fioriAuthContent` package) stops every run, the test run too, before anything is changed (`ROOT_IN_DESC`);
   was: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
@@ -75,6 +78,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   variants or `SUBMIT` calls of the deployer to `ZFAD_APP_DEPLOYER`
 ! `tools/abapgit-files`: the descriptor's language versions `AC` and `NAC` are read (were taken as Standard ABAP,
   so a new ABAP Cloud package got no ABAP Cloud language version)
+! `tools/abapgit-files`: new DCLS, DDLX, SRVD and BDEF sources are written without a final line break, as abapGit
+  serializes them (was: every pull of such an object showed "file(s) differ", `REPO_TAKEOVER`); an existing file
+  keeps its ending
 ! `tools/abapgit-files`: the command line (`serialize`, `deserialize`) finds the package of the starting folder of
   a `FOLDER_LOGIC` `FULL` repository from the descriptor like the MCP server (was: "package … not found"), unless
   `--root-package` or `--descriptor` is given
@@ -106,6 +112,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project
+! A repository pulled in this run whose same files still differ from GitHub is a warning (`REPO_DIFFSTAYS`, each
+  file in the run log) and the run goes on (was: pulled again every round until the round limit, the launchpad
+  steps never ran, `NOT_FINISHED`)
 ! A pull of objects locked in another open request stops with a red row that names the request (was: a dump in
   abapGit)
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
