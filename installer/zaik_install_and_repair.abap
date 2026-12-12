@@ -3129,7 +3129,8 @@ CLASS lcl_kit IMPLEMENTATION.
                        |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s)| &&
                        COND string( WHEN lv_log > 0 THEN |, { lv_log } log| ) &&
                        COND string( WHEN p_all IS NOT INITIAL
-                                    THEN |; objects in { p_all }: { mv_obj_start } at start, { lv_obj_end } at end | &&
+                                    THEN |; objects of this project (packages of its descriptor below { p_all }): | &&
+                                         |{ mv_obj_start } at start, { lv_obj_end } at end | &&
                                          |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
                                          |{ lv_obj_end - mv_obj_start })| ).
     " the summary row holds the verdict only (#92 K38: the next action must not be cut off); the numbers,
