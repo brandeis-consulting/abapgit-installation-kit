@@ -58,7 +58,8 @@ interrupted run.
   sources without directory entry) and repair them there. After a pull or uninstall every real run clears the
   gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models) and recalculates the UI5 app index
   of the project's apps – no objects change; the first service calls afterwards are slower. A real run needs
-  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`); an uninstall,
+  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`; for a
+  referenced project also on the root package that project is installed in); an uninstall,
   the direct table changes and the deletion of empty subpackages before a registration (`REPO_MISSING`) also
   `S_TABU_DIS` (`ACTVT` = `02`, `DICBERCLS` = the groups of `TADIR`, `DD02L`,
   `DDDDLSRC` and `&NC&`), both checked by the kit (`NO_AUTH_DEV`): see
@@ -72,8 +73,9 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
 ## On the screen
 
 - **Root package:** you choose it for a new installation; for an installed project the kit proposes the root it is
-  installed below. A missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a local root together
-  with a request (`ROOT_LOCAL`) stops the run before anything is changed.
+  installed below. A missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`), a local root together
+  with a request (`ROOT_LOCAL`) or a root that is itself a package of the project (`ROOT_IN_PROJECT`) stops the run
+  before anything is changed.
 - **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root
   package, installed version (with branch and commit) and version on GitHub. A double click fills the screen with
   the settings of the last installation.

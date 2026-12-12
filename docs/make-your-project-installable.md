@@ -40,8 +40,10 @@ Example: the descriptor of the
 
 - **Root package:** a precondition. Your users create it with the language version of `rootLanguageVersion` and
   enter it on the screen (`P_ALL`); for an installed project the kit proposes the root it is installed below. The
-  kit never creates or changes it: a missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a
-  local root with a request (`ROOT_LOCAL`) stops the run before anything is changed. The root is only the parent:
+  kit never creates or changes it: a missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`), a
+  local root with a request (`ROOT_LOCAL`) or a root that is itself a package of your descriptor – in `packages`,
+  a repository package or a `fioriAuthContent` package (`ROOT_IN_PROJECT`) – stops the run before anything is
+  changed. The root is only the parent:
   the kit creates and removes only the packages the descriptor names below it – or, with the parent `NONE`, as a
   top package.
 - **No `rootPackage` key:** the descriptor names no root package. In `packages`, a package directly below the root
@@ -115,7 +117,8 @@ child run in the run log) before the repositories that name it in `dependsOn`.
 - An uninstall of your project keeps its references, unless the user checks **Also uninstall referenced projects
   no other project uses** (`P_UNREF`, default off) and uninstalls the whole project: then each installed reference
   goes after your project by its own run of the kit (critical step `UNINST_REF`, all its uninstall steps) – only
-  when no other installed project names its entry repository in its `repositories` or `references`, else it stays
+  when no other installed project names its entry repository in its `repositories` or `references`, its descriptor
+  does not say `"uninstallable": false` and the user has `S_DEVELOP` for its root package, else it stays
   (`UNINST_REF_KEPT`); see [Uninstall](install-a-project.md#uninstall). That run removes every installed
   repository of the reference, its optional ones too (although `REF_PROJECT` installed only its required ones),
   and usages of it outside stop that run (`UNINST_USED`: the go is not passed on). Without the option, or when that run
@@ -149,7 +152,7 @@ names the entry when:
 | `schemaVersion` | number | required, `1` | Version of this format. |
 | `version` | string | – | Version of your project, e.g. `1.2.0`, at most 30 characters (longer values are cut). Stored with every real installation and shown in **Installed projects** next to the version on GitHub: raise it with every release, so users see that an update is available. Needs kit 0.2 – older kits reject the key. |
 | `rootLanguageVersion` | string | `AC` | Language version the chosen root package must have: `AC` (ABAP for Cloud Development) or `NAC` (Standard ABAP). |
-| `uninstallable` | boolean | `true` | `false`: the screen offers no mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
+| `uninstallable` | boolean | `true` | `false`: the screen offers no mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. A project that references yours and is uninstalled with `P_UNREF` keeps yours (`UNINST_REF_KEPT`). |
 | `repositories` | array | required, at least one | The repositories of the project. The screen shows at most 8 of them; a ninth or later one can be chosen only with `S_REPO` (`SUBMIT`, job). |
 | `repositories[].name` | string | required | Name on the screen and in `S_REPO`, at most 40 characters; `dependsOn` refers to it. |
 | `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`, no trailing slash (a `.git` at the end is accepted and ignored). |

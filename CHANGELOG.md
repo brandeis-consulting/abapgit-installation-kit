@@ -18,6 +18,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop: grant them to the user
   that runs the kit. This beta has been tested only with a user who has these authorizations; a run without them
   has been checked by code review only
+* A referenced project's child run (`REF_PROJECT`, `UNINST_REF`) needs `S_DEVELOP` for the root package that
+  project is installed in (not installed yet: yours) as well: without it a `REF_PROJECT` child run stops before any
+  change to that project (red row), and `P_UNREF` keeps the reference with a warning (`UNINST_REF_KEPT`), checked
+  before anything is deleted
 
 **Install and update**
 + `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install the project from another branch, e.g. to test a change
@@ -35,6 +39,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
   registered yet: register it first (`REPO_MISSING`), then run again
+! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
+  `fioriAuthContent` package) stops every run, the test run too, before anything is changed (`ROOT_IN_PROJECT`);
+  was: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
@@ -86,11 +93,12 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
-  too) – only when no other installed project names it in its `repositories` or `references` (else
-  `UNINST_REF_KEPT`; a project an uninstall removed only in part counts as installed, an unreadable descriptor
-  counts as naming it while that project's last real run was an installation). The child run gets no `S_GO`:
-  usages outside stop it (`UNINST_USED`). The test run's `PLAN_WHAT` names the referenced projects that go, the
-  confirmation says that they go. Without the option the references stay, as before
+  too) – only when no other installed project names it in its `repositories` or `references`, its descriptor does
+  not say `"uninstallable": false` and you have `S_DEVELOP` for its root package (else `UNINST_REF_KEPT`; a project
+  an uninstall removed only in part counts as installed, an unreadable descriptor counts as naming it while that
+  project's last real run was an installation). The child run gets no `S_GO`: usages outside stop it
+  (`UNINST_USED`). The test run's `PLAN_WHAT` names the referenced projects that go; the confirmation adds "if the
+  whole project goes, also referenced projects no other uses". Without the option the references stay, as before
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
   names the objects that break, as the where-used index lists them (`UNINST_IGNORED`)
