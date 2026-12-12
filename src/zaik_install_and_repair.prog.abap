@@ -866,6 +866,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_pool       TYPE program.
     DATA mv_pool_error TYPE string.
     DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
+    DATA mv_desc_branch TYPE string. " its branch (#111: shown in "Installed projects")
     DATA mt_branch     TYPE string_table.  " cache of BRANCH_FOR: <repository URL>|<branch>
     DATA mt_foreign    TYPE string_table.  " cache of REPO_FOREIGN: <package>|<reason or empty>
     DATA mt_ref        TYPE string_table.  " references of this run: <NAME>|TEST or DONE|<status>|<text>
@@ -1172,7 +1173,7 @@ CLASS lcl_kit DEFINITION FINAL.
              state     TYPE c LENGTH 80,
              url       TYPE c LENGTH 132,
              root      TYPE devclass,
-             installed TYPE c LENGTH 30,
+             installed TYPE c LENGTH 60,    " version, branch and commit (#111)
              github    TYPE c LENGTH 30,
              last_run  TYPE c LENGTH 60,
            END OF ty_project_row,
@@ -1966,7 +1967,13 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( name      = lv_proj_name
                       url       = ls_project-repo_url
                       root      = ls_project-root_package
-                      installed = COND #( WHEN ls_project-version IS NOT INITIAL THEN ls_project-version ELSE `-` )
+                      " the release a user has: version, plus branch and commit where known (#111)
+                      installed = condense( |{ COND string( WHEN ls_project-version IS NOT INITIAL
+                                                            THEN condense( CONV string( ls_project-version ) ) ELSE `-` ) }| &&
+                                            |{ COND string( WHEN ls_project-commit_sha IS NOT INITIAL
+                                                            THEN | ({ condense( CONV string( ls_project-branch ) ) } | &&
+                                                                 |{ substring( val = condense( CONV string( ls_project-commit_sha ) )
+                                                                               len = nmin( val1 = 7 val2 = strlen( condense( CONV string( ls_project-commit_sha ) ) ) ) ) })| ) }| )
                       github    = COND #( WHEN ls_github-error IS NOT INITIAL THEN `not checked`
                                           WHEN ls_github-version IS INITIAL THEN `-`
                                           ELSE ls_github-version )
@@ -7083,7 +7090,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the head of main before and after the read must be the same commit - otherwise a push came in
     " between: read again (at most 3 times). P_DESC, a .json URL or no abapGit: no commit, the pull
     " takes the head of main as before
-    CLEAR mv_desc_sha.
+    CLEAR: mv_desc_sha, mv_desc_branch.
     IF p_desc IS NOT INITIAL OR p_url IS INITIAL OR to_lower( p_url ) CP '*.json'
        OR abapgit_installed( ) = abap_false.
       r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
@@ -7107,6 +7114,7 @@ CLASS lcl_kit IMPLEMENTATION.
       PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_after lv_error.
       IF lv_after = lv_before.
         mv_desc_sha = lv_before.
+        mv_desc_branch = lv_branch.
         RETURN.
       ENDIF.
     ENDDO.
@@ -10208,7 +10216,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  root_package = p_all
                                  repos       = repo_flags( mt_repo_sel )
                                  git_dest    = p_gitdst
-                                 version     = zcl_aik_descriptor=>gs-version ).
+                                 version     = zcl_aik_descriptor=>gs-version
+                                 branch      = mv_desc_branch
+                                 commit_sha  = mv_desc_sha ).
     " single abapGit messages already moved out of the list are saved as well (after the findings)
     DATA(lt_all) = it_before.
     APPEND LINES OF mt_issues TO lt_all.

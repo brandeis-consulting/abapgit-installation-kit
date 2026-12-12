@@ -27,6 +27,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              repos       TYPE c LENGTH 8,
              git_dest    TYPE rfcdest,
              version     TYPE c LENGTH 30,
+             branch      TYPE c LENGTH 60,    " branch the entry repository was installed from (#111)
+             commit_sha  TYPE c LENGTH 40,    " its commit the descriptor was read from (#111)
            END OF ty_run,
            BEGIN OF ty_run_item,
              run_id   TYPE sysuuid_x16,
@@ -50,6 +52,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              repo_url     TYPE c LENGTH 132,   " entry repository as entered
              root_package TYPE devclass,       " empty for runs before kit 0.2 (#92 K68)
              version      TYPE c LENGTH 30,    " descriptor key "version" at the last installation
+             branch       TYPE c LENGTH 60,    " branch of the entry repository at the last installation (#111)
+             commit_sha   TYPE c LENGTH 40,    " its commit at the last installation (#111)
              git_dest     TYPE rfcdest,
              repos        TYPE c LENGTH 8,     " repository check boxes: X checked, - not
              stage        TYPE c LENGTH 3,     " Fiori level DEV / BAS / USR
@@ -208,6 +212,8 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
       APPEND VALUE #( repo_url     = ls_inst-repo_url
                       root_package = lv_root
                       version      = ls_inst-version
+                      branch       = ls_inst-branch
+                      commit_sha   = ls_inst-commit_sha
                       git_dest     = ls_inst-git_dest
                       repos        = ls_inst-repos
                       stage        = ls_inst-stage
