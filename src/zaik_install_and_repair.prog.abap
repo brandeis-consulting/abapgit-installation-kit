@@ -2538,8 +2538,9 @@ CLASS lcl_kit IMPLEMENTATION.
                   `no other installed project names its entry repository in its repositories or references ` &&
                   `(installed: in the run log and a repository package of its descriptor exists, also after a ` &&
                   `partial uninstall; a descriptor that cannot be read, e.g. of a private project, counts as naming ` &&
-                  `it while that project's last real run was an installation). A reference used elsewhere stays (row ` &&
-                  `UNINST_REF_KEPT). The test run plans it (row UNINST_REF). Default off: references stay installed.`.
+                  `it while that project's last real run was an installation). A reference stays (row UNINST_REFKEPT) ` &&
+                  `when it is used elsewhere, its descriptor says uninstallable false, or the user lacks S_DEVELOP ` &&
+                  `for its root package. The test run plans it (row UNINST_REF). Default off: references stay installed.`.
         lv_critical = `Yes - UNINST_REF is CRITICAL: the go runs every uninstall step of the other project.`.
         lv_reversible = `Only by a new installation of the referenced project.`.
         lv_transport = `Its deletions are recorded in P_TRKORR, like this project's; role changes in P_RLTRK.`.
@@ -3934,7 +3935,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Not transported; reversible: delete the class in SE24.`
       WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
                                  `package cannot be transported. Choose a transportable root package, or run without request.`
-      WHEN 'ROOT_IN_PROJECT' THEN `Stop: the chosen root package is itself a package of the installation descriptor ` &&
+      WHEN 'ROOT_IN_DESC' THEN `Stop: the chosen root package is itself a package of the installation descriptor ` &&
                                  `(packages, a repository package or fioriAuthContent). The root is only the parent of ` &&
                                  `the project's packages; choose or create the package above them. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
@@ -3953,9 +3954,10 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_REF'     THEN `CRITICAL: uninstalls a referenced project (references[], option P_UNREF) after this ` &&
                                  `project is gone, by a run of the kit for its entry repository: without dialog, all its ` &&
                                  `uninstall steps, at this run's Fiori level, request P_TRKORR (roles P_RLTRK); a child ` &&
-                                 `run in the run log. Only when no other installed project names it. Reversible only by ` &&
-                                 `a new installation.`
-      WHEN 'UNINST_REF_KEPT' THEN `The referenced project stays installed (option P_UNREF): another installed project ` &&
+                                 `run in the run log. Only when no other installed project names it, its descriptor allows ` &&
+                                 `an uninstall and the user has S_DEVELOP for its root (else UNINST_REFKEPT). Reversible ` &&
+                                 `only by a new installation.`
+      WHEN 'UNINST_REFKEPT' THEN `The referenced project stays installed (option P_UNREF): another installed project ` &&
                                  `names its entry repository, its descriptor says uninstallable false, the user lacks ` &&
                                  `S_DEVELOP for its root package, or only a part of this project is uninstalled - the ` &&
                                  `row text names the reason.`
@@ -5887,7 +5889,7 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_own = `fioriAuthContent`.
     ENDIF.
     IF lv_own IS NOT INITIAL.
-      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_PROJECT' i_object = 'DEVC' i_name = CONV #( p_all )
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose the | &&
                     |package above the project's packages as root (P_ALL), e.g. a new { p_all }_ALL with { lv_text }| ).
       RETURN.
@@ -9291,14 +9293,14 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL.
     CHECK NOT line_exists( mt_issues[ prio = 0 ] ).
     IF all_selected( ) = abap_false.
-      add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = CONV #( p_all )
+      add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REFKEPT' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = `References stay: they are uninstalled only with the whole project (all repositories selected)` ).
       RETURN.
     ENDIF.
     " this project first: while one of its steps is open or stopped, the references are only planned
     DATA(lv_project_open) = abap_false.
     LOOP AT mt_issues TRANSPORTING NO FIELDS
-         WHERE kind = c_uninst AND category <> 'UNINST_REF' AND category <> 'UNINST_REF_KEPT'
+         WHERE kind = c_uninst AND category <> 'UNINST_REF' AND category <> 'UNINST_REFKEPT'
            AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING' OR category = 'UNINST_LOCKED'
               OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN' OR category = 'UNINST_USED' ).
       lv_project_open = abap_true.
@@ -9320,7 +9322,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK lv_installed = abap_true.
       " a project that says it is not uninstalled with the kit stays (its own run would stop: NO_UNINSTALL)
       IF ls_desc-uninstallable = abap_false.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REFKEPT' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
              i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: its descriptor says uninstallable false| ).
         CONTINUE.
@@ -9329,7 +9331,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " authorization keeps the reference instead of stopping after this project is gone
       DATA(lv_ref_root) = reference_root( ls_ref ).
       IF developer_allowed( lv_ref_root ) = abap_false.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REFKEPT' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
              i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: no authorization S_DEVELOP (DEVC, ACTVT 02) | &&
                       |for its root package { lv_ref_root }| ).
@@ -9337,7 +9339,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       DATA(lv_users) = reference_users( ls_ref-url ).
       IF lv_users IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REFKEPT' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
              i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: used by { lv_users }| ).
       ELSEIF lv_project_open = abap_true.
