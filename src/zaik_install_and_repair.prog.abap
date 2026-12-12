@@ -7780,6 +7780,33 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_sub ) ).
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @DATA(lt_recording).
+      " empty recording subpackages (e.g. left by an uninstall, #150 K14 on 2025): deleted, the
+      " registration tried again - after it PKG_RECORD creates them with recording, which abapGit
+      " no longer checks. A package with objects stays: then the row names it
+      DATA(lv_removed) = ``.
+      LOOP AT lt_recording INTO DATA(ls_recording).
+        DATA lr_one TYPE RANGE OF devclass.
+        lr_one = VALUE #( FOR lv_one IN subtree( ls_recording-devclass ) ( sign = 'I' option = 'EQ' low = lv_one ) ).
+        SELECT COUNT(*) FROM tadir
+          WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
+          INTO @DATA(lv_content).
+        CHECK lv_content = 0.
+        DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
+        CHECK package_exists( ls_recording-devclass ) = abap_false.
+        lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
+        CLEAR lv_deleted.
+      ENDLOOP.
+      IF lv_removed IS NOT INITIAL.
+        CLEAR lv_error.
+        PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
+                                                          CHANGING lv_error.
+        IF lv_error IS INITIAL.
+          r = |Registered in abapGit (branch { lv_branch }) after deleting the empty recording package(s) | &&
+              |{ lv_removed } - created again after the pull (PKG_RECORD)|.
+          RETURN.
+        ENDIF.
+      ENDIF.
+      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @lt_recording.
       lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
                  |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
                  |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
