@@ -2341,6 +2341,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                                   ELSE concat_lines_of( table = lt_names sep = `, ` ) ) }? | &&
                         |Deletes their { lv_objects } objects with all data, scheduled jobs, application logs and Fiori content| &&
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
+                        COND string( WHEN p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL
+                                     THEN `, then the referenced projects no other installed project uses (each by ` &&
+                                          `its own run, all its repositories)` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
                         COND string( WHEN p_full = abap_false
@@ -3498,6 +3501,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  WHEN p_test = abap_true THEN `Would delete`
                                  WHEN lv_want = abap_true THEN `Planned to install`
                                  ELSE `Planned to delete` ).
+    " referenced projects the uninstall removes as well (option P_UNREF, rows UNINST_REF)
+    LOOP AT mt_issues INTO DATA(ls_unref) WHERE category = 'UNINST_REF' AND status <> c_done.
+      APPEND |referenced project { ls_unref-obj_name }| TO lt_what.
+    ENDLOOP.
     DATA(lv_what) = COND string( WHEN lt_what IS INITIAL
                                    THEN COND #( WHEN lv_want = abap_true THEN `Nothing to install: everything is there`
                                                 ELSE `Nothing to delete: nothing of the project is installed` )
@@ -9292,12 +9299,13 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD reference_users.
-    " the installed projects (run log: last real run an installation) other than this one and I_URL whose
-    " descriptor names I_URL in its repositories or references
+    " the installed projects other than this one and I_URL whose descriptor names I_URL in its repositories
+    " or references. Installed: listed in the run log and a repository package of its descriptor exists
+    " (also a project an uninstall removed only in part)
     DATA(lv_key)  = replace( val = to_lower( condense( CONV string( i_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
     DATA(lv_self) = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
     DATA lt_users TYPE string_table.
-    LOOP AT zcl_aik_run_log=>installed_projects( ) INTO DATA(ls_project) WHERE last_mode = 'INSTALL'.
+    LOOP AT zcl_aik_run_log=>installed_projects( ) INTO DATA(ls_project).
       DATA(lv_project) = replace( val = to_lower( condense( CONV string( ls_project-repo_url ) ) )
                                   pcre = `(\.git)?/?$` with = `` ).
       CHECK lv_project <> lv_key AND lv_project <> lv_self.
@@ -9306,7 +9314,21 @@ CLASS lcl_kit IMPLEMENTATION.
                                                              ELSE CONV string( ls_project-branch ) )
                                 IMPORTING es = DATA(ls_desc) e_error = DATA(lv_error) ).
       " a descriptor that cannot be read may name it: the reference stays (never removed on a guess)
-      DATA(lv_named) = xsdbool( lv_error IS NOT INITIAL ).
+      " (a project whose last real run was an uninstall: not counted then)
+      DATA(lv_named) = xsdbool( lv_error IS NOT INITIAL AND ls_project-last_mode = 'INSTALL' ).
+      IF lv_error IS INITIAL.
+        DATA(lv_project_installed) = abap_false.
+        LOOP AT ls_desc-repositories INTO DATA(ls_own) WHERE package IS NOT INITIAL.
+          IF package_exists( CONV devclass( to_upper( condense( ls_own-package ) ) ) ) = abap_true.
+            lv_project_installed = abap_true.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
+        IF lv_project_installed = abap_false.
+          CLEAR: ls_desc, lv_error.
+          CONTINUE.
+        ENDIF.
+      ENDIF.
       LOOP AT ls_desc-repositories INTO DATA(ls_repo).
         IF replace( val = to_lower( condense( ls_repo-url ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
           lv_named = abap_true.
