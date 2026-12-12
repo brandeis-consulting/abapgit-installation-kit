@@ -21,6 +21,9 @@
 *& catalogs (keys apps and jobCatalogs). The project's object names come
 *& from the file lists of the repositories (abapGit), not from the
 *& descriptor. P_DESC (SUBMIT only) passes the descriptor as JSON instead.
+*& P_BRANCH (SUBMIT only): a feature branch - the descriptor is read from
+*& it, and every repository is registered and pulled on it where GitHub
+*& has it, else on main (REPO_BRANCH switches an installed repository).
 *&
 *& Modes: "Install / update / repair" (one engine: an installation is a
 *& repair of an empty system) or "Uninstall". A single app without Git:
@@ -139,7 +142,11 @@
 *& Prio 2 - installation (order of the descriptor; a repository waits
 *& for the repositories it depends on):
 *&  REPO_MISSING  no abapGit repository for the package: register it
-*&                (branch main, folder logic FULL, language version any)
+*&                (branch main or P_BRANCH, folder logic FULL, language
+*&                version any)
+*&  REPO_BRANCH   the repository is on another branch than the run wants
+*&                (P_BRANCH where it exists, else main): switch it
+*&                (CRITICAL, abapGit API)
 *&  TADIR_DELFLAG object exists, but its TADIR entry has the deletion flag
 *&                (deleted, request cleaned up, pulled again): abapGit
 *&                sees it as missing - clear the flag
@@ -531,6 +538,10 @@ PARAMETERS p_verify TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 " installation descriptor as JSON instead of reading it from GitHub (SUBMIT only: tests, projects
 " without a descriptor on GitHub)
 PARAMETERS p_desc TYPE string NO-DISPLAY.
+" a feature branch (Kit 0.3, #66): the descriptor of the entry repository is read from it, and every
+" repository is registered and pulled on it where GitHub has it, else on main. Empty = main (SUBMIT
+" only: tests of a branch state before the merge)
+PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE NO-DISPLAY.
 " the kit itself (KIT_CHECK, KIT_UPDATE): this report is part of the kit's repository (src/, package
 " P_KITPKG); its tools are the repositories of the kit's own descriptor (installer/ of P_KITURL) in
 " local packages: the kit's repository P_KITURL in P_KITPKG, the app deployer in the package the
@@ -847,6 +858,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_pool       TYPE program.
     DATA mv_pool_error TYPE string.
     DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
+    DATA mt_branch     TYPE string_table.  " cache of BRANCH_FOR: <repository URL>|<branch>
     DATA mv_critical   TYPE abap_bool.   " a critical repair with go is running
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
     DATA ms_content       TYPE ty_content.
@@ -1171,6 +1183,10 @@ CLASS lcl_kit DEFINITION FINAL.
                                      i_dest_test TYPE abap_bool DEFAULT abap_true.
     "! repository URL as the exit compares it: https://github.com/owner/name, lower case
     METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    " the branch a repository is registered and pulled on: P_BRANCH where GitHub has it, else main
+    METHODS branch_for IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    METHODS switch_branch IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
+                          RETURNING VALUE(r) TYPE string.
     "! repositories the kit's exit routes through the destination (loaded version of the class)
     METHODS git_exit_source RETURNING VALUE(rt) TYPE string_table.
     "! destination and private repositories of this run for the kit's exit (ABAP memory, #92 K39)
@@ -1411,7 +1427,10 @@ CLASS lcl_kit IMPLEMENTATION.
       gv_desc_url = p_url.
       gv_desc_dest = p_gitdst.
       git_login_memory( i_dest = p_gitdst it_urls = VALUE #( ( CONV #( p_url ) ) ) ).
-      IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ) = abap_true.
+      " the screen: P_BRANCH as given (SUBMIT only, normally empty); the run checks it per repository
+      IF zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc
+                                   i_branch = COND #( WHEN p_branch IS INITIAL THEN `main`
+                                                      ELSE condense( CONV string( p_branch ) ) ) ) = abap_true.
         apply_defaults( abap_true ).
       ELSEIF descriptor_missing( ) = abap_true.
         " the repository was readable, the file is not in it: another repository of a project (e.g. a
@@ -3059,10 +3078,14 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_more) = COND string( WHEN p_kitonl = abap_true
                                  THEN |Kit update only: package { p_kitpkg }, local (no request)|
                                  ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
-                                      |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| ).
+                                      |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                                      COND string( WHEN p_branch IS NOT INITIAL
+                                                   THEN |; branch { p_branch } where it exists, else main| ) ).
     mt_more = COND #( WHEN p_kitonl = abap_true THEN VALUE #( ( lv_more ) )
                       ELSE VALUE #( ( descriptor_read( ) ) ( requests_used( ) )
-                                    ( |Repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| )
+                                    ( |Repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                                      COND string( WHEN p_branch IS NOT INITIAL
+                                                   THEN |; branch { p_branch } where it exists, else main| ) )
                                     ( lv_numbers ) ) ).
     " kit housekeeping last (#92 K38): rows about the kit itself are no part of the project's plan
     DATA lt_kit TYPE tt_issue.
@@ -3634,6 +3657,7 @@ CLASS lcl_kit IMPLEMENTATION.
     r = xsdbool( i_category = 'LANG_DASH' OR i_category = 'DRAFT_NOTADIR' OR i_category = 'G4BA_NOHASH'
               OR i_category = 'RELEASE_OBJ' OR i_category = 'TADIR_DELFLAG' OR i_category CP 'UNINST_*'
               OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' OR i_category = 'REPO_TAKEOVER'
+              OR i_category = 'REPO_BRANCH'
               " authorizations of users: role, business catalog, role assignment
               OR i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
   ENDMETHOD.
@@ -3816,6 +3840,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `P_TRKORR (transport). Objects changed in the system or found in another package are never ` &&
                                  `overwritten here - the pull stops and REPO_TAKEOVER lists them. Long-term: the system has ` &&
                                  `the GitHub state. Reversible only by pulling an older state.`
+      WHEN 'REPO_BRANCH'    THEN `Critical: the abapGit repository is on another branch than this run wants (P_BRANCH ` &&
+                                 `where GitHub has it, else main). With your go the kit switches it via the abapGit ` &&
+                                 `API; the pull after it brings that branch's state into the system, recorded in ` &&
+                                 `P_TRKORR. Without the go the pull stays on the current branch. Long-term: abapGit and ` &&
+                                 `every later run follow the new branch. Reversible by switching back and pulling.`
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
@@ -6739,18 +6768,20 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
     DATA(lv_url) = git_url( p_url ).
+    " the head of the branch the entry repository is pulled on (P_BRANCH, Kit 0.3) - before, always main
+    DATA(lv_branch) = branch_for( p_url ).
     DO 3 TIMES.
       DATA(lv_before) = ``.
       DATA(lv_after) = ``.
       DATA(lv_error) = ``.
       IF lv_pool IS NOT INITIAL.
-        PERFORM remote_head IN PROGRAM (lv_pool) USING lv_url CHANGING lv_before lv_error.
+        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_before lv_error.
       ENDIF.
-      r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc ).
+      r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc i_branch = lv_branch ).
       IF lv_before IS INITIAL OR r = abap_false.
         RETURN.
       ENDIF.
-      PERFORM remote_head IN PROGRAM (lv_pool) USING lv_url CHANGING lv_after lv_error.
+      PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_after lv_error.
       IF lv_after = lv_before.
         mv_desc_sha = lv_before.
         RETURN.
@@ -6958,6 +6989,38 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD branch_for.
+    " P_BRANCH (Kit 0.3): one branch name across the repositories of a change (#66) - a repository
+    " without that branch stays on main. Asked once per repository and run (one git call each)
+    r = `main`.
+    DATA(lv_want) = condense( CONV string( p_branch ) ).
+    IF lv_want IS INITIAL OR lv_want = `main`.
+      RETURN.
+    ENDIF.
+    DATA(lv_url) = git_url( i_url ).
+    LOOP AT mt_branch INTO DATA(lv_cached).
+      SPLIT lv_cached AT `|` INTO DATA(lv_cached_url) DATA(lv_cached_branch).
+      IF lv_cached_url = lv_url.
+        r = lv_cached_branch.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+    DATA(lv_pool) = git_pool( ).
+    IF lv_pool IS INITIAL.
+      " no abapGit: nothing can be registered anyway - the descriptor read names the branch
+      r = lv_want.
+      RETURN.
+    ENDIF.
+    DATA(lv_sha) = ``.
+    DATA(lv_error) = ``.
+    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_want CHANGING lv_sha lv_error.
+    " GitHub not reachable: keep the wanted branch, the read or pull then fails visibly instead of
+    " silently taking main
+    r = COND #( WHEN lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL THEN lv_want ELSE `main` ).
+    APPEND |{ lv_url }\|{ r }| TO mt_branch.
+  ENDMETHOD.
+
+
   METHOD git_exit_source.
     " no token and no destination in the class (Marcel, #92 K39): only a run of the kit that has a
     " destination puts it into its ABAP memory - every other abapGit user and program is unaffected
@@ -7124,7 +7187,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_found = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_MISSING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: not registered in abapGit yet - will be registered and pulled into | &&
-                      |{ ls_repo-package } ({ ls_repo-url })|
+                      |{ ls_repo-package } ({ ls_repo-url }, branch { branch_for( ls_repo-url ) })|
              i_action = 'Register repository' ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
@@ -7135,6 +7198,16 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_url_have <> lv_url_want.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_URL' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is connected to { lv_url } ({ lv_branch }), expected { ls_repo-url }| ).
+      ENDIF.
+      " the branch of the run: P_BRANCH where it exists, else main (Kit 0.3). Another branch is switched
+      " only with a go - a test system may stand on a feature branch on purpose (#66)
+      DATA(lv_branch_want) = branch_for( ls_repo-url ).
+      DATA(lv_branch_have) = replace( val = lv_branch sub = `refs/heads/` with = `` ).
+      IF lv_url_have = lv_url_want AND lv_branch_have IS NOT INITIAL AND lv_branch_have <> lv_branch_want.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_BRANCH' i_object = 'DEVC' i_name = lv_name
+             i_info = |{ ls_repo-name } is on branch { lv_branch_have }, this run wants { lv_branch_want }| &&
+                      COND string( WHEN p_branch IS INITIAL THEN ` (no branch given: main)` )
+             i_action = |Switch to { lv_branch_want }| ).
       ENDIF.
 
       " packages for a newer release: exclude their folders locally before anything is pulled
@@ -7315,7 +7388,8 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
-      r = |Register { ls_repo-url } for { ls_repo-package } (branch main, folder logic FULL, language version any)|.
+      r = |Register { ls_repo-url } for { ls_repo-package } (branch { branch_for( ls_repo-url ) }, | &&
+          |folder logic FULL, language version any)|.
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -7325,9 +7399,36 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
-    PERFORM repo_register IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token
-                                               CHANGING lv_error.
-    r = COND #( WHEN lv_error IS INITIAL THEN `Registered in abapGit` ELSE fail( |ERROR: { lv_error }| ) ).
+    DATA(lv_branch) = branch_for( ls_repo-url ).
+    PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
+                                                      CHANGING lv_error.
+    r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
+                ELSE fail( |ERROR: { lv_error }| ) ).
+  ENDMETHOD.
+
+
+  METHOD switch_branch.
+    " REPO_BRANCH (Kit 0.3): the repository to the branch of the run; the pull after it takes that state
+    DATA(lt_catalog) = repo_catalog( ).
+    READ TABLE lt_catalog INTO DATA(ls_repo) WITH KEY package = CONV devclass( i_name ).
+    IF sy-subrc <> 0.
+      r = fail( `ERROR: not in the repository catalog` ).
+      RETURN.
+    ENDIF.
+    DATA(lv_branch) = branch_for( ls_repo-url ).
+    IF i_test = abap_true.
+      r = |Switch { ls_repo-name } in abapGit to branch { lv_branch }; the next pull takes its state|.
+      RETURN.
+    ENDIF.
+    DATA(lv_pool) = git_pool( ).
+    IF lv_pool IS INITIAL.
+      r = fail( |ERROR: { mv_pool_error }| ).
+      RETURN.
+    ENDIF.
+    DATA(lv_error) = ``.
+    PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING ls_repo-package lv_branch CHANGING lv_error.
+    r = COND #( WHEN lv_error IS INITIAL THEN |Switched to branch { lv_branch }|
+                ELSE fail( |ERROR: { lv_error }| ) ).
   ENDMETHOD.
 
 
@@ -7366,11 +7467,11 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_pin = abap_true.
-      " back to the branch head: abapGit and the next run follow main again
+      " back to the branch head: abapGit and the next run follow the branch again
       DATA(lv_unpin_error) = ``.
       PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package `` CHANGING lv_unpin_error.
       IF lv_pin_error IS NOT INITIAL.
-        APPEND |W DEVC { ls_repo-package } pulled at the head of main, not at commit | &&
+        APPEND |W DEVC { ls_repo-package } pulled at the head of its branch, not at commit | &&
                |{ substring( val = mv_desc_sha len = 7 ) } of the descriptor: { lv_pin_error }| TO lt_messages.
       ENDIF.
     ENDIF.
@@ -7905,6 +8006,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = exclude_release( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'RELEASE_OBJ'.
         lv_result = delete_release_content( i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'REPO_BRANCH'.
+        lv_result = switch_branch( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REPO_PULL' OR 'REPO_TAKEOVER'.
         lv_result = pull_repo( i_name     = cs_issue-obj_name
                                i_test     = i_test

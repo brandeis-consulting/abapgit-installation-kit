@@ -92,16 +92,23 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-DATA gv_no_uninstall TYPE abap_bool READ-ONLY.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
-    CLASS-METHODS load IMPORTING i_url TYPE csequence i_json TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    "! I_BRANCH: the branch of the entry repository (P_BRANCH, Kit 0.3), default main
+    CLASS-METHODS load IMPORTING i_url    TYPE csequence
+                                 i_json   TYPE string
+                                 i_branch TYPE string DEFAULT `main`
+                       RETURNING VALUE(r) TYPE abap_bool.
     "! Reads and checks a descriptor like LOAD, without changing GS (e.g. the kit's own descriptor)
     CLASS-METHODS read IMPORTING i_url    TYPE csequence
                                  i_json   TYPE string
+                                 i_branch TYPE string DEFAULT `main`
                        EXPORTING es       TYPE ty_descriptor
                                  e_error  TYPE string
                                  e_source TYPE string.
-    "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch main);
-    "! a URL ending with .json is taken as it is
-    CLASS-METHODS raw_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! https://github.com/owner/repo -> raw URL of installer/installation-descriptor.json (branch
+    "! I_BRANCH, default main); a URL ending with .json is taken as it is
+    CLASS-METHODS raw_url IMPORTING i_url    TYPE csequence
+                                    i_branch TYPE string DEFAULT `main`
+                          RETURNING VALUE(r) TYPE string.
     "! Checks the descriptor beyond the JSON syntax: unknown keys (typos), values, references, cycles
     CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
     "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
@@ -150,7 +157,8 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
 
   METHOD load.
     " the descriptor of the project: kept in GS for the whole run
-    read( EXPORTING i_url = i_url i_json = i_json IMPORTING es = gs e_error = gv_error e_source = gv_source ).
+    read( EXPORTING i_url = i_url i_json = i_json i_branch = i_branch
+          IMPORTING es = gs e_error = gv_error e_source = gv_source ).
     gv_no_uninstall = xsdbool( gv_error IS INITIAL AND gs-uninstallable = abap_false ).
     r = xsdbool( gv_error IS INITIAL ).
   ENDMETHOD.
@@ -164,7 +172,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF lv_json IS INITIAL.
-      e_source = raw_url( i_url ).
+      e_source = raw_url( i_url = i_url i_branch = i_branch ).
       IF e_source IS INITIAL.
         e_error = |Repository URL '{ i_url }' is not a GitHub repository (https://github.com/<owner>/<repository>)|.
         RETURN.
@@ -191,10 +199,11 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
                        RECEIVING r        = lv_is_raw ).
       ENDIF.
       IF e_error IS NOT INITIAL AND to_lower( condense( CONV string( i_url ) ) ) NP '*.json'.
-        fetch_abapgit( EXPORTING i_repo  = condense( CONV string( i_url ) )
-                       IMPORTING e_json  = lv_json
-                                 e_error = lv_git_error ).
-        lv_raw_repo = |{ condense( CONV string( i_url ) ) } (abapGit, branch main)|.
+        fetch_abapgit( EXPORTING i_repo   = condense( CONV string( i_url ) )
+                                 i_branch = i_branch
+                       IMPORTING e_json   = lv_json
+                                 e_error  = lv_git_error ).
+        lv_raw_repo = |{ condense( CONV string( i_url ) ) } (abapGit, branch { i_branch })|.
       ELSEIF lv_is_raw = abap_true.
         fetch_abapgit( EXPORTING i_repo   = lv_raw_repo
                                  i_branch = lv_raw_branch
@@ -430,7 +439,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     FIND PCRE `^https://github\.com/([^/]+)/([^/]+?)(\.git)?/?$` IN lv_url IGNORING CASE
       SUBMATCHES DATA(lv_owner) DATA(lv_repo).
     IF sy-subrc = 0.
-      r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/main/installer/installation-descriptor.json|.
+      r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/{ i_branch }/installer/installation-descriptor.json|.
     ENDIF.
   ENDMETHOD.
 
