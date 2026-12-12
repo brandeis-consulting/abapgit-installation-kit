@@ -1093,7 +1093,7 @@ CLASS lcl_kit DEFINITION FINAL.
     "! branch switch or pull of it in this run
     METHODS entry_current RETURNING VALUE(r) TYPE abap_bool.
     "! NO_AUTH_DEV: the user may change the root package (S_DEVELOP 02) - checked before a real run
-    METHODS developer_allowed RETURNING VALUE(r) TYPE abap_bool.
+    METHODS developer_allowed IMPORTING i_package TYPE devclass OPTIONAL RETURNING VALUE(r) TYPE abap_bool.
     "! NO_AUTH_DEV: direct changes of SAP tables (TADIR, DD02L, DDDDLSRC, object tables) need
     "! S_TABU_DIS 02 for table class SS
     METHODS direct_tables_allowed RETURNING VALUE(r) TYPE abap_bool.
@@ -3956,8 +3956,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `run in the run log. Only when no other installed project names it. Reversible only by ` &&
                                  `a new installation.`
       WHEN 'UNINST_REF_KEPT' THEN `The referenced project stays installed (option P_UNREF): another installed project ` &&
-                                 `names its entry repository, its descriptor says uninstallable false, or only a part ` &&
-                                 `of this project is uninstalled - the row text names the reason.`
+                                 `names its entry repository, its descriptor says uninstallable false, the user lacks ` &&
+                                 `S_DEVELOP for its root package, or only a part of this project is uninstalled - the ` &&
+                                 `row text names the reason.`
       WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
@@ -8073,10 +8074,12 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD developer_allowed.
+    " the root package of this run, or another one (the root of a referenced project, UNINST_REF)
+    DATA(lv_package) = COND devclass( WHEN i_package IS INITIAL THEN p_all ELSE i_package ).
     AUTHORITY-CHECK OBJECT 'S_DEVELOP'
-      ID 'DEVCLASS' FIELD p_all
+      ID 'DEVCLASS' FIELD lv_package
       ID 'OBJTYPE'  FIELD 'DEVC'
-      ID 'OBJNAME'  FIELD p_all
+      ID 'OBJNAME'  FIELD lv_package
       ID 'P_GROUP'  DUMMY
       ID 'ACTVT'    FIELD '02'.
     r = xsdbool( sy-subrc = 0 ).
@@ -9320,6 +9323,16 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
              i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: its descriptor says uninstallable false| ).
+        CONTINUE.
+      ENDIF.
+      " its own run checks S_DEVELOP on its root: checked here before anything is deleted, so a missing
+      " authorization keeps the reference instead of stopping after this project is gone
+      DATA(lv_ref_root) = reference_root( ls_ref ).
+      IF developer_allowed( lv_ref_root ) = abap_false.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: no authorization S_DEVELOP (DEVC, ACTVT 02) | &&
+                      |for its root package { lv_ref_root }| ).
         CONTINUE.
       ENDIF.
       DATA(lv_users) = reference_users( ls_ref-url ).
