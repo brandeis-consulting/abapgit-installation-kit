@@ -1,8 +1,8 @@
 # abapGit Installation Kit
 
 **Install a project that consists of one or more abapGit repositories into an ABAP development system in one run –
-update, repair or remove it again – with a test run first and the object changes recorded in your transport
-request.**
+update, repair or remove it again – with a test run first and the changes to the project's objects recorded in your
+transport request.**
 
 Beta: feedback and bug reports are welcome as
 [GitHub issues](https://github.com/brandeis-consulting/abapgit-installation-kit/issues). Not affiliated with or

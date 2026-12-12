@@ -60,10 +60,10 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   CTS, no direct table change.
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
-APIs) when the step runs; a missing authorization shows as a red row of that step with SAP's message. The app
-deployer checks its steps in advance (launchpad content, role, role assignment – see below). A run in a background
-job runs every step under the job step's user, who needs the same authorizations; scheduling the job is checked by
-SAP's job scheduling.
+APIs, ABAP Unit, ATC, the gateway cache cleanup and the UI5 app index) when the step runs; a missing authorization
+shows as a red row of that step with SAP's message. The app deployer checks its steps in advance (launchpad content,
+role, role assignment – see below). A run in a background job runs every step under the job step's user, who needs
+the same authorizations; scheduling the job is checked by SAP's job scheduling.
 
 The report has no authorization group, and the kit does not check who starts it. You can add SAP's start checks in
 your development system; each covers only its own way to start the report, and these are SAP's checks, not the
@@ -394,7 +394,11 @@ What the uninstall removes and checks:
 - Removes the repositories in the reverse order of the installation, and before them what would be left behind:
   scheduled and released jobs of any user that run their code, their application logs in this client, and the
   launchpad content the kit created – the role with the assignments of all users too, unless you choose a lower
-  Fiori level; the role deletion goes into the customizing request for roles.
+  Fiori level; the role deletion goes into the customizing request for roles. On the screen, mode Uninstall
+  preselects **My user**. A `SUBMIT` or a job runs at the level it passes; passing none means **Developer**: the
+  role with its user assignments and the business catalog's references to the project's apps stay. Pass
+  `p_lpbas` or `p_lpusr` as `abap_true` (the other two buttons of the group as `space`) to remove them too, as in
+  the example below.
 - Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
@@ -406,7 +410,8 @@ What the uninstall removes and checks:
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see
     [Authorizations](#authorizations-of-the-installing-user); the last steps of every uninstall need it.
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
-    changes in request" – the uninstall records every deletion, like an installation.
+    changes in request" – the uninstall records the deletion of the project's objects and packages, like an
+    installation.
   - **Objects locked in another user's request** (`UNINST_LOCKED`): release the request in SE09. Sort and
     compress a request with duplicate entries first.
   - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
@@ -439,7 +444,11 @@ SUBMIT zaik_install_and_repair
   WITH p_test   = space
   WITH p_safe   = space
   WITH p_full   = abap_true
+  WITH p_lpdev  = space                   " level My user, as on the screen: without it the role, its user
+  WITH p_lpbas  = space                   " assignments and the business catalog's references stay
+  WITH p_lpusr  = abap_true
   WITH p_trkorr = 'DEVK900123'
+  WITH p_rltrk  = 'DEVK900124'            " customizing request for the role deletion (client with recording)
   WITH s_go     IN lt_go
   WITH p_nodisp = abap_true               " without it, a call from a dialog program uninstalls no repository
   AND RETURN.
@@ -504,8 +513,8 @@ SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DAT
 " verdict G fine, Y steps open or ATC not verified, R errors; the rows: ZAIK_RUN_ITEM with the same RUN_ID
 ```
 
-`P_INST` / `P_UNINST` and `P_TEST` / `P_SAFE` / `P_FULL` are radio button groups: pass every button of a group,
-exactly one of them `abap_true`.
+`P_INST` / `P_UNINST`, `P_TEST` / `P_SAFE` / `P_FULL` and `P_LPDEV` / `P_LPBAS` / `P_LPUSR` are radio button
+groups: pass every button of a group you set, exactly one of them `abap_true`.
 
 Read the result by `RUN_ID` (exported to memory ID `ZAIK_INSTALL_AND_REPAIR`, together with `ISSUES`), not by the
 newest `STARTED_AT`: another run may have started right after yours. The installed projects and the settings of
@@ -524,7 +533,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
-| `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer / … and Basis (role, business catalog) / … and the user's role assignment |
+| `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
 | `P_NODISP` | – | No list: for callers without GUI |
 | `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
@@ -542,6 +551,9 @@ matter when you decide who may call the kit with `SUBMIT`:
 - `S_PREF` (object names) and `P_TARGET` (target package) repair objects outside the root package. Empty `S_PREF`
   is the normal case: the kit fills it with the object names of the project's registered repositories (see the
   object checks under [critical steps](#install-update-or-repair)).
+- `P_TPLAC` / `P_TPLNAC` and `P_FAC` / `P_FACNAC` override the descriptor's `templates` and `fioriAuthContent`:
+  new packages then take software component and transport layer from the packages the caller names (and the
+  `PKG_ATTR` check compares with them), and moved Fiori and authorization content goes there.
 - `P_USER` (default: the calling user) is the user the Fiori level **My user** assigns the role to; the app
   deployer checks `S_USER_GRP` for that user's group.
 - `P_KITUPD` (default on), `P_KITURL` and `P_KITPKG` (default `$ZAIK`) control the kit's own update: which
@@ -564,6 +576,9 @@ optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, defa
 - Before a real mode it checks that no other run of the kit or of the regression run is active in a background
   job; a run in dialog is stopped later by the kit's lock (`KIT_RUNNING`).
 - A reinstall installs only after a green or yellow uninstall.
+- It passes no Fiori level, so the kit runs at level **Developer**, also for an uninstall: a role (with its user
+  assignments) and the business catalog's references to the project's apps from an earlier installation at level
+  Basis or My user stay. Remove them with a run of the kit in mode Uninstall at level **My user**.
 - It does not update the kit and installs no missing tool (it calls the kit with `P_KITUPD` = space): on a new
   system run **Update kit** or one normal run of the kit first, so that the app deployer is in `$ZFAD` –
   otherwise a project with apps gets no launchpad content and SU24 values, and the warning row `DEPLOYER` says

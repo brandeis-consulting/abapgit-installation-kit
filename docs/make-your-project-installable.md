@@ -84,8 +84,9 @@ Example: the descriptor of the
   name is its parent's name plus the year (e.g. `Z_MY_DEMO_2025` below `Z_MY_DEMO`): its folder is then only the
   year, the kit does not find it before the first pull, and a first installation on an older release pulls the
   package (later runs only warn, `RELEASE_OBJ`). Use FULL, or a word before the year (e.g. `Z_MY_DEMO_NEW_2025`,
-  folder `new_2025`). `_2024` and years before 2020 mean any release. Do not end other package names like that.
-  With `stacks` as well, both rules apply.
+  folder `new_2025`). A year after 2026 counts as 2026, the newest release the kit knows: such a package is
+  installed from `SAP_BASIS` 8.17 on. `_2024` and years before 2020 mean any release. Do not end other package
+  names like that. With `stacks` as well, both rules apply.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
   delete them (`PKG_OBSOLETE`, critical).
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
