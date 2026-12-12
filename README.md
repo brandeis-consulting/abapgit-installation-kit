@@ -1,9 +1,12 @@
 # abapGit Installation Kit
 
 **Install a project that consists of one or more abapGit repositories into an ABAP development system in one run –
-update, repair or remove it again – with a test run first and the changes recorded in your transport request.**
+update, repair or remove it again – with a test run first and the object changes recorded in your transport
+request.**
 
-Beta: feedback and bug reports are welcome as [GitHub issues](https://github.com/brandeis-consulting/abapgit-installation-kit/issues).
+Beta: feedback and bug reports are welcome as
+[GitHub issues](https://github.com/brandeis-consulting/abapgit-installation-kit/issues). Not affiliated with or
+endorsed by SAP SE or the abapGit project.
 
 ## Quickstart: install a project
 
@@ -20,22 +23,31 @@ project that ships an installation descriptor, e.g. the [ABAP Processing Center]
 3. **Start `ZAIK_INSTALL_AND_REPAIR`:** entry repository (e.g. `https://github.com/brandeis-consulting/abap-prc`),
    **Load**, your root package, your workbench request, F8. The test run changes nothing except its run log and
    lists every step.
-4. **Run it:** choose **Run all steps – including critical ones**, F8 again. Green = installed.
+4. **Run it:** read the rows marked critical in the test run (`GO NEEDED` in the summary). If you agree, choose
+   **Run all steps – including critical ones**, F8 again; otherwise choose **Run safe steps** and click the critical
+   rows you want. Green = installed; yellow = installed, read the yellow rows.
 
-Details: [Install a project](docs/install-a-project.md). Your own project: [Make your project installable](docs/make-your-project-installable.md).
+Details: [Install a project](docs/install-a-project.md). Your own project:
+[Make your project installable](docs/make-your-project-installable.md).
 
 ## Why
 
 abapGit installs one repository at a time. A real project is more: repositories that depend on each other, ABAP
 Cloud and Standard ABAP packages side by side, transport routes, release differences, and content abapGit cannot
-deliver – launchpad catalogs and apps, SU24 values. By hand that took hours: pulls in the right order, CDS views
-that stay inactive, packages with the wrong language version, a half-installed system after an interrupted run.
+deliver – launchpad catalogs and apps, SU24 values. By hand this means many manual steps: pulls in the right order,
+CDS views that stay inactive, packages with the wrong language version, a half-installed system after an
+interrupted run.
 
 - **One description, one run:** the project describes itself in a JSON installation descriptor; the kit brings the
-  system from whatever state it is in to that state – or back to clean.
-- **Test run first:** it changes nothing except the run log. Real runs use official APIs and record changes in your
-  request. Critical steps – deletions, direct table changes where SAP has no API, overwriting objects changed in
-  your system, roles and user assignments – run only with an explicit go.
+  system from whatever state it is in to that state – or removes it again.
+- **Test run first:** it changes nothing except the run log. Real runs use official APIs where SAP has one and
+  record object changes in your request; what is not transportable (jobs, logs, business catalog, user assignment,
+  direct table repairs) is named in its row. Critical steps – deleting objects or data, direct table changes where
+  SAP has no API, overwriting objects changed in your system, switching branches, installing a referenced project
+  with all its steps, roles and user assignments – run only with an explicit go. Safe steps may remove directory
+  and worklist entries of objects that no longer exist and install a missing tool of the kit. A real run needs
+  `S_DEVELOP` for the root package, direct table changes also `S_TABU_DIS` (`NO_AUTH_DEV`): see
+  [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
 - **Repairs instead of instructions:** known broken states are detected and fixed – [problems the kit solves](docs/problems-it-solves.md).
 - **Says what happened:** every run ends with a verdict and a run log, for a human and for an AI.
 
@@ -47,10 +59,12 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
 - **Root package:** you choose it for a new installation; for an installed project the kit proposes the root it is
   installed below. A missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a local root together
   with a request (`ROOT_LOCAL`) stops the run before anything is changed.
-- **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root package, installed
-  version (with branch and commit) and version on GitHub. A double click fills the screen with the settings of the last installation.
+- **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root
+  package, installed version (with branch and commit) and version on GitHub. A double click fills the screen with
+  the settings of the last installation.
 - **Install, update or repair** is one run; **Uninstall** removes the repositories in reverse order, with their
-  launchpad content, scheduled jobs and application logs. F1 on every field explains what happens.
+  launchpad content (catalog and role only when the whole project goes), scheduled jobs and application logs. F1 on
+  every field explains what happens.
 - **Update kit:** the kit compares itself with GitHub when the screen opens. An outdated kit locks the screen until
   you press **Update kit**: it pulls `$ZAIK` and its tools (`KIT_UPDATE`) and restarts. A job or `SUBMIT` on an old
   kit runs on and warns with `KIT_OUTDATED`.
@@ -60,17 +74,18 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
 Scripts, jobs and AI agents call the kit with `SUBMIT` and read the result by its run id from the run log:
 [call without the screen](docs/install-a-project.md#call-without-the-screen-submit-job-ai). `ZAIK_REGRESSION`
 installs, uninstalls or reinstalls a project as a background job for sandbox checks:
-[regression run](docs/install-a-project.md#regression-run).
+[regression run](docs/install-a-project.md#check-a-project-on-a-sandbox-regression-run).
 
 ## Limitations
 
-- Version 0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial (on-premise) only; S/4HANA 2023 is not
-  tested in this beta (0.2.0 was tested on 2023 and 2025). Other releases and private cloud systems are expected
-  to work but are not tested.
+- Version 0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial (on-premise) only; SAP S/4HANA 2023 is not
+  tested in this beta. Other releases and private cloud systems are expected to work but are not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
-- ATC runs with the system's default check variant. When it is missing or broken, the kit leaves ATC out
-  (`ATC NOT VERIFIED`, the run is yellow): set a valid default in transaction ATC.
+- The descriptor is read from branch `main` of the entry repository (or the branch of `P_BRANCH`); the
+  repositories are installed from `main` or the branch the descriptor names for them.
+- ATC runs with the system's default check variant. When it is missing or broken, the kit leaves ATC out (the
+  `VERIFY_ATC` row says `ATC NOT VERIFIED`, the run is yellow): set a valid default in transaction ATC.
 
 ## More
 
@@ -80,3 +95,8 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 - [Make your project installable](docs/make-your-project-installable.md) – steps and descriptor reference
 - [Private repositories](docs/private-repositories.md) – one-time setup per system
 - [Problems the kit solves](docs/problems-it-solves.md)
+
+## License and security
+
+[MIT](LICENSE), provided as is, without warranty. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
