@@ -7,37 +7,52 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 Tested on the SAP S/4HANA 2025 developer trial only. SAP S/4HANA 2023 is not tested in this beta – including the
 stack value `"2023"` of `packages[].stacks`.
 
+**Authorizations**
+* [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
+  `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (the
+  kit's own update and the abapGit user exit come before this check). A real uninstall and every step that changes
+  SAP tables directly also need `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from
+  `TDDAT` – on a standard system `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run
+  names what is missing (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop:
+  grant them to the user that runs the kit
+
 **Install and update**
-+ A real run needs `S_DEVELOP` (`OBJTYPE` `DEVC`, `ACTVT` `02`) for the root package, else it stops before any
-  change; steps that change SAP tables directly also need `S_TABU_DIS` (`ACTVT` `02` for the groups
-  of the tables, `STRW` and `&NC&`). A test run
-  names what is missing (`NO_AUTH_DEV`)
 + `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install the project from another branch, e.g. to test a change
   before it is merged – the descriptor is read from it, every repository is registered and pulled on it where it
   exists, else on its branch in the descriptor (default `main`). New critical step `REPO_BRANCH` switches an
   installed repository to the branch of the run, only with a go
-! With `P_BRANCH` the entry repository is pulled from that branch, at the commit its descriptor was read from (was:
-  from `main`)
-+ Descriptor key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases,
-  matched exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`) (kit 0.2
-  rejects the key)
-* Content of a package for another release is a warning (`RELEASE_OBJ`), deleted only with the go `S_GO = RELEASE_OBJ`
-  (was: a critical step of "Run all steps")
-* Descriptor names the language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap`
-  are still read with the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
+* [BREAKING] Content of a package for another release is a warning (`RELEASE_OBJ`), deleted only with the go
+  `S_GO = RELEASE_OBJ` (was: a critical step of "Run all steps"): a job that relied on `P_FULL` for it must add
+  `S_GO = RELEASE_OBJ`
+! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
+  non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
+  (in the safe step `REPO_MISSING`, needs `S_TABU_DIS`), registers the repository and creates them again after it
+  (`PKG_RECORD`)
+
+**Descriptor**
++ Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
+  exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`). Needs folder logic
+  FULL in the repository and works on the releases the kit maps (`SAP_BASIS` 7.55 to 7.58, 8.16, 8.17); on others
+  every package is installed (kit 0.2 rejects the key)
+* Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with
+  the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
 * [BREAKING] Repository and reference names longer than 40 characters are rejected: shorten them
 ! An optional repository with a name of 31 to 40 characters can be selected (was: cut to 30)
-
-+ Descriptor key `references[]`: another project with its own descriptor, installed by its own kit run
-  (`REF_PROJECT`, critical: its go runs all steps of that project) from `references[].branch`; key
-  `repositories[].branch`; `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`). Kit 0.2 rejects
-  `references` and `branch` and reads `NONE` as a package name
++ Key `references[]`: another project with its own descriptor, installed by its own kit run (`REF_PROJECT`,
+  critical: its go runs all steps of that project, its required repositories at the Fiori level Developer) from
+  `references[].branch`; a reference cycle stops with a red `REF_PROJECT` row. Key `repositories[].branch`;
+  `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`). Kit 0.2 rejects `references` and `branch` and
+  reads `NONE` as a package name
 + A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
-  never registered twice or deleted (`REPO_FOREIGN`)
+  never registered twice or deleted (`REPO_FOREIGN`), and left out of Fiori content moves, object checks, unit
+  tests and ATC
 
+**Tools**
 * [BREAKING] The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD_APP_DEPLOYER` in
   `$ZAFD`). The kit's tool update (`KIT_UPDATE`, also **Update kit**) uninstalls `$ZAFD`: change your own jobs,
   variants or `SUBMIT` calls of the deployer to `ZFAD_APP_DEPLOYER`
+* The kit reads its own descriptor from the branch its repository in `$ZAIK` is on; its tools follow that branch
+  where their repository has it, else `main`
 
 **Checks and uninstall**
 * Unit tests run for every installed repository of the project, ATC for the selected ones
@@ -53,9 +68,6 @@ stack value `"2023"` of `packages[].stacks`.
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project
-! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
-  non-transportable packages": the kit registers the repository first and creates subpackages that CTS wants with
-  recording after it (`PKG_RECORD`)
 ! A pull of objects locked in another open request stops with a red row that names the request (was: a dump in
   abapGit)
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
