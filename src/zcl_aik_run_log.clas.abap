@@ -198,6 +198,16 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
           EXIT.
         ENDIF.
       ENDLOOP.
+      " branch and commit: of the newest installation that brought the entry repository to a known
+      " state - a run that did not pull it records none (#111, quality K17)
+      IF ls_inst IS NOT INITIAL AND ls_inst-commit_sha IS INITIAL.
+        LOOP AT lt_runs INTO DATA(ls_sha) WHERE run_mode = 'INSTALL' AND commit_sha IS NOT INITIAL.
+          CHECK replace( val = to_lower( condense( CONV string( ls_sha-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+          ls_inst-branch     = ls_sha-branch.
+          ls_inst-commit_sha = ls_sha-commit_sha.
+          EXIT.
+        ENDLOOP.
+      ENDIF.
       " an uninstall that did not end red removed the project - unless it removed only some of its
       " repositories (Kit 0.3, grilling): then the project stays with the rest
       CHECK ls_inst IS NOT INITIAL.

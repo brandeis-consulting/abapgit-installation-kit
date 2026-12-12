@@ -1082,6 +1082,9 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_tools_error TYPE string.
     METHODS kit_tools RETURNING VALUE(rt) TYPE tt_tool.
     METHODS same_repo IMPORTING i_url1 TYPE csequence i_url2 TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! the entry repository is at the state the descriptor was read from: no open registration,
+    "! branch switch or pull of it in this run (#111)
+    METHODS entry_current RETURNING VALUE(r) TYPE abap_bool.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
     METHODS tool_old_package IMPORTING is_tool TYPE zcl_aik_descriptor=>ty_repository RETURNING VALUE(r) TYPE devclass.
@@ -7878,6 +7881,21 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD entry_current.
+    r = abap_true.
+    LOOP AT repo_catalog( ) INTO DATA(ls_repo).
+      CHECK same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true.
+      LOOP AT mt_issues INTO DATA(ls_issue)
+           WHERE obj_name = ls_repo-package AND status <> c_done
+             AND ( category = 'REPO_MISSING' OR category = 'REPO_BRANCH' OR category = 'REPO_PULL'
+                   OR category = 'REPO_TAKEOVER' OR category = 'REPO_ERROR' OR category = 'REPO_FOREIGN' ).
+        r = abap_false.
+        RETURN.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD pull_locks.
     " locks (TLOCK) of objects the repository delivers, held by another open request than P_TRKORR -
     " also of objects not in the system any more (deleted in an open request, e.g. by an uninstall)
@@ -10266,8 +10284,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  repos       = repo_flags( mt_repo_sel )
                                  git_dest    = p_gitdst
                                  version     = zcl_aik_descriptor=>gs-version
-                                 branch      = mv_desc_branch
-                                 commit_sha  = mv_desc_sha ).
+                                 " only what the system now has: not when the entry repository still waits
+                                 " for its branch switch or pull (#111, quality K17)
+                                 branch      = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_branch )
+                                 commit_sha  = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_sha ) ).
     " single abapGit messages already moved out of the list are saved as well (after the findings)
     DATA(lt_all) = it_before.
     APPEND LINES OF mt_issues TO lt_all.
