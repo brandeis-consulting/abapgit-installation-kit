@@ -18,7 +18,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              description      TYPE string,
              " years of the ABAP Platform releases the package is for, e.g. 2025; empty = every
              " release (#149). Not listed: not created, its folders not pulled
-             releases         TYPE string_table,
+             stacks           TYPE string_table,
            END OF ty_package,
            BEGIN OF ty_repository,
              name        TYPE string,
@@ -143,8 +143,8 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
     CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
-    "! Package of the descriptor relevant for the release of year I_YEAR (key releases, #149):
-    "! true when the package is not in the descriptor or names no releases
+    "! Package of the descriptor relevant for the release of year I_YEAR (key stacks, #149):
+    "! true when the package is not in the descriptor or names no stacks
     CLASS-METHODS relevant IMPORTING i_package TYPE csequence i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! AC (old abapCloud) -> '5', NAC (old standardAbap) -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
@@ -416,12 +416,22 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected AC or NAC|.
         RETURN.
       ENDIF.
-      " releases: the years of ABAP Platform releases the kit knows (#149)
-      LOOP AT ls_package-releases INTO DATA(lv_release).
-        DATA(lv_year) = condense( lv_release ).
+      " stacks (#149, Marcel 2026-12-12: „2023, 2025, BTP ABAP, public cloud s4“): the year of an ABAP
+      " Platform release the kit knows, BTP (BTP ABAP environment) or S4PC (S/4HANA Public Cloud).
+      " A NAC package (Standard ABAP) never goes to BTP or S4PC
+      LOOP AT ls_package-stacks INTO DATA(lv_stack).
+        DATA(lv_year) = to_upper( condense( lv_stack ) ).
+        IF lv_year = `BTP` OR lv_year = `S4PC`.
+          IF language_version( ls_package-language_version ) = `NAC`.
+            r = |package { ls_package-name }: stacks '{ lv_stack }' - a NAC package (Standard ABAP) cannot | &&
+                |go to BTP ABAP or S/4HANA Public Cloud|.
+            RETURN.
+          ENDIF.
+          CONTINUE.
+        ENDIF.
         IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
-          r = |package { ls_package-name }: releases '{ lv_release }' - expected the year of an ABAP Platform | &&
-              |release, e.g. "2023" or "2025"|.
+          r = |package { ls_package-name }: stacks '{ lv_stack }' - expected the year of an ABAP Platform | &&
+              |release (e.g. "2023", "2025"), "BTP" or "S4PC"|.
           RETURN.
         ENDIF.
       ENDLOOP.
@@ -558,11 +568,12 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
   METHOD relevant.
     r = abap_true.
     READ TABLE gs-packages INTO DATA(ls_package) WITH KEY name = to_upper( condense( CONV string( i_package ) ) ).
-    IF sy-subrc <> 0 OR ls_package-releases IS INITIAL OR i_year IS INITIAL.
+    IF sy-subrc <> 0 OR ls_package-stacks IS INITIAL OR i_year IS INITIAL.
       RETURN.
     ENDIF.
+    " the kit runs on ABAP Platform (on-premise, private cloud): its stack is the release year
     r = abap_false.
-    LOOP AT ls_package-releases INTO DATA(lv_release).
+    LOOP AT ls_package-stacks INTO DATA(lv_release).
       IF condense( lv_release ) = condense( CONV string( i_year ) ).
         r = abap_true.
         RETURN.

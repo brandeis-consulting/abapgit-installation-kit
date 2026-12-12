@@ -597,7 +597,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
-      " #149: folders of packages the descriptor marks for other releases (key releases), by folder name
+      " #149: folders of packages the descriptor marks for other releases (key stacks), by folder name
       " (folder logic FULL: folder = package name in lower case) - excluded like the _YYYY folders
       ( `FORM repo_exclude_remote_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
       ( `                                     it_names TYPE string_table iv_apply TYPE abap_bool` )
