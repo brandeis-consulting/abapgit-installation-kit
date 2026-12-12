@@ -72,11 +72,11 @@ or a package without name and parent or that is its own parent stops the run wit
 | --- | --- | --- | --- |
 | `schemaVersion` | number | required, `1` | Version of this format. |
 | `version` | string | – | Version of your project, e.g. `1.2.0`, at most 30 characters. Stored with every real installation and shown in **Installed projects** next to the version on GitHub: raise it with every release, so users see that an update is available. Needs kit 0.2 – older kits reject the key. |
-| `rootLanguageVersion` | string | `abapCloud` | Language version the chosen root package must have: `abapCloud` or `standardAbap`. |
+| `rootLanguageVersion` | string | `AC` | Language version the chosen root package must have: `AC` (ABAP for Cloud Development) or `NAC` (Standard ABAP). |
 | `uninstallable` | boolean | `true` | `false`: the screen offers no mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
 | `repositories` | array | required, at least one | The repositories of the project. |
 | `repositories[].name` | string | required | Name on the screen and in `S_REPO`; `dependsOn` refers to it. |
-| `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`; the kit always uses branch `main`. |
+| `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`; the kit uses branch `main`, or the branch in `P_BRANCH` where the repository has it (kit 0.3). |
 | `repositories[].package` | string | required | Package of the repository (abapGit starting folder `/src/`). |
 | `repositories[].optional` | boolean | `false` | Optional repositories are a check box on the screen; required ones are always installed. |
 | `repositories[].dependsOn` | array of names | empty | Repositories this one needs. The pull order is the descriptor order, except that a repository waits for those it depends on; an uninstall goes the reverse way. An uninstall that removes a repository also removes the ones that depend on it. |
@@ -84,16 +84,21 @@ or a package without name and parent or that is its own parent stops the run wit
 | `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed only for a package whose language version differs from its parent, or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
 | `packages[].parent` | string | required | `ROOT` for the root package the user chooses, or another package (e.g. a repository package or another entry of `packages`). |
-| `packages[].languageVersion` | string | `abapCloud` | `abapCloud` or `standardAbap`. |
+| `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. |
 | `packages[].description` | string | empty | Package short text. |
 | `packages[].releases` | array of years | empty = every release | The ABAP Platform releases the package is for, as years: `["2025"]`, `["2023", "2025"]`. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is removed as a critical step (`RELEASE_OBJ`). Kit 0.3 or later. |
-| `fioriAuthContent.abapCloud`, `.standardAbap` | string | empty | Packages for Fiori and authorization content per language version (the earlier key `manualContent` is still read). |
-| `templates.abapCloud`, `.standardAbap` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
+| `fioriAuthContent.AC`, `.NAC` | string | empty | Packages for Fiori and authorization content per language version (the earlier key `manualContent` is still read). |
+| `templates.AC`, `.NAC` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
 | `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |
 | `launchpad.catalogs[].titles[]` | `langu`, `title` | – | Catalog title per language (`E`, `D`, …). |
 | `launchpad.role`, `.roleDescription` | string | empty | Proposal for the PFCG role of the Fiori level **Basis**. |
 | `launchpad.businessCatalog` | string | empty | Proposal for the business catalog of the Fiori level **Basis**. |
 | `apps`, `jobCatalogs` | array | empty | Deployment data, see below. |
+
+**Names of the language versions (kit 0.3):** `AC` and `NAC`, in upper case. Kit 0.3 still reads the earlier
+names `abapCloud` and `standardAbap` (values and keys) and shows the hint row `DESC_OLDNAMES`; kit 0.2 knows only
+the earlier names and rejects `AC` / `NAC`. So rename them in your descriptor once your users have kit 0.3. An old
+and a new key for the same setting (e.g. `abapCloud` and `AC` in `fioriAuthContent`) is an error.
 
 `rootPackage` is no longer part of the format: the user chooses the root package. A descriptor that still names it
 is read, the key is ignored.
@@ -104,10 +109,10 @@ A short descriptor in the shape of the ABAP Processing Center:
 {
   "schemaVersion": 1,
   "version": "1.2.0",
-  "rootLanguageVersion": "abapCloud",
-  "fioriAuthContent": { "abapCloud": "ZABAP_PRC_FIORI_AUTH", "standardAbap": "ZABAP_PRC_FIORI_AUTH_NAC" },
+  "rootLanguageVersion": "AC",
+  "fioriAuthContent": { "AC": "ZABAP_PRC_FIORI_AUTH", "NAC": "ZABAP_PRC_FIORI_AUTH_NAC" },
   "packages": [
-    { "name": "ZABAP_PRC_NAC", "parent": "ZABAP_PROCESSING_CENTER", "languageVersion": "standardAbap",
+    { "name": "ZABAP_PRC_NAC", "parent": "ZABAP_PROCESSING_CENTER", "languageVersion": "NAC",
       "description": "ABAP-PRC: Core - Standard ABAP (on-premise only)" }
   ],
   "repositories": [
