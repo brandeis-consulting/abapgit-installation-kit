@@ -2342,7 +2342,7 @@ CLASS lcl_kit IMPLEMENTATION.
                         |Deletes their { lv_objects } objects with all data, scheduled jobs, application logs and Fiori content| &&
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
                         COND string( WHEN p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL
-                                          AND all_selected( ) = abap_true
+                                          AND lines( lt_names ) = lines( lt_repos )
                                      THEN `, then referenced projects no other project uses` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
