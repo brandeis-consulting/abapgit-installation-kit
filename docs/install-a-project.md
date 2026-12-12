@@ -14,7 +14,7 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
   package `$ZAIK` (report `ZAIK_INSTALL_AND_REPAIR` and its run log) – see the
   [quickstart](../README.md#quickstart-install-a-project). Its tools are listed in its own
   [descriptor](../installer/installation-descriptor.json): the kit itself in `$ZAIK` and the
-  [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) in `$ZAFD`, local packages below
+  [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) in `$ZFAD`, local packages below
   `$TMP`, never transported. A run installs a missing tool by itself (`KIT_UPDATE`); newer versions come with
   [Update kit](#update-the-kit). The installed projects do not depend on the tools.
 - A root package with the ABAP language version the project needs (its descriptor key `rootLanguageVersion`,

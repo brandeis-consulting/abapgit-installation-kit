@@ -21,6 +21,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 + A repository package that abapGit holds for another repository (other URL, offline ZIP) is skipped, never
   registered twice or deleted (`REPO_FOREIGN`)
 
++ The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD`); "Update kit" uninstalls the
+  old local package `$ZAFD`. The kit's tools follow the branch the kit is installed from, where they have it
+
 **Checks and uninstall**
 * Unit tests run for every installed repository of the project, ATC for the selected ones
 * ATC left out for a missing default check variant is `ATC NOT VERIFIED` – the run is yellow, not green

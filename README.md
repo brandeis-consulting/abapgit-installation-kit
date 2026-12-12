@@ -40,7 +40,7 @@ that stay inactive, packages with the wrong language version, a half-installed s
 - **Says what happened:** every run ends with a verdict and a run log, for a human and for an AI.
 
 Launchpad and SU24 content is deployed by the [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer),
-which the kit installs as a local tool in `$ZAFD` when it is missing.
+which the kit installs as a local tool in `$ZFAD` when it is missing.
 
 ## On the screen
 
