@@ -375,8 +375,11 @@ launchpad apps and job catalogs (SU24 values) of the removed repositories; the c
 role and the packages for Fiori and authorization content go only when no repository of the project stays
 installed: every repository is checked, or the unchecked ones are not installed (their package does not exist) or
 their package belongs to another abapGit repository (`REPO_FOREIGN`). On the screen a real uninstall asks for
-confirmation first and names the number of objects it deletes; a `SUBMIT` or job does not ask. A project whose
-installation descriptor says `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
+confirmation first and names the number of objects it deletes – with `P_UNREF` checked and references in the
+descriptor also that the referenced projects no other installed project uses go afterwards, each by its own run
+with all its repositories (without their names: the test run's `PLAN_WHAT` names them); a `SUBMIT` or job does
+not ask. A project whose installation descriptor says `"uninstallable": false` (for example the kit's own tools)
+has no mode Uninstall.
 
 **Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
 **Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
@@ -386,13 +389,23 @@ repository package of its descriptor exists) is uninstalled after your project i
 for its entry repository (critical step `UNINST_REF`, a child run in the run log with `PARENT_ID` = your run):
 without dialog, with all its uninstall steps, below the root package it is installed in, at your run's Fiori
 level, recorded in your requests ("Record changes in request", roles in the customizing request for roles); the
-child run passes the option on to that project's own references. A referenced project stays when another
-installed project names its entry repository in the `repositories` or `references` of its descriptor – a project
-in the run log whose last real run was an installation; a descriptor that cannot be read counts as naming it.
-Then a warning row `UNINST_REF_KEPT` names those projects. The test run plans the `UNINST_REF` rows (the child
-run starts only in the real run); while steps of your project are still open, the row only announces the later
-run, and the step itself comes in the round after your project is gone: **Run all steps** gives its go, with
-**Run safe steps** it waits for a click. Only a new installation brings the referenced project back.
+child run passes the option on to that project's own references. The child run gets no repository selection: it
+removes **every installed repository** of that project, its optional ones too (e.g. demos installed later with its
+own entry repository), although your installation installed only its required ones. It gets no `S_GO` either:
+usages of that project outside it stop the child run (`UNINST_USED` – your run's go is not passed on); then
+uninstall that project with its own entry repository. The `UNINST_REF` row shows the child run's result (its
+summary; red when the child run is red).
+
+A referenced project stays when another installed project names its entry repository in the `repositories` or
+`references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
+its descriptor exists – also a project an uninstall removed only in part. A project whose descriptor cannot be
+read counts as naming it while its last real run was an installation, no longer after an uninstall. Then a
+warning row `UNINST_REF_KEPT` names those projects. A reference that is not installed (no repository package of
+its descriptor exists) or whose own descriptor cannot be read gets no row and stays. The test run plans the
+`UNINST_REF` rows and names the referenced projects in `PLAN_WHAT` ("referenced project <NAME>"); the child run
+starts only in the real run. While steps of your project are still open, the row only announces the later run, and
+the step itself comes in the round after your project is gone: **Run all steps** gives its go, with **Run safe
+steps** it waits for a click. Only a new installation brings the referenced project back.
 
 **Run it:** first the test run, then **Run all steps – including critical ones**. Every uninstall step (`UNINST_*`)
 is critical: with **Run safe steps** nothing of the project is deleted, the steps wait for a click on their row.
@@ -404,7 +417,8 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content; further rounds remove
   the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
-  (`UNINST_AUTH`, `REPO_FOREIGN`). A click on a row runs that one step only – do not remove a project row by row.
+  (`UNINST_AUTH`, `REPO_FOREIGN`); a referenced project it lists (`P_UNREF`) goes by its child run, which
+  `UNINST_USED` can stop. A click on a row runs that one step only – do not remove a project row by row.
 - The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall.
 - **Business catalogs that use the project's apps** (`UNINST_LP_REF`, hint): business catalogs, also ones outside
   the project, reference apps of the project's catalog. After the uninstall they show nothing for these apps. A new

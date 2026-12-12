@@ -40,8 +40,22 @@ node abapgit-files.mjs selftest ../my-project [--types CLAS,DDLS] [--verbose] [-
 
 # all commands: --descriptor <file> = installation descriptor of the entry repository
 # (default <repo>/installer/installation-descriptor.json, optional)
-node abapgit-files.mjs serialize changes.json --repo ../my-project-demo --descriptor ../my-project/installer/installation-descriptor.json
+# serialize, deserialize: --root-package <PKG> = package of the starting folder
+node abapgit-files.mjs serialize changes.json --repo ../my-project-demo --root-package Z_MY_DEMO \
+  --descriptor ../my-project/installer/installation-descriptor.json
 ```
+
+Package of the starting folder (folder logic `FULL`): `serialize`, `deserialize` and the
+MCP server take it from the installation descriptor (`repositories[].package` of the
+entry whose `url` is the clone's `origin`, or of the only entry), as abapGit maps it.
+Without such an entry it is taken from the descriptor where unambiguous (parent of the
+descriptor packages that are first-level folders), so a new first-level package can
+name its real parent. `--root-package` (for `serialize` also `rootPackage` in the input
+JSON) or `--descriptor` turn this lookup off on the command line: without
+`--root-package` the package is then the common prefix of the first-level folder names,
+which is often not the real package ("package … not found"). So with `--descriptor` for
+a `FULL` repository also give `--root-package` (its `repositories[].package`), as in the
+example above. `selftest` always uses the common prefix.
 
 `serialize` prints what it did per object (`created` / `updated` / `unchanged` /
 `deleted`, files written, warnings). Exit code 0 = ok, 2 = input error (message on
@@ -90,12 +104,8 @@ Every tool call is a model turn that re-reads the whole context, so fewer calls
 save more than shorter results. `bindingType` of SRVB also accepts
 spellings such as `ODATA_V4_UI` or `OData V4 - UI`.
 
-Folder logic `FULL`: the package of the starting folder is the repository package
-of the installation descriptor (`repositories[].package` of the entry whose `url`
-is the clone's `origin`, or of the only entry), as abapGit maps it. Without such
-an entry it is taken from the descriptor where unambiguous (parent of the
-descriptor packages that are first-level folders), so a new first-level package
-can name its real parent.
+Folder logic `FULL`: the server finds the package of the starting folder as the
+command line does without `--root-package` (see [Usage](#usage)).
 
 Smoke test (temporary repo in the OS temp folder, also tests `commit_push`
 against a local bare remote): `node mcp-smoke.mjs [--keep]`.
@@ -347,5 +357,9 @@ is CRLF and the result is the same content in LF (git stores LF).
   system usually sets them; the system may still store a different value (e.g.
   a DDLS that was turned into a projection keeps `SOURCE_TYPE` `W`). Check
   `git diff` after abapGit serialized the object from the system once.
-- Folder logic `MIXED` is not supported. The root package name is inferred from
-  the first-level folders (`FULL`) or must be given with `--root-package`.
+- Folder logic `MIXED` is not supported. For `FULL` the package of the starting
+  folder comes from the installation descriptor (see [Usage](#usage)); with
+  `--descriptor`, in `selftest`, or when the descriptor names neither the
+  repository's package nor an unambiguous parent, it is the common prefix of the
+  first-level folder names – give it with `--root-package` then (`serialize`,
+  `deserialize`).

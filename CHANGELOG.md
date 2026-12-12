@@ -56,6 +56,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! An app on a service binding outside the project (e.g. an SAP demo service) gets its launchpad content when the
   project delivers its BSP application (`launchpadApp.bsp`); it goes on uninstall with the BSP's repository. Its
   `su24` is ignored: the binding's SU24 values stay with its owner (was: the app was skipped)
+! Several `apps[]` entries on one service binding (e.g. a list report and a custom page) each get their launchpad
+  content (was: only the first); the binding's `su24` is read from its first entry only
 + A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
   never registered twice or deleted (`REPO_FOREIGN`), and left out of Fiori content moves, object checks, unit
   tests and ATC
@@ -66,6 +68,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   variants or `SUBMIT` calls of the deployer to `ZFAD_APP_DEPLOYER`
 ! `tools/abapgit-files`: the descriptor's language versions `AC` and `NAC` are read (were taken as Standard ABAP,
   so a new ABAP Cloud package got no ABAP Cloud language version)
+! `tools/abapgit-files`: the command line (`serialize`, `deserialize`) finds the package of the starting folder of
+  a `FOLDER_LOGIC` `FULL` repository from the descriptor like the MCP server (was: "package … not found"), unless
+  `--root-package` or `--descriptor` is given
 * The kit reads its own descriptor from the branch its repository in `$ZAIK` is on; its tools follow that branch
   where their repository has it, else `main`
 
@@ -80,9 +85,12 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   The project stays in **Installed projects** with the repositories that are left
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
-  is gone (`UNINST_REF`, critical), at the run's Fiori level – only when no other installed project names it in its
-  `repositories` or `references` (else `UNINST_REF_KEPT`; an unreadable descriptor counts as naming it). Without
-  the option the references stay, as before
+  is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
+  too) – only when no other installed project names it in its `repositories` or `references` (else
+  `UNINST_REF_KEPT`; a project an uninstall removed only in part counts as installed, an unreadable descriptor
+  counts as naming it while that project's last real run was an installation). The child run gets no `S_GO`:
+  usages outside stop it (`UNINST_USED`). The test run's `PLAN_WHAT` names the referenced projects that go, the
+  confirmation says that they go. Without the option the references stay, as before
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
   names the objects that break, as the where-used index lists them (`UNINST_IGNORED`)

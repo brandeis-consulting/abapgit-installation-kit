@@ -116,9 +116,12 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   no other project uses** (`P_UNREF`, default off) and uninstalls the whole project: then each installed reference
   goes after your project by its own run of the kit (critical step `UNINST_REF`, all its uninstall steps) – only
   when no other installed project names its entry repository in its `repositories` or `references`, else it stays
-  (`UNINST_REF_KEPT`); see [Uninstall](install-a-project.md#uninstall). Otherwise uninstall a reference with its
-  own entry repository. The repositories of your descriptor go with your project, also those from other GitHub repositories – except a
-  package another abapGit repository holds (`REPO_FOREIGN`), which stays as it is.
+  (`UNINST_REF_KEPT`); see [Uninstall](install-a-project.md#uninstall). That run removes every installed
+  repository of the reference, its optional ones too (although `REF_PROJECT` installed only its required ones),
+  and usages of it outside stop that run (`UNINST_USED`: the go is not passed on). Without the option, or when that run
+  stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your project, also those
+  from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), which stays
+  as it is.
 
 ## Installation descriptor reference
 
@@ -232,12 +235,18 @@ A project that builds on another project and has a package for some releases onl
 
 ### Deployment data: apps and jobCatalogs
 
-What abapGit cannot deliver is described in the installation descriptor, one entry per object:
+What abapGit cannot deliver is described in the installation descriptor: one `jobCatalogs` entry per job catalog,
+one `apps` entry per app:
 
 | Key | Object (key field) | Describes |
 | --- | --- | --- |
 | `apps` | Service binding (`serviceBinding`) | `launchpadApp`: `catalog`, `semanticObject`, `action`, `ui5AppId`, `bsp`, `texts` (`langu`, `title`, `subtitle`); `su24`: SU24 values of the service group |
 | `jobCatalogs` | Application job catalog (`jobCatalog`) | `su24`: SU24 values of the job catalog |
+
+A service binding with several apps (e.g. a list report and a custom page on one service) has one `apps` entry per
+app, each with the same `serviceBinding`; every entry gets its launchpad content. The SU24 values of the binding
+are read from the first `apps` entry of that binding only – put `su24` there; the kit ignores `su24` in later
+entries of the same binding without a warning.
 
 `su24` has `object` (`G4BA` or `SAJC`), `name` and `authorizations` – per authorization object `object`, `okflag`
 and optional `fields` (`field`, `values`). `launchpadApp` is optional (an app with SU24 values only). The catalog of
