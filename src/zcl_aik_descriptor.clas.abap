@@ -266,7 +266,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     " #149: a year in stacks written as a JSON number (2023 instead of "2023") counts as the year
     DO 20 TIMES.
       DATA(lv_quoted) = replace( val  = lv_json
-                                 pcre = `("stacks"\s*:\s*\[[^\]]*?[\[,]\s*)(\d{4})(\s*[,\]])`
+                                 pcre = `("stacks"\s*:\s*\[(?:[^\]]*?,)?\s*)(\d{4})(\s*[,\]])`
                                  with = `$1"$2"$3` ).
       IF lv_quoted = lv_json.
         EXIT.
