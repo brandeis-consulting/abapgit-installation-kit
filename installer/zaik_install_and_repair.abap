@@ -2342,8 +2342,7 @@ CLASS lcl_kit IMPLEMENTATION.
                         |Deletes their { lv_objects } objects with all data, scheduled jobs, application logs and Fiori content| &&
                         COND string( WHEN p_lpdev = abap_false THEN ` incl. role` ) &&
                         COND string( WHEN p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL
-                                          AND lines( lt_names ) = lines( lt_repos )
-                                     THEN `, then referenced projects no other project uses` ) &&
+                                     THEN `; if the whole project goes, also referenced projects no other uses` ) &&
                         COND string( WHEN p_trkorr IS NOT INITIAL THEN |; recorded in request { p_trkorr }| ) &&
                         |. Not reversible.| &&
                         COND string( WHEN p_full = abap_false
@@ -3956,8 +3955,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `uninstall steps, at this run's Fiori level, request P_TRKORR (roles P_RLTRK); a child ` &&
                                  `run in the run log. Only when no other installed project names it. Reversible only by ` &&
                                  `a new installation.`
-      WHEN 'UNINST_REF_KEPT' THEN `Information: the referenced project stays installed - another installed project ` &&
-                                 `names its entry repository (repositories or references of its descriptor).`
+      WHEN 'UNINST_REF_KEPT' THEN `The referenced project stays installed (option P_UNREF): another installed project ` &&
+                                 `names its entry repository, its descriptor says uninstallable false, or only a part ` &&
+                                 `of this project is uninstalled - the row text names the reason.`
       WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
@@ -9315,6 +9315,13 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       CHECK lv_installed = abap_true.
+      " a project that says it is not uninstalled with the kit stays (its own run would stop: NO_UNINSTALL)
+      IF ls_desc-uninstallable = abap_false.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: its descriptor says uninstallable false| ).
+        CONTINUE.
+      ENDIF.
       DATA(lv_users) = reference_users( ls_ref-url ).
       IF lv_users IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
