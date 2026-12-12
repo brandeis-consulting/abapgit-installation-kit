@@ -15,14 +15,19 @@ Example: the descriptor of the
    `main`: the language version the root package must have, the repositories with their dependencies, the
    packages whose language version differs from their parent, the packages for Fiori and authorization content,
    and the version of your project – see the [reference](#installation-descriptor-reference) and
-   [how the kit treats your packages](#how-the-kit-treats-your-packages).
+   [how the kit treats your packages](#how-the-kit-treats-your-packages). The entry repository only has to hold the
+   descriptor; it is installed only if `repositories` lists it.
 3. **Add the deployment data** for what abapGit cannot deliver – keys `apps` and `jobCatalogs`, see
    [Deployment data](#deployment-data-apps-and-jobcatalogs). The kit creates launchpad apps and SU24 values after
    the pull and deletes them on uninstall.
 4. **Run the kit** with your entry repository as **Entry repository (GitHub)**. Before the descriptor is on
-   `main`, pass it as JSON: `SUBMIT zaik_install_and_repair WITH p_desc = <json> ...`.
+   `main`, run the kit with `P_BRANCH = '<your branch>'` (`SUBMIT`, kit 0.3: the descriptor and every repository
+   that has that branch are read from it), or pass the descriptor as JSON:
+   `SUBMIT zaik_install_and_repair WITH p_desc = <json> ...`.
 5. **Test it** with a test run, then a real installation and an uninstall in a sandbox system; the
-   [run log](install-a-project.md#run-log) shows every step.
+   [run log](install-a-project.md#read-the-run-log) shows every step. A correct test run shows your repositories in
+   the plan, a `REF_PROJECT` row and a child run for each reference it installs, and a `REPO_RELEASE` row for each package of
+   another release.
 6. **Tell your users:** link to [Install a project](install-a-project.md), name your entry repository and the
    language version of the root package. Private repositories need a one-time setup per system:
    [Private repositories](private-repositories.md).
@@ -33,7 +38,8 @@ Example: the descriptor of the
   enter it on the screen (`P_ALL`); for an installed project the kit proposes the root it is installed below. The
   kit never creates or changes it: a missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a
   local root with a request (`ROOT_LOCAL`) stops the run before anything is changed. The root is only the parent:
-  the kit creates and removes only the packages the descriptor names below it.
+  the kit creates and removes only the packages the descriptor names below it – or, with the parent `NONE`, as a
+  top package.
 - **No `rootPackage` key:** the descriptor names no root package. In `packages`, a package directly below the root
   has the parent `ROOT`. An older descriptor that still has `rootPackage` is read, the key is ignored with the hint
   `DESC_ROOT`; a package whose parent is that old root name is rejected – write `ROOT`.
@@ -54,44 +60,77 @@ Example: the descriptor of the
   delivers itself (in its files) stay where abapGit puts them.
 - **Without `fioriAuthContent`,** the kit stops when such content lies in a repository package (`FAC_MISSING`) and
   warns when the repositories contain service bindings.
-- **Packages for one release only** (e.g. code that needs ABAP Platform 2025): list them in `packages` with
-  `stacks`, e.g. `"stacks": ["2025"]`. On other releases the kit leaves them out – no package, no pull of their
-  folder. A package whose name ends with `_YYYY` (e.g. `_2025`) is treated as "this release or newer" without the key.
+- **Packages for some releases only** (e.g. code that runs only on ABAP Platform 2025): list the package in
+  `packages` with its `parent` (the repository package or a package below it) and `stacks`, e.g.
+  `"stacks": ["2025"]`. Each value is one release, matched exactly: `["2025"]` leaves the package out on 2023
+  **and on every release after 2025** – list every release the package is for. On other releases the kit does not
+  create the package and does not pull its folder (`REPO_RELEASE`). For "this release or newer" end the package
+  name with `_` and a release year instead (e.g. `_2025`, no `stacks`); with `stacks` as well, both rules apply.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
   delete them (`PKG_OBSOLETE`, critical).
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
   repositories.
 
+## Use another project (references)
+
+If your project needs another project that ships its own installation descriptor, list it in `references`
+instead of copying its repositories. The kit installs or updates it by its own run (critical step `REF_PROJECT`, a
+child run in the run log) before the repositories that name it in `dependsOn`.
+
+- The go for `REF_PROJECT` runs **every step of the other project's run, its critical ones too** (e.g.
+  `REPO_TAKEOVER`, `PKG_OBSOLETE`); the child's test run lists them first. Tell your users.
+- It goes below the root package the other project is installed in; without an installed copy below your user's
+  root package. Then both projects need the same `rootLanguageVersion`, else the child run stops (`ROOT_LANG`).
+- It is installed from `references[].branch` (default `main`), or from `P_BRANCH` where it has that branch.
+- An optional reference is installed only when `S_REPO` names it (`SUBMIT`, job): the screen has no check box for a
+  reference, and `dependsOn` does not select it. Make a reference your repositories need `"optional": false`.
+- An uninstall of your project never removes a reference.
+
 ## Installation descriptor reference
 
-JSON, keys in camelCase. The kit checks the file before it does anything: an unknown key (for example a typo), a
-value it does not know, a repository without name, package or GitHub URL, a `dependsOn` that names no repository,
-or a package without name and parent or that is its own parent stops the run with a message that names it.
+JSON, keys in camelCase. The kit checks the file before it does anything and stops the run with a message that
+names the entry when:
+
+- a key name is unknown anywhere in the format (for example a typo). The kit does not check that a key stands in
+  the right place: a key of another entry type (e.g. `stacks` on a repository) is ignored;
+- `schemaVersion` is not `1`, or `repositories` is empty;
+- `rootLanguageVersion` or a `languageVersion` is not `AC` or `NAC`;
+- `uninstallable` is not `true` or `false` without quotes;
+- a repository lacks `name` or `package`, its `url` is not `https://github.com/<owner>/<repository>`, or its name
+  is longer than 40 characters;
+- a `dependsOn` names neither a repository nor a reference;
+- a reference lacks `name` or `url`, its URL is not a GitHub repository URL, its name is longer than 40
+  characters, or it is also a repository (same name or URL);
+- a package lacks `name` or `parent`, is its own parent, has the old `rootPackage` as parent, or has a `stacks`
+  value that is not allowed;
+- the same setting has an old and a new key (e.g. `abapCloud` and `AC` in `fioriAuthContent`).
 
 | Key | Type | Required / default | Meaning |
 | --- | --- | --- | --- |
 | `schemaVersion` | number | required, `1` | Version of this format. |
-| `version` | string | – | Version of your project, e.g. `1.2.0`, at most 30 characters. Stored with every real installation and shown in **Installed projects** next to the version on GitHub: raise it with every release, so users see that an update is available. Needs kit 0.2 – older kits reject the key. |
+| `version` | string | – | Version of your project, e.g. `1.2.0`, at most 30 characters (longer values are cut). Stored with every real installation and shown in **Installed projects** next to the version on GitHub: raise it with every release, so users see that an update is available. Needs kit 0.2 – older kits reject the key. |
 | `rootLanguageVersion` | string | `AC` | Language version the chosen root package must have: `AC` (ABAP for Cloud Development) or `NAC` (Standard ABAP). |
 | `uninstallable` | boolean | `true` | `false`: the screen offers no mode Uninstall, and a call with `P_UNINST` stops (`NO_UNINSTALL`) before anything is checked or changed. |
 | `repositories` | array | required, at least one | The repositories of the project. |
-| `repositories[].name` | string | required | Name on the screen and in `S_REPO`; `dependsOn` refers to it. |
-| `repositories[].url` | string | required | `https://github.com/<owner>/<repository>`; the kit uses branch `main`, or the branch in `P_BRANCH` where the repository has it (kit 0.3). |
+| `repositories[].name` | string | required | Name on the screen and in `S_REPO`, at most 40 characters; `dependsOn` refers to it. |
+| `repositories[].url` | string | required | `https://github.com/<owner>/<repository>` (no `.git`, no trailing slash). |
 | `repositories[].package` | string | required | Package of the repository (abapGit starting folder `/src/`). |
 | `repositories[].optional` | boolean | `false` | Optional repositories are a check box on the screen; required ones are always installed. |
-| `repositories[].dependsOn` | array of names | empty | Repositories this one needs. The pull order is the descriptor order, except that a repository waits for those it depends on; an uninstall goes the reverse way. An uninstall that removes a repository also removes the ones that depend on it. |
+| `repositories[].dependsOn` | array of names | empty | Repositories or references this one needs, names exactly as in `name` (case counts). The pull order is the descriptor order, except that a repository waits for those it depends on; an uninstall goes the reverse way. An uninstall that removes a repository also removes the ones that depend on it. |
 | `repositories[].description` | string | empty | Text next to the check box. |
-| `repositories[].branch` | string | `main` | Branch the repository is installed from, e.g. `ABAP-platform-2025` of an SAP sample. `P_BRANCH` still wins where the repository has that branch. Kit 0.3 or later. |
-| `references` | array | empty | Other projects with their own installation descriptor (e.g. ABAP-PRC in a demo set). Each is installed or updated by its own run of the kit (critical step `REF_PROJECT`, a child run in the run log), below the root package it is installed in, else below the chosen root. An uninstall of your project never removes a reference. Kit 0.3 or later. |
-| `references[].name`, `.url` | string | required | Name (`dependsOn` of a repository may name it) and the entry repository `https://github.com/<owner>/<repository>` of the other project. |
-| `references[].branch`, `.optional`, `.description` | | `main`, `false`, empty | As for `repositories`; an optional reference is installed when `S_REPO` names it. |
-| `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed only for a package whose language version differs from its parent, or to give a repository package another parent. |
+| `repositories[].branch` | string | `main` | Branch the repository is installed from, e.g. `release-2025`. `P_BRANCH` of a run wins where the repository has that branch. Kit 0.3 or later. |
+| `references` | array | empty | Other projects with their own installation descriptor, see [Use another project](#use-another-project-references). Kit 0.3 or later. |
+| `references[].name`, `.url` | string | required | Name, at most 40 characters (`dependsOn` of a repository may name it), and the entry repository `https://github.com/<owner>/<repository>` of the other project. |
+| `references[].branch` | string | `main` | Branch the other project's descriptor is read from and the project is installed from; `P_BRANCH` wins where it has that branch. |
+| `references[].optional` | boolean | `false` | `false`: installed with every run; `true`: installed only when `S_REPO` names it (no check box on the screen). |
+| `references[].description` | string | empty | Free text; kit 0.3 does not show it. |
+| `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed for a package whose language version differs from its parent, a package for some releases only (`stacks`), a top package without parent (`NONE`), or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, kit 0.3), or another package (e.g. a repository package or another entry of `packages`). |
+| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. |
 | `packages[].description` | string | empty | Package short text. |
-| `packages[].stacks` | array | empty = every stack | The stacks the package is for: `"2023"`, `"2025"` – the ABAP release of an on-premise **or private cloud** system (SAP S/4HANA including Private Cloud Edition, SAP BW/4HANA, ABAP Platform) – or `"CLOUD"` (SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition: the same ABAP Cloud stack), e.g. `["2025"]`. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |
-| `fioriAuthContent.AC`, `.NAC` | string | empty | Packages for Fiori and authorization content per language version (the earlier key `manualContent` is still read). |
+| `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system the kit runs on, a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |
+| `fioriAuthContent.AC`, `.NAC` | string | empty | Packages for Fiori and authorization content per language version. The earlier key `manualContent` is still read, but only when `fioriAuthContent` is missing. |
 | `templates.AC`, `.NAC` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
 | `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |
 | `launchpad.catalogs[].titles[]` | `langu`, `title` | – | Catalog title per language (`E`, `D`, …). |
@@ -99,10 +138,10 @@ or a package without name and parent or that is its own parent stops the run wit
 | `launchpad.businessCatalog` | string | empty | Proposal for the business catalog of the Fiori level **Basis**. |
 | `apps`, `jobCatalogs` | array | empty | Deployment data, see below. |
 
-**Names of the language versions (kit 0.3):** `AC` and `NAC`, in upper case. Kit 0.3 still reads the earlier
-names `abapCloud` and `standardAbap` (values and keys) and shows the hint row `DESC_OLDNAMES`; kit 0.2 knows only
-the earlier names and rejects `AC` / `NAC`. So rename them in your descriptor once your users have kit 0.3. An old
-and a new key for the same setting (e.g. `abapCloud` and `AC` in `fioriAuthContent`) is an error.
+**Names of the language versions (kit 0.3):** `AC` and `NAC` (write them in upper case). Kit 0.3 still reads the
+earlier names `abapCloud` and `standardAbap` (values and keys) and shows the hint row `DESC_OLDNAMES`; kit 0.2
+knows only the earlier names and rejects `AC` / `NAC`. So rename them in your descriptor once your users have
+kit 0.3. An old and a new key for the same setting (e.g. `abapCloud` and `AC` in `fioriAuthContent`) is an error.
 
 `rootPackage` is no longer part of the format: the user chooses the root package. A descriptor that still names it
 is read, the key is ignored.
@@ -131,6 +170,27 @@ A short descriptor in the shape of the ABAP Processing Center:
     "roleDescription": "ABAP Processing Center",
     "businessCatalog": "ZBC_ABAP_PROCESSING_CENTER"
   }
+}
+```
+
+A project that builds on another project and has a package for some releases only (names are examples):
+
+```json
+{
+  "schemaVersion": 1,
+  "version": "0.1.0",
+  "rootLanguageVersion": "AC",
+  "packages": [
+    { "name": "Z_MY_DEMO_2025", "parent": "Z_MY_DEMO", "stacks": ["2025"],
+      "description": "My demo: code for ABAP Platform 2025 only" }
+  ],
+  "references": [
+    { "name": "ABAP Processing Center", "url": "https://github.com/brandeis-consulting/abap-prc", "optional": false }
+  ],
+  "repositories": [
+    { "name": "Demo", "url": "https://github.com/<owner>/<my-demo>", "package": "Z_MY_DEMO",
+      "dependsOn": ["ABAP Processing Center"] }
+  ]
 }
 ```
 
@@ -180,4 +240,5 @@ catalog exists below the root package. Example:
 ```
 
 The kit creates this content after the pull, once the service binding or job catalog exists below the root
-package, and deletes it on uninstall.
+package, and deletes it on uninstall. Check: after a real installation the plan rows of the result list show the
+apps and job catalogs, and the launchpad app opens.
