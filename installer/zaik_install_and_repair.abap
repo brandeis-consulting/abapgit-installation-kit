@@ -3935,6 +3935,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Not transported; reversible: delete the class in SE24.`
       WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
                                  `package cannot be transported. Choose a transportable root package, or run without request.`
+      WHEN 'ROOT_IN_PROJECT' THEN `Stop: the chosen root package is itself a package of the installation descriptor ` &&
+                                 `(packages, a repository package or fioriAuthContent). The root is only the parent of ` &&
+                                 `the project's packages; choose or create the package above them. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL); an uninstall ` &&
                                  `sees only the chosen tree. To keep them where they are, choose their root (F4).`
@@ -5863,6 +5866,29 @@ CLASS lcl_kit IMPLEMENTATION.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |No root package chosen: enter the root package (P_ALL, F4) - an existing package with | &&
                     |{ lv_text }, below which the project's packages are created| ).
+      RETURN.
+    ENDIF.
+    " the root is the parent of the project's packages, never one of them (it would become its own
+    " superpackage: the real run stops half-way with PKG_PARENT)
+    DATA(lv_own) = ``.
+    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_own_pkg) WHERE name IS NOT INITIAL.
+      IF to_upper( condense( ls_own_pkg-name ) ) = p_all.
+        lv_own = `packages`.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_own_repo) WHERE package IS NOT INITIAL.
+      IF to_upper( condense( ls_own_repo-package ) ) = p_all.
+        lv_own = |repository { ls_own_repo-name }|.
+      ENDIF.
+    ENDLOOP.
+    IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = p_all
+       OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = p_all.
+      lv_own = `fioriAuthContent`.
+    ENDIF.
+    IF lv_own IS NOT INITIAL.
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_PROJECT' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose the | &&
+                    |package above the project's packages as root (P_ALL), e.g. a new { p_all }_ALL with { lv_text }| ).
       RETURN.
     ENDIF.
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
