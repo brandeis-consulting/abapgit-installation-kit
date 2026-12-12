@@ -107,20 +107,20 @@ against a local bare remote): `node mcp-smoke.mjs [--keep]`.
   "objects": [
     {
       "type": "CLAS",
-      "name": "ZCL_PRC_EXAMPLE",
-      "package": "ZABAP_PRC_RUN_APP",
+      "name": "ZCL_MY_EXAMPLE",
+      "package": "Z_MY_PACKAGE",
       "description": "Example class",
       "descriptionDe": "Beispielklasse",
-      "source": "CLASS zcl_prc_example DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\nENDCLASS.\n\nCLASS zcl_prc_example IMPLEMENTATION.\nENDCLASS.",
+      "source": "CLASS zcl_my_example DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\nENDCLASS.\n\nCLASS zcl_my_example IMPLEMENTATION.\nENDCLASS.",
       "testclasses": "CLASS ltc_test DEFINITION FINAL FOR TESTING DURATION SHORT RISK LEVEL HARMLESS.\n ...",
       "localsImp": "..."
     },
     {
       "type": "DDLS",
-      "name": "ZI_PRC_EXAMPLE",
-      "package": "ZABAP_PRC_RUN_APP",
+      "name": "ZI_MY_EXAMPLE",
+      "package": "Z_MY_PACKAGE",
       "description": "Example view",
-      "source": "@AccessControl.authorizationCheck: #NOT_REQUIRED\n@EndUserText.label: 'Example view'\ndefine view entity ZI_PRC_Example\n  as select from zprc_run\n{\n  key uuid as UUID\n}"
+      "source": "@AccessControl.authorizationCheck: #NOT_REQUIRED\n@EndUserText.label: 'Example view'\ndefine view entity ZI_My_Example\n  as select from zmy_table\n{\n  key uuid as UUID\n}"
     }
   ]
 }
@@ -174,7 +174,7 @@ A bare array or a single object is accepted as well. Rules:
 | DTEL | - | `description`, `domain` or `dataType` + `length` [+ `decimals`], `labels` (`short`, `medium`, `long`, `heading`) | label lengths 10/20/40/55 |
 | DOMA | - | `description`, `dataType`, `length`, `decimals`, `outputLength`, `lowercase`, `values` (`[["ST","Started"], ...]`) | |
 | MSAG | - | `description`, `messages` (`{"001": "Text &1"}`) | |
-| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives `AC` (or the older `abapCloud`) for the package or its nearest listed ancestor; the root package counts only in a descriptor with the old key `rootPackage` (its `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
+| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives `AC` (or the older `abapCloud`) for the package or its nearest listed ancestor with a `languageVersion` (see [ABAP language version](#abap-language-version)); the root package counts only in a descriptor with the old key `rootPackage` (its `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
 | TABL | - | `description`, `fields`, `tableCategory`, `deliveryClass`, `dataMaintenance`, `enhancementCategory`, `dataClass`, `authorizationGroup` | see [TABL](#tabl) |
 | SRVB | - | `description`, `serviceDefinition`, `bindingType`, `serviceVersion`, `published` | see [SRVB](#srvb) |
 | any other | - | `xml`, `files`; `description` for SUSO | nothing - give the full `xml` |
@@ -194,8 +194,11 @@ input sets `abapLanguageVersion`, a new object gets, in this order:
 2. the installation descriptor (`installer/installation-descriptor.json`, or
    `--descriptor`): `packages[].languageVersion` of the package or of its nearest
    listed ancestor (`AC` or the older `abapCloud` = cloud, anything else =
-   standard). The descriptor lists only packages that differ from their parent,
-   so a sub-package inherits. The root package (parent `ROOT`) gives a value only
+   standard). A listed package without `languageVersion` is skipped and the
+   tool goes on to its next listed ancestor. The kit does not: it creates a
+   listed package without `languageVersion` as ABAP Cloud (`AC`), whatever its
+   parent is. Give `languageVersion` explicitly for every listed package, so the
+   tool and the kit agree. The root package (parent `ROOT`) gives a value only
    in a descriptor with the old key `rootPackage`; without it a package with no
    listed ancestor gets nothing from the descriptor;
 3. the existing objects in the same package folder (majority; a tie is an error);
@@ -211,7 +214,7 @@ would give.
 ### TABL
 
 ```json
-{ "type": "TABL", "name": "ZPRB_WFRQ", "package": "ZABAP_PRC_PENDING_WORKFLOW",
+{ "type": "TABL", "name": "ZMY_REQUEST", "package": "Z_MY_PACKAGE",
   "description": "Approval request",
   "fields": [
     { "name": "client", "key": true, "type": "abap.clnt" },
@@ -248,8 +251,8 @@ would give.
 ### SRVB
 
 ```json
-{ "type": "SRVB", "name": "ZUI_PRB_WF_APPR_O4", "package": "ZABAP_PRC_PENDING_WORKFLOW",
-  "description": "Approval Requests", "serviceDefinition": "ZUI_PRB_WF_APPR_O4" }
+{ "type": "SRVB", "name": "ZUI_MY_REQUEST_O4", "package": "Z_MY_PACKAGE",
+  "description": "Approval Requests", "serviceDefinition": "ZUI_MY_REQUEST_O4" }
 ```
 
 - `bindingType`: `odataV4Ui` (default), `odataV4WebApi`, `odataV2Ui`,
@@ -276,10 +279,10 @@ The `xml` key mirrors the abapGit XML below `<asx:values>`:
 Example - raw form of a transparent table (fallback; normally use `fields`):
 
 ```json
-{ "type": "TABL", "name": "ZPRC_EXAMPLE", "package": "ZABAP_PRC_RUN_APP", "xml": {
-  "DD02V": { "TABNAME": "ZPRC_EXAMPLE", "DDLANGUAGE": "E", "TABCLASS": "TRANSP", "CLIDEP": "X",
+{ "type": "TABL", "name": "ZMY_EXAMPLE", "package": "Z_MY_PACKAGE", "xml": {
+  "DD02V": { "TABNAME": "ZMY_EXAMPLE", "DDLANGUAGE": "E", "TABCLASS": "TRANSP", "CLIDEP": "X",
              "DDTEXT": "Example", "MASTERLANG": "E", "CONTFLAG": "A", "EXCLASS": "1", "ABAP_LANGUAGE_VERSION": "5" },
-  "DD09L": { "TABNAME": "ZPRC_EXAMPLE", "AS4LOCAL": "A", "TABKAT": "0", "TABART": "APPL0", "BUFALLOW": "N" },
+  "DD09L": { "TABNAME": "ZMY_EXAMPLE", "AS4LOCAL": "A", "TABKAT": "0", "TABART": "APPL0", "BUFALLOW": "N" },
   "DD03P_TABLE": { "DD03P[]": [
     { "FIELDNAME": "CLIENT", "KEYFLAG": "X", "ADMINFIELD": "0", "INTTYPE": "C", "INTLEN": "000006", "NOTNULL": "X", "DATATYPE": "CLNT", "LENG": "000003", "MASK": "  CLNT" },
     { "FIELDNAME": "UUID", "KEYFLAG": "X", "ROLLNAME": "SYSUUID_X16", "ADMINFIELD": "0", "NOTNULL": "X", "COMPTYPE": "E" } ] },

@@ -58,8 +58,9 @@ interrupted run.
   sources without directory entry) and repair them there. After a pull or uninstall every real run clears the
   gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models) and recalculates the UI5 app index
   of the project's apps – no objects change; the first service calls afterwards are slower. A real run needs
-  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`); an uninstall and
-  the direct table changes also `S_TABU_DIS` (`ACTVT` = `02`, `DICBERCLS` = the groups of `TADIR`, `DD02L`,
+  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`); an uninstall,
+  the direct table changes and the deletion of empty subpackages before a registration (`REPO_MISSING`) also
+  `S_TABU_DIS` (`ACTVT` = `02`, `DICBERCLS` = the groups of `TADIR`, `DD02L`,
   `DDDDLSRC` and `&NC&`), both checked by the kit (`NO_AUTH_DEV`): see
   [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
 - **Repairs instead of instructions:** known broken states are detected and fixed – [problems the kit solves](docs/problems-it-solves.md).

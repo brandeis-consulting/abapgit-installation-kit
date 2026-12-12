@@ -30,7 +30,11 @@ stack value `"2023"` of `packages[].stacks`.
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
   (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`), registers the repository and
-  creates them again after it (`PKG_RECORD`)
+  creates them again after it (`PKG_RECORD`). When it cannot delete them (a subpackage with objects, or no
+  `S_TABU_DIS`), the registration fails and the row names the packages with change recording and the remedy: delete
+  the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
+  again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
+  registered yet: register it first (`REPO_MISSING`), then run again
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched

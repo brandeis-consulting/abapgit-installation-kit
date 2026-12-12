@@ -101,6 +101,8 @@ does not check them in advance.
 | Always (Developer) | developer key | – | Changing repository objects: the key of your user, registered in SSCR (asked at your first change in SE38 or ADT) |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall `06`) | Launchpad content – checked in advance by the app deployer |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance; none for an app on a service binding outside the project |
+| Always (Developer), when the kit installs or updates its tools | `S_DEVELOP` | `DEVCLASS` = the kit's local packages `$ZAIK` and `$ZFAD`, on a system with kit 0.2 also `$ZAFD`; `OBJTYPE` = `DEVC` and the object types of the kit and the app deployer; `ACTVT` = `01`, `02`, `06`, `07` | The kit's tools (`KIT_UPDATE`, **Update kit**): create the local package, register and pull it with abapGit, uninstall the old `$ZAFD` – SAP's checks when the step runs, not the kit's |
+| Private repositories only | `S_DEVELOP` | `DEVCLASS` = `$TMP`, `OBJTYPE` = `CLAS`, `ACTVT` = `01`, `02`, `07` | The abapGit user exit `ZCL_ABAPGIT_USER_EXIT` (`GIT_EXIT`), created once – SAP's checks when the step runs, not the kit's |
 | Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
 | Basis | `S_TRANSPRT` | `TTYPE` = `CUST`, `TASK`; `ACTVT` = `01`, `02` | Recording the role in the customizing request for roles (`P_RLTRK`) – SAP's check, only when a request is entered |
 | Basis | PFCG's objects for menu entries and values | – | Checked by PFCG when the role is changed, not in advance; the objects and values are not listed here |
@@ -192,8 +194,9 @@ change recording that block abapGit's registration of a repository (`REPO_MISSIN
 and install a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers
-there (for example `ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`, `LOCK_ORPHAN`; the critical `LANG_DASH`,
-`DRAFT_NOTADIR` and `G4BA_NOHASH` only with a go).
+there (for example `ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`; the critical `LANG_DASH`, `DRAFT_NOTADIR` and
+`G4BA_NOHASH` only with a go). A lock in a request that holds no entry for the object (`LOCK_ORPHAN`) is only
+reported, not repaired: release that request yourself.
 
 **Not a step you choose:** after a pull or an uninstall of objects, every real run – also with **Run safe steps** –
 clears the gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models and proxies, not only the
