@@ -3033,8 +3033,16 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD all_selected.
+    " an uninstall takes the whole project when every repository that stays unselected is not
+    " installed: no package of its own, or a package held for another repository (foreign - never the
+    " project's, it keeps nothing of the root content)
     r = abap_true.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
+      IF p_uninst = abap_true AND ls_repo-package IS NOT INITIAL
+         AND ( package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_false
+               OR repo_foreign( to_upper( ls_repo-package ) ) IS NOT INITIAL ).
+        CONTINUE.
+      ENDIF.
       IF NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
         r = abap_false.
         RETURN.
@@ -9067,13 +9075,15 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND LINES OF ls_repo-depends TO lt_waiting.
     ENDLOOP.
 
-    " rest of the root tree (Fiori and authorization content): only when all repositories go and are gone
+    " rest of the root tree (Fiori and authorization content): only when no repository of the project
+    " stays installed - the selected ones go, an unselected one is not installed (no package of its
+    " own; a foreign one is never the project's and keeps nothing of the root content)
     CHECK all_selected( ) = abap_true.
     " ... and none still waits or is stopped (a repository that stays installed keeps the root content)
     LOOP AT mt_issues TRANSPORTING NO FIELDS
          WHERE kind = c_uninst AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING'
             OR category = 'UNINST_LOCKED' OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN'
-            OR category = 'UNINST_USED' OR category = 'REPO_FOREIGN' ).
+            OR category = 'UNINST_USED' ).
       RETURN.
     ENDLOOP.
     CHECK package_exists( p_all ) = abap_true.
