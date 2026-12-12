@@ -8948,7 +8948,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " a package another abapGit repository holds is not the project's: never pulled, registered a
     " second time, moved or deleted by the kit (quality tc-aik-kit-03 6.2; /DMO on the trials: SAP's
     " own registration, or an offline ZIP import). The same repository under another owner name
-    " (GitHub forwards a moved repository, e.g. SAP -> SAP-samples) is the project's: REPO_URL hint
+    " (GitHub forwards a moved repository, e.g. SAP -> SAP-samples) is foreign too: someone else
+    " registered it, the kit never takes it over (#150 K9)
     DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
     LOOP AT mt_foreign INTO DATA(lv_cached).
       SPLIT lv_cached AT '|' INTO DATA(lv_cached_pkg) DATA(lv_cached_reason).
@@ -8970,9 +8971,14 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_found = abap_true.
         DATA(lv_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
         DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
-        IF lv_have <> lv_want
-           AND replace( val = lv_have pcre = `^.*/` with = `` ) <> replace( val = lv_want pcre = `^.*/` with = `` ).
-          r = |registered in abapGit for { lv_url }|.
+        " the same repository under another owner (GitHub forwards SAP -> SAP-samples) is a registration
+        " someone else made - e.g. SAP's own /DMO on a trial: left as it is, never taken over or moved
+        " (Marcel, #150: „Bei den SAP repos ist nur alles bis zum backend da“; no takeover of SAP content)
+        IF lv_have <> lv_want.
+          r = COND #( WHEN replace( val = lv_have pcre = `^.*/` with = `` ) = replace( val = lv_want pcre = `^.*/` with = `` )
+                      THEN |registered in abapGit for { lv_url } (the same repository under another owner: | &&
+                           |installed by someone else)|
+                      ELSE |registered in abapGit for { lv_url }| ).
         ENDIF.
       ELSEIF lv_error IS INITIAL.
         PERFORM repo_offline IN PROGRAM (lv_pool) USING lv_devclass CHANGING lv_found lv_error.
