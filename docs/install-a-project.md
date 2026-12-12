@@ -81,7 +81,12 @@ group you set by hand is still set.
 
 **Direct table changes** (need `S_TABU_DIS` as above):
 
-- `LANG_DASH` (critical) – sets the ABAP language version in tables `DD02L` and `DDDDLSRC`.
+- `LANG_DASH` (critical) – a table or CDS view with language version `-` (abapGit "Ignore") cannot be activated
+  or deleted. The step writes the value of the hidden parameter `P_LANGV` (default `5` = ABAP for Cloud
+  Development) into the language version in tables `DD02L` and `DDDDLSRC`, for every such row of the project's
+  object names it finds – also in Standard ABAP packages and outside the root package. The row's action names the
+  value (`Set language version '5'`): check it before you give the go. Not transported by itself: activate the
+  object afterwards so that a request carries it.
 - `DRAFT_NOTADIR`, `G4BA_NOHASH` (critical) – delete the rows of a source without directory entry, or of a service
   group without hash, from their tables.
 - `TADIR_DELFLAG` (critical) – clears a deletion flag in `TADIR`.
@@ -541,7 +546,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_BRANCH` | – | Install the project from another branch, e.g. to test a change before it is merged: the descriptor is read from it, and every repository is registered and pulled on it where GitHub has it, else on its branch in the descriptor (`repositories[].branch`, default `main`). An installed repository on another branch is switched only with a go (`REPO_BRANCH`, critical). Empty = the descriptor's branch, which also brings a repository back from another branch |
 
 The report has further hidden parameters for the kit's own use (tool update, the app deployer's role, business
-catalog and user, language version repairs) and for the object set of the checks (`S_ROOT`, `S_PREF`, `P_TARGET`).
+catalog and user, language version repairs, child runs) and for the object set of the checks (`S_ROOT`, `S_PREF`, `P_TARGET`).
 The report's source describes them (comments at their declarations, help texts in method `SHOW_HELP`). These
 matter when you decide who may call the kit with `SUBMIT`:
 
@@ -560,6 +565,11 @@ matter when you decide who may call the kit with `SUBMIT`:
   repository is pulled into which package. The kit's `S_DEVELOP` check does not cover it (it is for the root
   package only); only the checks of SAP and abapGit protect it. With `P_KITUPD` = space a run installs no missing
   tool.
+- `P_LANGV` (default `5` = ABAP for Cloud Development) is the language version the critical `LANG_DASH` step
+  writes directly into `DD02L` and `DDDDLSRC` (see the direct table changes above).
+- `P_PARENT` (run id of a calling run) marks a child run, as for a referenced project (`REF_PROJECT`): a run of
+  the same user whose parent run is still open in the run log (`ZAIK_RUN`) is not stopped by the
+  one-run-per-system lock (`KIT_RUNNING`), so two runs of that user work on the system at once.
 
 ## Check a project on a sandbox (regression run)
 

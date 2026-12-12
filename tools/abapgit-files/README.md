@@ -80,7 +80,7 @@ Registration in a project `.mcp.json`:
 }
 ```
 
-The tool schemas are kept small on purpose (about 2 300 characters for all five):
+The tool schemas are kept small on purpose (about 3 600 characters for all five):
 they are part of the agent's context on every call. The per-type keys are listed
 in this README; error messages name the wrong key or missing value.
 
