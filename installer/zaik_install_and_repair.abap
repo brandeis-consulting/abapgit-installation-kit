@@ -867,6 +867,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
     DATA mt_branch     TYPE string_table.  " cache of BRANCH_FOR: <repository URL>|<branch>
     DATA mt_foreign    TYPE string_table.  " cache of REPO_FOREIGN: <package>|<reason or empty>
+    DATA mt_ref        TYPE string_table.  " references of this run: <NAME>|TEST or DONE|<status>|<text>
     DATA mv_critical   TYPE abap_bool.   " a critical repair with go is running
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
     DATA ms_content       TYPE ty_content.
@@ -1210,6 +1211,15 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_git_urls TYPE string_table.
     METHODS git_pool RETURNING VALUE(r) TYPE program.
     METHODS find_repositories.
+    "! Prio 2 - other projects with their own descriptor (references[], #150): one run of the kit each
+    METHODS find_references.
+    "! Root package of a referenced project: where it is installed, else P_ALL
+    METHODS reference_root IMPORTING is_ref TYPE zcl_aik_descriptor=>ty_reference RETURNING VALUE(r) TYPE devclass.
+    "! One run of the kit for a referenced project without dialog: <status>|<summary text>
+    METHODS reference_run IMPORTING is_ref TYPE zcl_aik_descriptor=>ty_reference i_root TYPE devclass
+                                    i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! Step REF_PROJECT: installs or updates the referenced project I_NAME
+    METHODS install_reference IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS find_inactive.
     METHODS inactive_objects IMPORTING i_stale TYPE abap_bool DEFAULT abap_false
                              RETURNING VALUE(rt) TYPE tt_inactive.
@@ -3401,6 +3411,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF has_blocking( ) = abap_false OR ( p_test = abap_true AND NOT line_exists( mt_issues[ prio = 0 ] ) ).
       find_foreign_locks( ).
       find_deletion_flag( ).
+      find_references( ).
       find_repositories( ).
       find_inactive( ).
     ENDIF.
@@ -3477,7 +3488,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " deterministic order: precondition, packages, repositories in catalog order (tools, core,
     " demos, tests), activation - then everything else
     DATA(lt_order) = VALUE string_table( ( `PKG_MISSING` ) ( `PKG_PARENT` ) ( `PKG_REPARENT` ) ( `PKG_TEXT` ) ( `PKG_LANG` ) ( `PKG_ATTR` ) ( `PKG_RECORD` ) ( `FIORI_AUTH` ) ( `PKG_OBSOLETE` )
-                                         ( `TADIR_DELFLAG` ) ( `TADIR_STALE` ) ( `REPO_MISSING` ) ( `REPO_RELEASE` ) ( `RELEASE_OBJ` )
+                                         ( `TADIR_DELFLAG` ) ( `TADIR_STALE` ) ( `REF_PROJECT` ) ( `REPO_MISSING` ) ( `REPO_RELEASE` ) ( `RELEASE_OBJ` )
                                          ( `REPO_PULL` ) ( `REPO_TAKEOVER` ) ( `INACTIVE` ) ).
     LOOP AT lt_order INTO DATA(lv_category).
       IF lv_category CP 'REPO*'.
@@ -3692,7 +3703,7 @@ CLASS lcl_kit IMPLEMENTATION.
     r = xsdbool( i_category = 'LANG_DASH' OR i_category = 'DRAFT_NOTADIR' OR i_category = 'G4BA_NOHASH'
               OR i_category = 'RELEASE_OBJ' OR i_category = 'TADIR_DELFLAG' OR i_category CP 'UNINST_*'
               OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' OR i_category = 'REPO_TAKEOVER'
-              OR i_category = 'REPO_BRANCH'
+              OR i_category = 'REPO_BRANCH' OR i_category = 'REF_PROJECT'
               " authorizations of users: role, business catalog, role assignment
               OR i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
   ENDMETHOD.
@@ -3755,6 +3766,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `of the installation descriptor (default AC). The root package is a precondition: ` &&
                                  `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
                                  `another root package with the right one), then run the report again. Nothing was changed.`
+      WHEN 'REF_PROJECT'    THEN `CRITICAL: installs or updates another project the installation descriptor references ` &&
+                                 `(references[]: it has its own descriptor) by a run of the kit for its entry repository, ` &&
+                                 `without dialog, all its steps (its critical ones too), below the root package it is ` &&
+                                 `installed in, else below this root; request P_TRKORR. The child run is in the run log ` &&
+                                 `(parent = this run). Its test run decides whether anything is to do. An uninstall of ` &&
+                                 `this project never removes it - uninstall it with its own entry repository.`
       WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
@@ -7125,6 +7142,11 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_base = condense( ls_desc_repo-branch ).
       ENDIF.
     ENDLOOP.
+    LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_desc_ref) WHERE branch IS NOT INITIAL.
+      IF git_url( ls_desc_ref-url ) = lv_url.
+        lv_base = condense( ls_desc_ref-branch ).
+      ENDIF.
+    ENDLOOP.
     r = lv_base.
     DATA(lv_want) = condense( CONV string( p_branch ) ).
     IF lv_want IS INITIAL OR lv_want = lv_base.
@@ -7286,6 +7308,14 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
 
+    " a referenced project that is not installed yet in this run: what depends on it waits (#150)
+    LOOP AT mt_issues INTO DATA(ls_ref_open) WHERE category = 'REF_PROJECT' AND action IS NOT INITIAL.
+      LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_ref_desc).
+        IF CONV sobj_name( to_upper( ls_ref_desc-name ) ) = ls_ref_open-obj_name.
+          APPEND condense( ls_ref_desc-name ) TO lt_open.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
     " in installation order: a repository that depends on a later one in the descriptor waits for it
     " (#92 K73 - PRC listed Tools before Core)
     LOOP AT repo_install_order( ) INTO DATA(ls_repo) WHERE selected = abap_true.
@@ -8191,6 +8221,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = delete_release_content( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REPO_BRANCH'.
         lv_result = switch_branch( i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'REF_PROJECT'.
+        lv_result = install_reference( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REPO_PULL' OR 'REPO_TAKEOVER'.
         lv_result = pull_repo( i_name     = cs_issue-obj_name
                                i_test     = i_test
@@ -8624,6 +8656,137 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Root tree: { lv_root_packages } empty package(s) left (the root package stays)|
            i_action = 'Delete packages' ).
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD find_references.
+    " another project with its own installation descriptor (Marcel, #150: a cross association - the
+    " target has its own descriptor): installed or updated by its own run of the kit, below the root
+    " it is installed in (else P_ALL), as a child run in the run log. Its test run says whether
+    " anything is to do; an uninstall of this project never touches it
+    DATA lr_names TYPE RANGE OF string.
+    LOOP AT s_repo INTO DATA(ls_name) WHERE low IS NOT INITIAL.
+      APPEND VALUE #( sign = 'I' option = ls_name-option low = to_upper( ls_name-low ) ) TO lr_names.
+    ENDLOOP.
+    LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_ref).
+      DATA(lv_upper) = to_upper( condense( ls_ref-name ) ).
+      CHECK ls_ref-optional = abap_false OR ( lr_names IS NOT INITIAL AND lv_upper IN lr_names ).
+      DATA(lv_name) = CONV sobj_name( lv_upper ).
+      DATA(lv_root) = reference_root( ls_ref ).
+      " this run's state of the reference: DONE (installed in this run) or TEST (its test run)
+      DATA(lv_state) = ``.
+      DATA(lv_status) = ``.
+      DATA(lv_text) = ``.
+      LOOP AT mt_ref INTO DATA(lv_cached).
+        SPLIT lv_cached AT '|' INTO DATA(lv_cached_name) DATA(lv_cached_state) DATA(lv_cached_status) DATA(lv_cached_text).
+        IF lv_cached_name = lv_upper.
+          lv_state  = lv_cached_state.
+          lv_status = lv_cached_status.
+          lv_text   = lv_cached_text.
+        ENDIF.
+      ENDLOOP.
+      IF lv_state = `DONE`.
+        add( i_prio = 2 i_kind = c_install i_category = 'REF_PROJECT' i_object = 'DEVC' i_name = lv_name
+             i_ok = xsdbool( lv_status <> c_red ) i_error = xsdbool( lv_status = c_red )
+             i_info = |{ ls_ref-name }: installed by its own run below { lv_root } - { lv_text }| ).
+        CONTINUE.
+      ENDIF.
+      IF lv_state IS INITIAL.
+        DATA(lv_result) = reference_run( is_ref = ls_ref i_root = lv_root i_test = abap_true ).
+        SPLIT lv_result AT '|' INTO lv_status lv_text.
+        APPEND |{ lv_upper }\|TEST\|{ lv_status }\|{ lv_text }| TO mt_ref.
+      ENDIF.
+      IF lv_status = c_green.
+        add( i_prio = 2 i_kind = c_install i_category = 'REF_PROJECT' i_object = 'DEVC' i_name = lv_name
+             i_ok = abap_true
+             i_info = |{ ls_ref-name } ({ ls_ref-url }, root { lv_root }): up to date - its test run: { lv_text }| ).
+      ELSE.
+        add( i_prio = 2 i_kind = c_install i_category = 'REF_PROJECT' i_object = 'DEVC' i_name = lv_name
+             i_info = |{ ls_ref-name } ({ ls_ref-url }, root { lv_root }): its test run: { lv_text }|
+             i_action = 'Run the kit for it' ).
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD reference_root.
+    " where the referenced project is installed: the parent of its first installed repository
+    " package (its descriptor, read without changing this run's); not installed: P_ALL
+    r = p_all.
+    zcl_aik_descriptor=>read( EXPORTING i_url = is_ref-url i_json = `` i_branch = branch_for( is_ref-url )
+                              IMPORTING es = DATA(ls_desc) ).
+    LOOP AT ls_desc-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      DATA(lv_package) = CONV devclass( to_upper( condense( ls_repo-package ) ) ).
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
+      IF sy-subrc = 0 AND lv_parent IS NOT INITIAL.
+        r = lv_parent.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD reference_run.
+    " the kit for the other project, without dialog, as a child of this run (P_PARENT); a real run
+    " runs all its steps, the critical ones too (the go is this step's, REF_PROJECT is CRITICAL)
+    DATA lt_issues TYPE tt_issue.
+    DATA(lv_url)    = CONV string( is_ref-url ).
+    DATA(lv_test)   = i_test.
+    DATA(lv_full)   = xsdbool( i_test = abap_false ).
+    DATA(lv_parent) = mv_run_id.
+    FREE MEMORY ID c_memory.
+    SUBMIT (c_kit) WITH p_url    = lv_url
+                   WITH p_all    = i_root
+                   WITH p_trkorr = p_trkorr
+                   WITH p_gitdst = p_gitdst
+                   WITH p_branch = p_branch
+                   WITH p_inst   = abap_true
+                   WITH p_uninst = abap_false
+                   WITH p_test   = lv_test
+                   WITH p_safe   = abap_false
+                   WITH p_full   = lv_full
+                   WITH p_nodisp = abap_true
+                   WITH p_parent = lv_parent
+                   WITH p_kitchk = abap_false
+                   WITH p_kitupd = abap_false
+                   AND RETURN.
+    IMPORT issues = lt_issues FROM MEMORY ID c_memory.
+    FREE MEMORY ID c_memory.
+    DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
+    IF ls_summary IS INITIAL.
+      r = |{ c_red }\|no result - the kit run for { lv_url } did not finish (ST22, run log ZAIK_RUN)|.
+      RETURN.
+    ENDIF.
+    r = |{ ls_summary-status }\|{ replace( val = condense( CONV string( ls_summary-info ) ) sub = `|` with = `/` occ = 0 ) }|.
+  ENDMETHOD.
+
+
+  METHOD install_reference.
+    DATA ls_ref TYPE zcl_aik_descriptor=>ty_reference.
+    LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_candidate).
+      IF CONV sobj_name( to_upper( condense( ls_candidate-name ) ) ) = i_name.
+        ls_ref = ls_candidate.
+      ENDIF.
+    ENDLOOP.
+    IF ls_ref IS INITIAL.
+      r = fail( |ERROR: reference { i_name } not in the installation descriptor| ).
+      RETURN.
+    ENDIF.
+    DATA(lv_root) = reference_root( ls_ref ).
+    IF i_test = abap_true.
+      r = |Run of the kit for { ls_ref-url } below { lv_root }, all steps (a child run in the run log)|.
+      RETURN.
+    ENDIF.
+    DATA(lv_result) = reference_run( is_ref = ls_ref i_root = lv_root i_test = abap_false ).
+    SPLIT lv_result AT '|' INTO DATA(lv_status) DATA(lv_text).
+    DATA(lv_upper) = to_upper( condense( ls_ref-name ) ).
+    DELETE mt_ref WHERE table_line CP |{ lv_upper }\|*|.
+    APPEND |{ lv_upper }\|DONE\|{ lv_status }\|{ lv_text }| TO mt_ref.
+    IF lv_status = c_red.
+      r = fail( |ERROR: { ls_ref-name } - { lv_text }| ).
+      RETURN.
+    ENDIF.
+    r = |{ ls_ref-name }: { lv_text }|.
   ENDMETHOD.
 
 
