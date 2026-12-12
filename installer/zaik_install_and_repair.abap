@@ -23,7 +23,7 @@
 *& descriptor. P_DESC (SUBMIT only) passes the descriptor as JSON instead.
 *& P_BRANCH (SUBMIT only): a feature branch - the descriptor is read from
 *& it, and every repository is registered and pulled on it where GitHub
-*& has it, else on main (REPO_BRANCH switches an installed repository).
+*& has it, else on the branch the descriptor names for it, else main (REPO_BRANCH switches an installed repository).
 *&
 *& Modes: "Install / update / repair" (one engine: an installation is a
 *& repair of an empty system) or "Uninstall". A single app without Git:
@@ -563,7 +563,7 @@ PARAMETERS p_verify TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 " without a descriptor on GitHub)
 PARAMETERS p_desc TYPE string NO-DISPLAY.
 " a feature branch: the descriptor of the entry repository is read from it, and every
-" repository is registered and pulled on it where GitHub has it, else on main. Empty = main (SUBMIT
+" repository is registered and pulled on it where GitHub has it, else on the descriptor's branch for it, else main. Empty: the descriptor's branches (SUBMIT
 " only: tests of a branch state before the merge)
 PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE NO-DISPLAY.
 " the kit itself (KIT_CHECK, KIT_UPDATE): this report is part of the kit's repository (src/, package
