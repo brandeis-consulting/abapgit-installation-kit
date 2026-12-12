@@ -11,6 +11,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 ! The entry repository is pulled at the commit of the branch its descriptor was read from (was: always `main`)
 + Descriptor key `packages[].releases` (e.g. `["2025"]`): a package for other releases is not created and its
   folder is not pulled (`REPO_RELEASE`) (kit 0.2 rejects the key)
+* Content of a package for another release is a warning (`RELEASE_OBJ`), deleted only with the go `S_GO = RELEASE_OBJ`
+  (was: a critical step of "Run all steps")
 * Descriptor names the language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap`
   are still read with the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
 
