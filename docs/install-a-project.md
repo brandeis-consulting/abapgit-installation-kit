@@ -8,15 +8,17 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Before you start
 
-- An on-premise or private cloud ABAP system (0.3.0 Beta tested on the S/4HANA 2025 developer trial only; 2023 not tested in this beta).
+- An on-premise or private cloud ABAP system (0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial only;
+  SAP S/4HANA 2023 is not tested in this beta).
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
 - The kit: the abapGit repository `https://github.com/brandeis-consulting/abapgit-installation-kit` in the local
   package `$ZAIK` (report `ZAIK_INSTALL_AND_REPAIR` and its run log) – see the
   [quickstart](../README.md#quickstart-install-a-project). Its tools are listed in its own
   [descriptor](../installer/installation-descriptor.json): the kit itself in `$ZAIK` and the
   [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer) in `$ZFAD`, local packages below
-  `$TMP`, never transported. A run installs a missing tool by itself (`KIT_UPDATE`); newer versions come with
-  [Update kit](#update-the-kit). The installed projects do not depend on the tools.
+  `$TMP`, never transported. A real run – also with **Run safe steps** – installs a missing tool by itself from
+  GitHub (`KIT_UPDATE`, local objects, no request); newer versions come only with [Update kit](#update-the-kit).
+  The installed projects do not depend on the tools.
 - A root package with the ABAP language version the project needs (its descriptor key `rootLanguageVersion`,
   default ABAP for Cloud Development). You create it and enter it on the screen; the kit never creates or changes it.
 - Private repositories only: [one-time setup](private-repositories.md).
@@ -24,27 +26,57 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ### Authorizations of the installing user
 
-The kit uses your user for every step; it gives you no authorization of its own.
+The kit runs every step under your user and has no authorization check of its own: it does not check in advance
+whether you may do a step, and the report has no authorization group. Your authorizations are checked by SAP's
+APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log APIs) when the step runs. Only the app
+deployer checks its steps in advance (launchpad content, role, role assignment – see below).
 
-- **Always (Fiori level Developer):** a developer key and what a developer needs to pull with abapGit into the
-  project's packages – create, change and delete repository objects (`S_DEVELOP`) and record them in your
-  workbench request (`S_TRANSPRT`). For the launchpad content the app deployer checks before its step: `S_DEVELOP`
-  for object types `UIAD` and `UIAC` (activity `01` in the Standard ABAP package of `fioriAuthContent`, `06` for an
-  uninstall) and, when the project has apps or job catalogs, `SUSK` (SU24 values, activity `02`, uninstall `06`).
-- **Fiori level Basis** (role and business catalog): `S_USER_AGR` for the role – activities `02` and `64`, `01`
-  when the role is new, `21` when a customizing request for roles is given; `06` for an uninstall.
-- **Fiori level My user** (role assignment): `S_USER_AGR` activity `22` for the role and `S_USER_GRP` activity
-  `22` or `02` for the user group of the user.
+**Direct table changes.** Where SAP has no API, some critical steps change tables directly. No authorization object
+covers these changes: any user who may start `ZAIK_INSTALL_AND_REPAIR` and gives the go can run them. Control who
+may start the report in your development system (for example with an authorization group of `S_PROGRAM`, or a
+transaction checked by `S_TCODE`).
 
-When the app deployer finds one of these missing, it skips that step and says which authorization is missing
-(row `NO_AUTH`); everything else still runs. Ask your role administration for it, or let them run the step.
+- `LANG_DASH` – sets the ABAP language version in tables `DD02L` and `DDDDLSRC`.
+- `DRAFT_NOTADIR`, `G4BA_NOHASH` – delete the rows of a source without directory entry, or of a service group
+  without hash, from their tables.
+- `TADIR_DELFLAG` – clears a deletion flag in `TADIR`.
+- The uninstall (`UNINST_OBJ`, `UNINST_PKG`), `PKG_OBSOLETE` and the go `S_GO = RELEASE_OBJ` – when CTS refuses
+  `TR_TADIR_INTERFACE` for an entry in an open request, they set or delete the `TADIR` entry directly.
+
+**What you need, per Fiori level.** The values of SAP's own checks are what SAP's tools check; the kit does not
+check them in advance – a missing one shows as a red row of that step with SAP's message.
+
+| Level | Object | Fields and values | For |
+| --- | --- | --- | --- |
+| Always (Developer) | `S_DEVELOP` | `DEVCLASS` = the project's packages, `OBJTYPE` = the object types of the project (`DEVC` for its packages), `ACTVT` = `01`, `02`, `06`, `07` | Packages, pulls, activation, deletions (SAP's checks) |
+| Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks) |
+| Always (Developer) | developer key | – | Changing repository objects |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall `06`) | Launchpad content – checked in advance by the app deployer |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance |
+| Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
+| Basis | `S_USER_STA`, `S_USER_VAL` | the menu entries and values of the role | Checked by PFCG per value, not in advance |
+| My user | `S_USER_AGR` | `ACT_GROUP` = the role; `ACTVT` = `22` | Role assignment – checked in advance |
+| My user | `S_USER_GRP` | `CLASS` = the user group of your user; `ACTVT` = `22` or `02` | Role assignment – checked in advance |
+
+- **Basis:** the role gets the authorizations of the project's SU24 values as the repositories deliver them, and is
+  generated. A role of that name that exists already and is not an SAP role is extended, not replaced. The business
+  catalog step has no authorization check of its own (SAP's API has none).
+- **My user:** you assign the role to yourself. In a system where developers may not assign roles, leave this level
+  to the role administration.
+- **Uninstall:** it also deletes scheduled jobs of the project of every user (deleting other users' jobs needs the
+  batch administrator authorization, `S_BTCH_ADM` with `BTCADMIN` = `Y`), application logs of the project
+  (`S_APPL_LOG`, `ACTVT` = `06`) and may merge one of your own requests into your request (`UNINST_COLLECT`).
+- **Lock left behind** ([If a run stops or fails](#if-a-run-stops-or-fails)): deleting it in SM12 needs `S_ENQUE`.
+
+When the app deployer finds one of its authorizations missing, it skips that step and says which authorization is
+missing (row `NO_AUTH`); everything else still runs. Ask your role administration for it, or let them run the step.
 
 ## Install, update or repair
 
-On top of the screen is the block **abapGit Installation Kit** ([Update the kit](#update-the-kit)), below it the blocks
-**Project**, **Mode**, **Execution** and **Fiori apps**. Once a project is installed, the list
-[Installed projects](#installed-projects) is docked at the bottom of the screen. Every field has F1 help: what happens, whether it is critical, reversible and
-transported.
+On top of the screen is the block **abapGit Installation Kit** ([Update the kit](#update-the-kit)), below it the
+blocks **Project**, **Mode**, **Execution** and **Fiori apps**. Once a project is installed, the list
+[Installed projects](#see-the-installed-projects) is docked at the bottom of the screen. Every field has F1 help:
+what happens, whether it is critical, reversible and transported.
 
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). Until then, and again after the URL or the destination changed, the other fields are
@@ -62,55 +94,100 @@ transported.
    of an older version – it is always the same run.
 4. **Execution – Record changes in request:** a workbench request (F4 lists your modifiable requests). Packages,
    pulls, activation, launchpad content and SU24 values all go into it, so a transport landscape gets the same
-   state. A real run without a request stops when the project's packages record changes (`NO_REQUEST`).
+   state. Not in a request: the direct table changes (see
+   [Authorizations](#authorizations-of-the-installing-user)), deleted jobs and logs, the business catalog, the user
+   assignment and the gateway cache cleanup. A real run without a request stops when the project's packages record
+   changes (`NO_REQUEST`).
 5. **Fiori apps – deploy up to level:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
    Basis or My user, the field **Customizing request for roles** appears in a client that records customizing
    changes (SCC4): the role is client customizing, its changes go into that request – required there, otherwise
    the run stops (`NO_ROLE_REQ`). The business catalog stays local in this client (no request, repeat it in every
    client); the user assignment is user master data and is never transported.
-6. **Test run – change nothing** (default; it only writes its [run log](#run-log)), F8. The list starts with a plan
-   (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is critical,
-   reversible and transported.
+6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The list starts with
+   a plan (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is
+   critical, reversible and transported. Read the critical rows (`GO NEEDED` in the summary) before the real run.
 7. **Run it:** choose one and press F8 again. The status bar shows each step.
-   - **Run all steps – including critical ones:** no popups, all steps run.
+   - **Run all steps – including critical ones:** no popups, all steps run – except `UNINST_USED` and
+     `RELEASE_OBJ`, which only the go `S_GO` releases ([without the screen](#call-without-the-screen-submit-job-ai)).
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click on
-     their row. Critical are, for example, a pull that would overwrite objects changed in your system or move
-     same-named objects from other packages (`REPO_TAKEOVER`, the row lists them), deletions, and changes to roles,
-     business catalogs and user assignments.
+     their row.
    - In a system that was changed by hand, you can also run single steps with a click in the action column of
      the test run's list.
 
-After a real run the screen offers a test run again: every real run is chosen on purpose. Update or repair later:
-the same run again.
+**Critical steps** are: a pull that would overwrite objects changed in your system or move same-named objects from
+other packages (`REPO_TAKEOVER`, the row lists them); switching a repository to another branch (`REPO_BRANCH`);
+installing a referenced project (`REF_PROJECT`, below); moving a package from below another package
+(`PKG_REPARENT`); deleting an empty package nothing asks for (`PKG_OBSOLETE`); the direct table changes
+(`LANG_DASH`, `DRAFT_NOTADIR`, `G4BA_NOHASH`, `TADIR_DELFLAG`); deleting content for another release
+(`RELEASE_OBJ`); changes to roles, business catalogs and user assignments (`ROLE_UPDATE`, `BCAT_UPDATE`,
+`USER_ASSIGN`); and every uninstall step (`UNINST_*`). Safe steps may still remove directory and worklist entries
+of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`) and install a missing tool
+(`KIT_UPDATE`).
 
-A dialog step has a time limit (often 10 minutes). If a long run hits it, start the kit again with the same
-entries: the next run completes what the stopped one left (inactive objects, a repository not fully pulled) and
-says so (`RUN_STALE`). Only one run of the kit is active per system: a second one stops at once (`KIT_RUNNING`).
-A project with `references[]` runs the referenced project's kit run inside its own; that run is part of it and does
-not stop. After a system restart the lock of a background run can outlive its job: when no open run's job is still
-running, `KIT_RUNNING` says so – check the job in SM37 (**Check status**), delete the lock `E_TABLE`
-`ZAIK_INSTALL_AND_REPAIR` in SM12 and start again. The kit never deletes the lock itself.
+**Check that it worked:** the verdict is green (or yellow only for `VERIFY_ATC`, see
+[Read the result](#read-the-result)), the project shows in [Installed projects](#see-the-installed-projects) with
+the version on GitHub, and the project's launchpad app opens with the role. After a real run the screen offers a
+test run again: every real run is chosen on purpose. Update or repair later: the same run again.
 
-A pull stops before it starts, with a red row, when objects of the repository are locked in another open request
-than yours (also objects deleted there, e.g. by an earlier uninstall): enter that request as `P_TRKORR`, or release
-it in SE09.
+### Projects that reference another project
+
+Some projects need another project with its own installation descriptor (descriptor key `references[]`, e.g. a
+demo project that builds on the ABAP Processing Center). The test run shows it as the critical step `REF_PROJECT`
+and lists the other project's test run in the run log as a child run (`PARENT_ID` = your run). With its go – a
+click on the row or **Run all steps** – the kit installs or updates that project in its own run: without dialog and
+**with all its steps, the critical ones included**, from the branch the descriptor names for it (or `P_BRANCH` where
+that project has it), below the root package it is installed in, else below yours, recorded in your request. Read
+the child's test run before you give the go. The child run runs inside your run and is not stopped by
+`KIT_RUNNING`. Uninstalling your project does not remove it: uninstall it with its own entry repository.
+
+### Projects on another branch
+
+A run from the screen installs every repository from the branch its descriptor names (default `main`). A repository
+on another branch – installed with `P_BRANCH` or switched by hand in abapGit – gets the critical step `REPO_BRANCH`,
+which switches it back; **Run all steps** gives that go. To stay on the branch, run the kit with `P_BRANCH`
+([without the screen](#call-without-the-screen-submit-job-ai)); a double click in **Installed projects** does not
+restore it.
+
+### If a run stops or fails
+
+- **Time limit:** a dialog step has a time limit (often 10 minutes). If a long run hits it, start the kit again with
+  the same entries: the next run completes what the stopped one left (inactive objects, a repository not fully
+  pulled) and says so (`RUN_STALE`).
+- **Another run is active** (`KIT_RUNNING`): only one run of the kit is active per system; a second one stops at
+  once. Start it again when the other run has ended (SM37 for a job).
+- **Lock left behind:** after a restart, the lock of a background run can outlive its job. When every open run in
+  the run log was a background job and none of them runs any more, the `KIT_RUNNING` row says so; otherwise it
+  reports an active run. Check the job in SM37 (select it, menu *Job → Check status*). When no job and no session
+  of the lock owner runs the kit, delete the lock in SM12 – table `RSTABLE`, argument `ZAIK_INSTALL_AND_REPAIR`
+  (needs `S_ENQUE`) – and start the kit again. The kit never deletes the lock itself.
+- **Objects locked in another request:** if objects of a repository are locked in another open request than the
+  one in **Record changes in request** (`P_TRKORR`) – yours included, and also objects deleted there, e.g. by an
+  earlier uninstall – the `REPO_PULL` row is red and names that request; the test run shows the repository as
+  "would not be pulled". Enter that request in **Record changes in request**: after an uninstall that is usually
+  the right choice, the reinstall then cancels the deletion in the same request. Release the request in SE09 only
+  if everything in it (deletions too) may go to the follow-on systems. A request of another user needs a task of
+  yours in it, or its owner.
+- **Not complete** (`NOT_FINISHED`, red): the row says why – for a pull, the files that differ from GitHub and the
+  likely cause. Fix the cause and run again.
+- **Missing authorization:** an app deployer step shows `NO_AUTH`; any other step ends red with SAP's message. Get
+  the authorization and run again.
 
 The line **Last run** in the kit block shows the newest run of the kit in this client and its verdict (Enter
-refreshes it); **Show result** opens its result list from the [run log](#run-log), also for a run in a background
-job.
+refreshes it); **Show result** opens its result list from the [run log](#read-the-run-log), also for a run in a
+background job.
 
-## Reading the result
+## Read the result
 
 - **First row** `PLAN_WHAT`: what the run installs or deletes, in one line – e.g. "Would install: repository Core,
   repository Tools, catalog ZABAP_PROCESSING_CENTER, launchpad app "Processing Center"", or for an uninstall
-  "Would delete: 600 objects of Core, …, role ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows below show each part; a part the run changes has
-  no info icon.
+  "Would delete: 600 objects of Core, …, role ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows
+  below show each part; a part the run changes has no info icon.
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
-  step waiting for your go, or "start it again" when another run was active) or the run is done with warnings,
-  **green** = nothing open, no warning. Title and
-  summary start with **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
+  step waiting for your go, or "start it again" when another run was active), the run is done with warnings, or
+  ATC was not verified, **green** = nothing open, no warning. Title and summary start with
+  **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
   `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad content (api))`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
   the run once (plan rows, steps by status, log rows).
@@ -126,28 +203,37 @@ job.
   log; Action and Result are hidden when no row has one, and the object is left out when it is only the root
   package. A click on a row shows all details below: the step and its risk, the result, what the step does, the
   object and the abapGit messages.
-- **Not complete:** if a real run stops before everything is done, or repeats the same step without effect, the
-  red row `NOT_FINISHED` says why – for a pull, the files that differ from GitHub and the likely cause.
 - **Foreign objects:** an object outside the project that cannot be activated because it uses a missing object of
   the project gets its own warning row `ACT_FOREIGN` (object, package, missing entities).
-- **Objects:** the details of the summary row count the objects below the root package before and after the run
-  (`objects in ZROOT: 0 at start, 25 at end (+25)`). The run details at the end of the list name the descriptor
-  source, the requests that were used – or why none was needed (test run, packages that record no changes, a
-  client that records no customizing changes) –, the repositories and the row counts.
+- **A package held by another repository** (`REPO_FOREIGN`, warning): abapGit connects the repository's package to
+  another repository – another URL or owner, or an offline ZIP import (e.g. SAP demo content you installed
+  before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
+  it. To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
+- **Content for another release** (`RELEASE_OBJ`, warning): objects in a package meant for another release or
+  stack. A run never deletes them, because something may still use them. Delete them yourself if nothing uses them,
+  or give the go `S_GO = RELEASE_OBJ` ([without the screen](#call-without-the-screen-submit-job-ai)).
+- **Objects:** the details of the summary row count the objects of the project – the packages of its descriptor
+  below the root package – before and after the run
+  (`objects of this project (packages of its descriptor below ZROOT): 0 at start, 25 at end (+25)`). The run
+  details at the end of the list name the descriptor source, the requests that were used – or why none was needed
+  (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
+  and the row counts.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
   a pull of one can break the tests of another that uses it – and ATC of the repositories selected for the run. ATC
   uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot
-  run at all: the kit leaves ATC out with the row `ATC NOT VERIFIED`, which says how to fix the setting, and the
-  run is yellow, not green.
+  run at all: the kit leaves ATC out, the `VERIFY_ATC` row says `ATC NOT VERIFIED` and how to fix the setting, and
+  the run is yellow, not green.
 
-## Installed projects
+## See the installed projects
 
-At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this client:
-the last real installation per entry repository in the [run log](#run-log), without the ones a later uninstall
-removed and the ones whose root package is gone. Columns: project (the entry repository's name), state, entry
-repository, root package, the installed version with the branch and commit it was installed from (e.g. `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version`, read once when
-the screen opens, about 5 seconds at most for all projects) and the last real run. A private repository (SM59
-destination) is not read for the list.
+At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this
+client: the last real installation per entry repository in the [run log](#read-the-run-log), without the ones a
+later uninstall removed completely and the ones whose root package is gone. A project of which an uninstall removed
+only some repositories stays in the list with the rest. Columns: project (the entry repository's name), state,
+entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
+`0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version`, read once when the screen opens, about 5
+seconds at most for all projects) and the last real run. A private repository (SM59 destination) is not read for
+the list.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
   state; the state names it as "last … blocked". A run still running is not counted until it ends.
@@ -157,30 +243,34 @@ destination) is not read for the list.
 
 Double click a project (or click its name or URL): the screen gets the settings of its last installation – URL,
 destination, root package, the optional repositories (installed ones stay checked), the Fiori level, and the
-request if it is still open – in mode Install with a test run. The list runs nothing itself: check the test run,
+request if it is still open – in mode Install with a test run. The branch is not filled in
+([Projects on another branch](#projects-on-another-branch)). The list runs nothing itself: check the test run,
 then choose a real run and F8. A new project: enter its entry repository below and press **Load**; after its first
 real installation it is in the list.
 
 **Without the screen (scripts, an AI):** `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` returns the same projects with
-their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `GIT_DEST`, `REPOS`, `STAGE`, `TRKORR`, last run). The same
-by SQL: rows of `ZAIK_RUN` with `TEST_RUN` empty, `RUN_MODE` `INSTALL` or `UNINSTALL` and an end time, newest
-`STARTED_AT` per `REPO_URL`; a project counts as installed when that row is an installation, or an uninstall that
-ended red; runs a blocker stopped (an item with `PRIO` 0) are skipped. To update one, call the kit with `SUBMIT`
-and these values.
+their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `GIT_DEST`, `REPOS`, `STAGE`,
+`TRKORR`, last run). The same by SQL: rows of `ZAIK_RUN` with `TEST_RUN` empty, `RUN_MODE` `INSTALL` or
+`UNINSTALL` and an end time, newest `STARTED_AT` per `REPO_URL`; a project counts as installed when that row is an
+installation, an uninstall that ended red, or an uninstall that left some of the installed repositories (compare
+`REPOS`); runs a blocker stopped (an item with `PRIO` 0) are skipped. To update one, call the kit with `SUBMIT` and
+these values.
 
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
 ones are checked. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
-A repository that depends on a removed one goes as well (row `UNINST_ADDED`). The Fiori and authorization content
-of the project goes only with all its repositories. A real uninstall asks for confirmation first and names the number of objects it deletes.
-A project whose installation descriptor says `"uninstallable": false` (for example the kit's own tools) has no
-mode Uninstall.
+A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A partial uninstall removes the
+launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
+role and the packages for Fiori and authorization content go only when all repositories of the project are
+uninstalled. On the screen a real uninstall asks for confirmation first and names the number of objects it
+deletes; a `SUBMIT` or job does not ask. A project whose installation descriptor says `"uninstallable": false`
+(for example the kit's own tools) has no mode Uninstall.
 
 - Removes the repositories in the reverse order of the installation, and before them what would be left behind:
-  scheduled jobs that run their code and their application logs in this client, and the launchpad content the kit
-  created (role and assignment too, unless you choose a lower Fiori level; the role deletion goes into the
-  customizing request for roles).
+  scheduled and released jobs of any user that run their code, their application logs in this client, and the
+  launchpad content the kit created – the role with the assignments of all users too, unless you choose a lower
+  Fiori level; the role deletion goes into the customizing request for roles.
 - Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
@@ -195,16 +285,36 @@ mode Uninstall.
   - **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
     types; also users of those users, up to three steps): uninstall the other project first, then this one; install
     them again in the reverse order. The list comes from SAP's where-used index: an object the index does not know
-    is missing from it (rebuild the index with report `SAPRSEQB`). A
-    deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job). With that go the uninstall goes on and a warning row `UNINST_IGNORED` names every object
-    outside the project that uses it: those objects break (they cannot be activated until the project is installed
-    again). Use it only when you may not change them and will reinstall the project.
+    is missing from it (rebuild the index with report `SAPRSEQB` as a background job – it can run for hours). The
+    only go is `S_GO = UNINST_USED` (below); **Run all steps** does not give it. With that go the uninstall goes on
+    and a warning row `UNINST_IGNORED` names the objects outside the project that the where-used index lists: those
+    objects break (they cannot be activated until the project is installed again). Use it only when you may not
+    change them and will reinstall the project.
 - **Objects locked in another request of your own** (`UNINST_COLLECT`, critical): the kit merges that request into
-  your request (`P_TRKORR`) like SE09 Request/Task > Merge – only when it holds nothing outside the project.
+  your request (`P_TRKORR`) like SE09 *Request/Task → Merge* – only when every entry of that request, sub-objects
+  included, belongs to the project.
 - **A job of the project is running** (`UNINST_JOB_RUN`): the repository waits; start again when SM37 shows the
   job finished.
 - A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`).
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
+
+The go for usages outside the project, from your own code:
+
+```abap
+DATA lv_go TYPE c LENGTH 14.
+DATA lt_go LIKE RANGE OF lv_go.
+lt_go = VALUE #( ( sign = 'I' option = 'EQ' low = 'UNINST_USED' ) ).
+SUBMIT zaik_install_and_repair
+  WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
+  WITH p_uninst = abap_true
+  WITH p_test   = space
+  WITH p_full   = abap_true
+  WITH p_trkorr = 'DEVK900123'
+  WITH s_go     IN lt_go
+  AND RETURN.
+```
+
+On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) with `P_USEGO` does the same.
 
 ## Update the kit
 
@@ -233,15 +343,10 @@ pasted into `$TMP` updates itself the same way: its next run pulls `$ZAIK`, and 
 
 ## Call without the screen (SUBMIT, job, AI)
 
-The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code, as a
-background job, or by an AI through ADT. Start with a test run, read the result, then the real run: `P_SAFE`
-first; `P_FULL` only when the test run lists critical steps (`GO NEEDED`) you want to run – or give them one by one
-in `S_GO`. The screen's questions do not stop such a call; they come back as rows (e.g. `NO_REQUEST`).
-
-ADT can run unit tests, not reports: an AI can do the `SUBMIT` in the test method of a throwaway ABAP Unit test
-class in `$TMP` (`RISK LEVEL DANGEROUS` – the real run changes the system – and `DURATION LONG`), pass the run id
-out (e.g. in the message of `cl_abap_unit_assert=>fail( )`) or read `ZAIK_RUN` afterwards, and delete the class at
-the end.
+The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code or as a
+background job. Start with a test run, read the result, then the real run: `P_SAFE` first; `P_FULL` only when the
+test run lists critical steps (`GO NEEDED`) you want to run – or give them one by one in `S_GO`. The screen's
+questions do not stop such a call; they come back as rows (e.g. `NO_REQUEST`).
 
 ```abap
 SUBMIT zaik_install_and_repair
@@ -251,55 +356,61 @@ SUBMIT zaik_install_and_repair
   WITH p_inst   = abap_true               " or p_uninst = abap_true
   WITH p_test   = abap_true               " test run; real run: p_test = space, p_safe = abap_true
   WITH p_safe   = abap_false
-  WITH p_trkorr = 'A4HK900123'            " needed when the packages record changes
+  WITH p_trkorr = 'DEVK900123'            " needed when the packages record changes
   WITH p_nodisp = abap_true               " no list (no GUI)
   AND RETURN.
 DATA lv_run_id TYPE sysuuid_x16.
 IMPORT run_id = lv_run_id FROM MEMORY ID 'ZAIK_INSTALL_AND_REPAIR'.
 SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DATA(ls_run).
-" verdict G fine, Y steps open, R errors; the rows: ZAIK_RUN_ITEM with the same RUN_ID
+" verdict G fine, Y steps open or ATC not verified, R errors; the rows: ZAIK_RUN_ITEM with the same RUN_ID
 ```
 
 Read the result by `RUN_ID` (exported to memory ID `ZAIK_INSTALL_AND_REPAIR`, together with `ISSUES`), not by the
-newest `STARTED_AT`: other users may run the kit at the same time. The installed projects and the settings of their
-last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see [Update an installed project](#update-an-installed-project)).
+newest `STARTED_AT`: another run may have started right after yours. The installed projects and the settings of
+their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
+[Update an installed project](#update-an-installed-project)).
 
 | Parameter | Screen | Meaning |
 | --- | --- | --- |
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
 | `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. Empty on a re-run or uninstall: the kit finds the root the project is installed below |
-| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`); empty = the required ones (uninstall: all installed) |
+| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed). An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_TEST` | Test run | Changes nothing except the run log (default) |
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
-| `P_FULL` | Run all steps | Real run including critical steps |
-| `S_GO` | – | Categories of critical steps that get a go without `P_FULL`, e.g. `UNINST_USED` |
+| `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
+| `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer / … and Basis (role, business catalog) / … and the user's role assignment |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user) when the client records customizing changes |
 | `P_NODISP` | – | No list: for callers without GUI |
 | `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
 | `P_VERIFY` | – | Unit tests and ATC after a real installation (default on) |
-| `P_BRANCH` | – | A branch to test before it is merged: the descriptor is read from it, and every repository is registered and pulled on it where GitHub has it, else on `main`. An installed repository on another branch is switched only with a go (`REPO_BRANCH`, critical). Empty = `main`, which also brings a repository back from a branch |
+| `P_BRANCH` | – | Install the project from another branch, e.g. to test a change before it is merged: the descriptor is read from it, and every repository is registered and pulled on it where GitHub has it, else on its branch in the descriptor (`repositories[].branch`, default `main`). An installed repository on another branch is switched only with a go (`REPO_BRANCH`, critical). Empty = the descriptor's branch, which also brings a repository back from another branch |
 
-## Regression run
+The report has further hidden parameters for the kit's own use (tool update, the app deployer's role, business
+catalog and user, language version repairs) and for the repair of objects without package (`S_PREF`, `P_TARGET`),
+which acts outside the root package. The header of the report describes them.
+
+## Check a project on a sandbox (regression run)
 
 `ZAIK_REGRESSION` installs, uninstalls or reinstalls (uninstall, then install) a whole project without dialog, as a
 background job by default – for a sandbox check of your installation set, run by hand or scheduled. Parameters:
 entry repository, request, SM59 destination, root package (`P_ALL`, required to install or reinstall), branch
-(`P_BRANCH`, optional), mode, go
-(`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes `S_GO = UNINST_USED` to the kit), job.
+(`P_BRANCH`, optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes
+`S_GO = UNINST_USED` to the kit), job.
 
-- Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included.
+- Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included – also
+  `REPO_BRANCH` and `REF_PROJECT`; `UNINST_USED` only with `P_USEGO`, `RELEASE_OBJ` never.
 - Before a real mode it checks that no other run of the kit or of the regression run is active.
 - A reinstall installs only after a green or yellow uninstall.
-- Each kit run lands in the [run log](#run-log) with the regression run as parent (`PARENT_ID`); the job spool
-  lists the verdicts.
+- Each kit run lands in the [run log](#read-the-run-log) with the regression run as parent (`PARENT_ID`); the job
+  spool lists the verdicts.
 
 Use it only on sandboxes and development systems you own: a real run changes and deletes the project's objects.
 
-## Run log
+## Read the run log
 
 Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM` – for a
 look back, and for an AI that should explain a run. The kit writes them during the run (the head at the start, the
@@ -307,12 +418,13 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 
 | `ZAIK_RUN` field | Content |
 | --- | --- |
-| `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`) |
+| `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`, or the run that installed a referenced project) |
 | `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori level, test run |
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
-| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open, `R` errors; a `G` run with `WARNINGS` shows yellow in the list |
+| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow in the list |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
+| `BRANCH`, `COMMIT_SHA` | branch and commit of the entry repository the descriptor was read from |
 
 `SUMMARY` keeps 255 characters; the details (requests, repositories, descriptor source) are in the `ZAIK_RUN_ITEM`
 row with `CATEGORY = 'SUMMARY_MORE'`.
@@ -320,5 +432,9 @@ row with `CATEGORY = 'SUMMARY_MORE'`.
 `ZAIK_RUN_ITEM` holds the rows of the result list (`LINE_NO`, `PRIO`, `STATUS`, `KIND`, `CATEGORY`, `OBJECT`,
 `OBJ_NAME`, `DEVCLASS`, `INFO`, `ACTION`, `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the
 single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
+
+The run log holds the SAP user that started each run (`RUN_USER`), and **Last run** shows the newest run in the
+client to every user of the screen. The kit keeps the rows and deletes none; uninstalling the kit (abapGit,
+repository of package `$ZAIK`) removes the tables with their rows.
 
 What the kit takes care of on the way: [problems the kit solves](problems-it-solves.md).
