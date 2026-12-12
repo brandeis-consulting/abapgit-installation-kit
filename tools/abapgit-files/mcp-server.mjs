@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import readline from 'node:readline';
 import {
-  UserError, Repo, serializeObject, deserializeObject, tablToDdl, stripCdsComments, WRITTEN,
+  UserError, Repo, openRepo, serializeObject, deserializeObject, tablToDdl, stripCdsComments, WRITTEN,
 } from './abapgit-files.mjs';
 
 const VERSION = '1.3.0';
@@ -110,18 +110,6 @@ const need = (args, key, kind) => {
 // 0. First choice: abapGit maps the starting folder to the repository package, which
 //    the descriptor names in repositories[].package (entry whose url is this clone's
 //    origin, else the only entry).
-function descriptorRepoPackage(root) {
-  const f = path.join(root, 'installer', 'installation-descriptor.json');
-  if (!fs.existsSync(f)) return null;
-  let repos;
-  try { repos = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')).repositories; } catch { return null; }
-  if (!Array.isArray(repos) || !repos.length) return null;
-  const norm = (u) => String(u || '').toLowerCase().replace(/\.git$/, '').replace(/\/+$/, '');
-  const origin = norm(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
-  const hit = repos.find((r) => origin && norm(r?.url) === origin) || (repos.length === 1 ? repos[0] : null);
-  return hit?.package ? String(hit.package).toUpperCase() : null;
-}
-
 // Repo path as the caller wrote it: Windows, POSIX, or Git Bash/MSYS (/c/..., /tmp/...).
 // Walks up to the folder with .abapgit.xml, so a subfolder of the repo works too.
 function repoRoot(args, { gitRoot = false } = {}) {
@@ -146,18 +134,6 @@ function repoRoot(args, { gitRoot = false } = {}) {
     }
   }
   throw new UserError(`no ${marker} in ${raw} or above${cands.length > 1 ? ` (also tried ${cands.slice(1).join(', ')})` : ''}`);
-}
-function openRepo(root) {
-  const probe = new Repo(root, { rootPackage: '$ROOT' });
-  if (probe.folderLogic !== 'FULL') return new Repo(root);
-  const repoPkg = descriptorRepoPackage(probe.root);
-  if (repoPkg) return new Repo(root, { rootPackage: repoPkg });
-  const desc = probe.descriptorPackages;
-  const first = [...probe.pkgDirs].filter(([, d]) => path.dirname(d) === probe.srcRoot).map(([p]) => p);
-  let c = new Set(first.map((p) => desc.get(p)?.parent).filter(Boolean));
-  if (c.size !== 1) c = new Set([...desc.values()].map((d) => d.parent).filter((p) => p && !desc.has(p) && !probe.pkgDirs.has(p)));
-  if (c.size === 1) return new Repo(root, { rootPackage: [...c][0] });
-  try { return new Repo(root); } catch (e) { if (e instanceof UserError && /exists in two folders/.test(e.message)) return probe; throw e; }
 }
 const rel = (repo, f) => path.relative(repo.root, f).replace(/\\/g, '/');
 

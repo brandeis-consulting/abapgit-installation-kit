@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -1972,6 +1973,34 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// Opens a repository the way the MCP server and the CLI both do: for FOLDER_LOGIC FULL the package of
+// src/ comes from the installation descriptor (the repository entry whose url is the origin), else from
+// the parents the descriptor names for the first-level packages.
+function descriptorRepoPackage(root) {
+  const f = path.join(root, 'installer', 'installation-descriptor.json');
+  if (!fs.existsSync(f)) return null;
+  let repos;
+  try { repos = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')).repositories; } catch { return null; }
+  if (!Array.isArray(repos) || !repos.length) return null;
+  const norm = (u) => String(u || '').toLowerCase().replace(/\.git$/, '').replace(/\/+$/, '');
+  const origin = norm(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
+  const hit = repos.find((r) => origin && norm(r?.url) === origin) || (repos.length === 1 ? repos[0] : null);
+  return hit?.package ? String(hit.package).toUpperCase() : null;
+}
+
+function openRepo(root) {
+  const probe = new Repo(root, { rootPackage: '$ROOT' });
+  if (probe.folderLogic !== 'FULL') return new Repo(root);
+  const repoPkg = descriptorRepoPackage(probe.root);
+  if (repoPkg) return new Repo(root, { rootPackage: repoPkg });
+  const desc = probe.descriptorPackages;
+  const first = [...probe.pkgDirs].filter(([, d]) => path.dirname(d) === probe.srcRoot).map(([p]) => p);
+  let c = new Set(first.map((p) => desc.get(p)?.parent).filter(Boolean));
+  if (c.size !== 1) c = new Set([...desc.values()].map((d) => d.parent).filter((p) => p && !desc.has(p) && !probe.pkgDirs.has(p)));
+  if (c.size === 1) return new Repo(root, { rootPackage: [...c][0] });
+  try { return new Repo(root); } catch (e) { if (e instanceof UserError && /exists in two folders/.test(e.message)) return probe; throw e; }
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, opt } = parseArgs(rest);
@@ -1981,7 +2010,8 @@ async function main() {
     const text = !pos[0] || pos[0] === '-' ? await readStdin() : fs.readFileSync(pos[0], 'utf8');
     let input;
     try { input = JSON.parse(text.replace(/^﻿/, '')); } catch (e) { fail(`invalid JSON input: ${e.message}`); }
-    const repo = new Repo(repoRoot, { rootPackage: opt['root-package'] || input.rootPackage, descriptor: opt.descriptor });
+    const rootPkg = opt['root-package'] || input.rootPackage;
+    const repo = rootPkg || opt.descriptor ? new Repo(repoRoot, { rootPackage: rootPkg, descriptor: opt.descriptor }) : openRepo(repoRoot);
     const results = serialize(repo, input, { dryRun: !!opt['dry-run'] });
     const rel = (f) => path.relative(repo.root, f).replace(/\\/g, '/');
     console.log(JSON.stringify(results.map((r) => ({
@@ -1993,7 +2023,8 @@ async function main() {
     return 0;
   }
   if (cmd === 'deserialize') {
-    const repo = new Repo(pos[0] || opt.repo || fail('repo root is required'), { rootPackage: opt['root-package'], descriptor: opt.descriptor });
+    const dRoot = pos[0] || opt.repo || fail('repo root is required');
+    const repo = opt['root-package'] || opt.descriptor ? new Repo(dRoot, { rootPackage: opt['root-package'], descriptor: opt.descriptor }) : openRepo(dRoot);
     const objs = selectObjects(repo, {
       objects: list(opt.objects), packages: list(opt.package), recursive: !!opt.recursive, all: !!opt.all, types: list(opt.types)?.map((t) => t.toUpperCase()),
     });
@@ -2012,7 +2043,7 @@ async function main() {
 }
 
 // Library API (used by mcp-server.mjs). The CLI runs only when this file is executed directly.
-export { UserError, Repo, serialize, serializeObject, deserializeObject, selectObjects, nameToFile, stripCdsComments, WRITTEN };
+export { UserError, Repo, openRepo, serialize, serializeObject, deserializeObject, selectObjects, nameToFile, stripCdsComments, WRITTEN };
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (isMain) {
