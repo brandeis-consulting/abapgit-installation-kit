@@ -804,7 +804,7 @@ CLASS lcl_kit DEFINITION FINAL.
            " choice in a selection popup (repositories, steps)
            BEGIN OF ty_choice,
              sel  TYPE c LENGTH 1,
-             name TYPE c LENGTH 30,
+             name TYPE c LENGTH 40,    " as S_REPO: a longer cut name was never selected (#150 K3)
              kind TYPE c LENGTH 12,
              info TYPE c LENGTH 250,
            END OF ty_choice,
@@ -3228,7 +3228,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       " an inventory, not an error (#73): short and neutral, the URL in EXPLAIN
                       info = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional`
                                                               ELSE `required` ) }): | &&
-                             COND string( WHEN ls_repo-selected = abap_false
+                             COND string( WHEN repo_foreign( ls_repo-package ) IS NOT INITIAL
+                                          THEN |{ repo_foreign( ls_repo-package ) } - left as it is (REPO_FOREIGN)|
+                                          WHEN ls_repo-selected = abap_false
                                           THEN |not selected, { COND string( WHEN lv_installed = abap_true AND lv_want = abap_true
                                                                                THEN `installed - stays as it is, not updated`
                                                                              WHEN lv_installed = abap_true
@@ -5540,6 +5542,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " them below P_ALL (PKG_REPARENT, CRITICAL) - said once here, with where they are (#92 K54)
     DATA lt_elsewhere TYPE string_table.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_root_repo) WHERE package IS NOT INITIAL.
+      CHECK repo_foreign( ls_root_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
       DATA(lv_repo_pack) = CONV devclass( to_upper( condense( ls_root_repo-package ) ) ).
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_repo_pack INTO @DATA(lv_repo_parent).
       IF sy-subrc = 0 AND lv_repo_parent IS NOT INITIAL AND lv_repo_parent <> p_all.
@@ -5600,6 +5603,8 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_fac IS INITIAL OR p_facnac IS INITIAL.
     DATA lr_repo_tree TYPE RANGE OF devclass.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      " a package another abapGit repository holds is not the project's (REPO_FOREIGN, #150 K2)
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       lr_repo_tree = VALUE #( BASE lr_repo_tree FOR lv_sub IN subtree( CONV #( ls_repo-package ) )
                               ( sign = 'I' option = 'EQ' low = lv_sub ) ).
     ENDLOOP.
@@ -6574,6 +6579,7 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND ls_expected-devclass TO rt.
     ENDLOOP.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
       APPEND LINES OF subtree( CONV #( ls_repo-package ) ) TO rt.
     ENDLOOP.
     SORT rt BY table_line.

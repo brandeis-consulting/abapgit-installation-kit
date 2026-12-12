@@ -445,6 +445,11 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |repositories: every entry needs name and package|.
         RETURN.
       ENDIF.
+      " the name is the key of S_REPO and of the repository choice (40 characters)
+      IF strlen( condense( ls_repo-name ) ) > 40.
+        r = |repository { ls_repo-name }: name longer than 40 characters|.
+        RETURN.
+      ENDIF.
       " the URL also goes into generated code (abapGit user exit): GitHub repository URLs only
       FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_repo-url.
       IF sy-subrc <> 0.
@@ -463,6 +468,10 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     LOOP AT is_desc-references INTO DATA(ls_ref).
       IF ls_ref-name IS INITIAL OR ls_ref-url IS INITIAL.
         r = |references: every entry needs name and url|.
+        RETURN.
+      ENDIF.
+      IF strlen( condense( ls_ref-name ) ) > 40.
+        r = |reference { ls_ref-name }: name longer than 40 characters|.
         RETURN.
       ENDIF.
       FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_ref-url.
