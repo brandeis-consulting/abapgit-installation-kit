@@ -686,6 +686,11 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the parent of the installed repository packages (TDEVC): the root the project was installed
     "! below - the most frequent one when they differ (ROOT_PARENTS warns), empty when none is installed
     CLASS-METHODS installed_root RETURNING VALUE(r) TYPE devclass.
+    "! The first package above I_PACKAGE that is none of the descriptor's own packages (packages[],
+    "! repository packages, fioriAuthContent) - the root a project is installed in
+    CLASS-METHODS above_project IMPORTING i_package TYPE devclass
+                                          is_desc   TYPE zcl_aik_descriptor=>ty_descriptor
+                                RETURNING VALUE(r)  TYPE devclass.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
@@ -1417,8 +1422,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_parent TYPE SORTED TABLE OF ty_parent WITH UNIQUE KEY parentcl.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       DATA(lv_package) = CONV devclass( to_upper( condense( ls_repo-package ) ) ).
-      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
-      CHECK sy-subrc = 0 AND lv_parent IS NOT INITIAL.
+      DATA(lv_parent) = above_project( i_package = lv_package is_desc = zcl_aik_descriptor=>gs ).
+      CHECK lv_parent IS NOT INITIAL.
       READ TABLE lt_parent ASSIGNING FIELD-SYMBOL(<ls_parent>) WITH KEY parentcl = lv_parent.
       IF sy-subrc = 0.
         <ls_parent>-count += 1.
@@ -2530,9 +2535,11 @@ CLASS lcl_kit IMPLEMENTATION.
                   `authentication with your GitHub user and a token with read access to the repositories of ` &&
                   `the descriptor (fine-grained, read-only, with an expiry date) as password. The kit tests ` &&
                   `the destination (GIT_DEST) and makes abapGit use it for the repositories of the ` &&
-                  `descriptor only, in this run only: its user exit ZCL_ABAPGIT_USER_EXIT, created in $TMP if ` &&
-                  `there is none (GIT_EXIT), holds no token and no destination - the run passes both in its ` &&
-                  `ABAP memory (ID ZAIK_GIT_LOGIN), so other users and programs are not affected. An own exit: ` &&
+                  `descriptor only: its user exit ZCL_ABAPGIT_USER_EXIT, created in $TMP if there is none ` &&
+                  `(GIT_EXIT), holds no token and no destination - the run passes both in its ABAP memory (ID ` &&
+                  `ZAIK_GIT_LOGIN), so other users and sessions are not affected. The memory ID is not cleared ` &&
+                  `at the end: a program calling the kit with SUBMIT AND RETURN keeps the routing for its own ` &&
+                  `later abapGit calls to these repositories in the same session. An own exit: ` &&
                   `IMPORT destination = lv_dest repos = lt_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN' in ` &&
                   `CREATE_HTTP_CLIENT. Public repositories need no destination.`.
         lv_critical = `No. The token stays in the SAP secure store of the destination (SM59), as for any ` &&
@@ -3937,8 +3944,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'GIT_EXIT'       THEN `Creates the abapGit user exit ZCL_ABAPGIT_USER_EXIT in $TMP (abapGit's own class API): ` &&
                                  `it holds no token and no destination. A run of the kit with P_GITDST passes the destination and ` &&
                                  `its private repositories in its ABAP memory (ID ZAIK_GIT_LOGIN): only these requests go ` &&
-                                 `through the destination, only in that run; every other user, program and repository works ` &&
-                                 `as without the exit. Only when there is no exit yet - an exit of kit 0.1 with a fixed ` &&
+                                 `through the destination; every other user, session and repository works as without the ` &&
+                                 `exit (a program calling the kit with SUBMIT AND RETURN keeps the routing in its session, ` &&
+                                 `F1 of P_GITDST). Only when there is no exit yet - an exit of kit 0.1 with a fixed ` &&
                                  `destination or a foreign exit is never changed (warning). ` &&
                                  `Not transported; reversible: delete the class in SE24.`
       WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
@@ -9461,12 +9469,39 @@ CLASS lcl_kit IMPLEMENTATION.
                               IMPORTING es = DATA(ls_desc) ).
     LOOP AT ls_desc-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       DATA(lv_package) = CONV devclass( to_upper( condense( ls_repo-package ) ) ).
-      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
-      IF sy-subrc = 0 AND lv_parent IS NOT INITIAL.
+      DATA(lv_parent) = above_project( i_package = lv_package is_desc = ls_desc ).
+      IF lv_parent IS NOT INITIAL.
         r = lv_parent.
         RETURN.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD above_project.
+    " a repository package may sit below a package of packages[] (the docs allow it): its parent is
+    " then no root (ROOT_IN_DESC) - climb on until the first package the descriptor does not name
+    DATA lt_own TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.
+    LOOP AT is_desc-packages INTO DATA(ls_pkg) WHERE name IS NOT INITIAL.
+      INSERT CONV devclass( to_upper( condense( ls_pkg-name ) ) ) INTO TABLE lt_own.
+    ENDLOOP.
+    LOOP AT is_desc-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      INSERT CONV devclass( to_upper( condense( ls_repo-package ) ) ) INTO TABLE lt_own.
+    ENDLOOP.
+    INSERT CONV devclass( to_upper( is_desc-fiori_auth_content-abap_cloud ) ) INTO TABLE lt_own.
+    INSERT CONV devclass( to_upper( is_desc-fiori_auth_content-standard_abap ) ) INTO TABLE lt_own.
+    DATA(lv_package) = i_package.
+    DO 20 TIMES.
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
+      IF sy-subrc <> 0 OR lv_parent IS INITIAL.
+        RETURN.
+      ENDIF.
+      IF NOT line_exists( lt_own[ table_line = lv_parent ] ).
+        r = lv_parent.
+        RETURN.
+      ENDIF.
+      lv_package = lv_parent.
+    ENDDO.
   ENDMETHOD.
 
 
