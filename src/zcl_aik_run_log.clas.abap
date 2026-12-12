@@ -198,8 +198,21 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
           EXIT.
         ENDIF.
       ENDLOOP.
-      " an uninstall that did not end red removed the project
-      CHECK ls_inst IS NOT INITIAL AND NOT ( ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R' ).
+      " an uninstall that did not end red removed the project - unless it removed only some of its
+      " repositories (Kit 0.3, grilling): then the project stays with the rest
+      CHECK ls_inst IS NOT INITIAL.
+      IF ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R'.
+        DATA(lv_rest) = ls_inst-repos.
+        DO 8 TIMES.
+          DATA(lv_pos) = sy-index - 1.
+          IF lv_rest+lv_pos(1) = 'X' AND ls_last-repos+lv_pos(1) = 'X'.
+            lv_rest+lv_pos(1) = '-'.
+          ENDIF.
+        ENDDO.
+        " no repository flags (runs before kit 0.2) or nothing left: removed
+        CHECK ls_last-repos IS NOT INITIAL AND ls_inst-repos IS NOT INITIAL AND lv_rest CA 'X'.
+        ls_inst-repos = lv_rest.
+      ENDIF.
       " the root: of the run, else (runs before kit 0.2) the parent of the entry repository's package
       DATA(lv_root) = ls_inst-root_package.
       IF lv_root IS INITIAL.

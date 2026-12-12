@@ -229,6 +229,22 @@
 *&                job) they are deleted via the abapGit API (dependency
 *&                order), the empty package stays; the folder is
 *&                excluded (REPO_RELEASE)
+*&  REPO_FOREIGN  the repository's package is held in abapGit for another
+*&                repository (other URL or owner, offline ZIP): skipped,
+*&                never registered twice, pulled or deleted (Kit 0.3)
+*&  REF_PROJECT   another project of references[] (own descriptor):
+*&                installed or updated by its own kit run as a child of
+*&                this run (P_PARENT); CRITICAL - its go runs all steps of
+*&                the other project, the critical ones too (Kit 0.3)
+*&  PKG_RECORD    subpackage abapGit could not create (CTS demands change
+*&                recording): created with recording once its repository
+*&                is registered; an error before (abapGit refuses a tree
+*&                that mixes recording and local packages)
+*&  UNINST_ADDED  a repository the selection did not name goes too: it
+*&                depends on a removed one
+*&  packages[].stacks: a package only for these ABAP releases (exact year,
+*&                e.g. "2025") or CLOUD; elsewhere not created, folder
+*&                excluded (REPO_RELEASE)
 *& Prio 3 - objects: all checks below.
 *&
 *& Check after a real installation (P_VERIFY, changes nothing), per
@@ -2560,9 +2576,9 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = COND #( WHEN lv_dead_holder IS NOT INITIAL
                             THEN |The lock of { c_kit } is held ({ lv_holder }), but { lv_dead_holder } - | &&
                                  |probably ended by a system restart. Nothing checked or changed. Check the job in | &&
-                                 |SM37 ("Check status"), delete the lock E_TABLE { c_kit } in SM12, start again|
+                                 |SM37 ("Check status"), delete the lock in SM12 (table RSTABLE, argument { c_kit }; needs S_ENQUE), start again|
                             ELSE |Another run of { c_kit } is active ({ lv_holder }): two runs at once disturb each other - | &&
-                                 |nothing checked or changed; start again when it has ended (SM37 job, SM12 lock E_TABLE)| ) ).
+                                 |nothing checked or changed; start again when it has ended (SM37 job; SM12: table RSTABLE, argument { c_kit })| ) ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
@@ -3765,21 +3781,23 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `UNINST_LP (uninstall).`
       WHEN 'PLAN_JOB'       THEN `Plan (read only): a job catalog of the installation descriptor (key jobCatalogs) - ` &&
                                  `SU24 objects and whether the SU24 values exist. Changes nothing.`
-      WHEN 'UNINST_ADDED'   THEN `Information: a repository the selection did not name is uninstalled too - a required ` &&
-                                 `repository goes only with the whole project, and a repository that depends on a removed ` &&
-                                 `one cannot stay. Nothing extra happens beyond removing that repository like the others.`
+      WHEN 'UNINST_ADDED'   THEN `Information: a repository the selection did not name is uninstalled too - it depends ` &&
+                                 `on a removed one and cannot stay. Nothing extra happens beyond removing that repository ` &&
+                                 `like the others.`
       WHEN 'RUN_STALE'      THEN `Information: an earlier run of the kit stopped before its end - the time limit of a ` &&
                                  `dialog step (TIME_OUT), a short dump (ST22) or a cancel. This run holds the kit's lock, ` &&
                                  `so that run no longer runs: its row in ZAIK_RUN is marked as stopped. This run completes ` &&
                                  `what it left like any repair: inactive objects are activated, a repository whose files ` &&
                                  `still differ from GitHub is pulled again, missing steps run (#92 K66: no background ` &&
                                  `job from the screen - a stopped run is repaired by the next one).`
-      WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock E_TABLE on ZAIK_INSTALL_AND_REPAIR ` &&
-                                 `(SM12) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
+      WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock on ZAIK_INSTALL_AND_REPAIR ` &&
+                                 `(SM12: table RSTABLE) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
-                                 `ended session disappears with it.`
+                                 `ended session disappears with it. After a system restart a lock can outlive its job: when ` &&
+                                 `no open run's job is running, the row says so - check the job in SM37 (Check status), ` &&
+                                 `delete the lock in SM12, start again. The kit never deletes the lock itself.`
       WHEN 'NO_DESCRIPTOR'  THEN `Stop: the installation descriptor (installer/installation-descriptor.json of the entry ` &&
-                                 `repository, branch main) could not be read or is invalid - nothing was checked. ` &&
+                                 `repository, branch main or P_BRANCH) could not be read or is invalid - nothing was checked. ` &&
                                  `Check the repository URL, the SSL setup (STRUST, as for abapGit) or pass P_DESC.`
       WHEN 'NO_UNINSTALL'   THEN `Stop: the installation descriptor declares the project as not uninstallable with ` &&
                                  `the kit (uninstallable false) - the uninstall mode is not offered on the screen, a ` &&
@@ -9470,12 +9488,39 @@ CLASS lcl_kit IMPLEMENTATION.
       r = |Request { lv_from } no longer exists|.
       RETURN.
     ENDIF.
-    SELECT DISTINCT object, obj_name FROM e071
-      WHERE trkorr IN @lr_parts AND pgmid = 'R3TR'
-      INTO TABLE @DATA(lt_entries).
-    DATA(lt_tree) = root_tree( ).
+    " every entry, sub-objects too (LIMU, e.g. a method of a class outside the project - grilling 0.3):
+    " mapped to their main object; other kinds of entries count as outside
+    SELECT DISTINCT pgmid, object, obj_name FROM e071
+      WHERE trkorr IN @lr_parts
+      INTO TABLE @DATA(lt_raw).
+    TYPES: BEGIN OF ty_main, object TYPE trobjtype, obj_name TYPE sobj_name, END OF ty_main.
+    DATA lt_main TYPE SORTED TABLE OF ty_main WITH UNIQUE KEY object obj_name.
     DATA(lt_outside) = VALUE string_table( ).
-    LOOP AT lt_entries INTO DATA(ls_entry).
+    LOOP AT lt_raw INTO DATA(ls_raw).
+      CASE ls_raw-pgmid.
+        WHEN 'R3TR'.
+          INSERT VALUE #( object = ls_raw-object obj_name = ls_raw-obj_name ) INTO TABLE lt_main.
+        WHEN 'LIMU'.
+          DATA ls_e071  TYPE e071.
+          DATA ls_tadir TYPE tadir.
+          ls_e071 = VALUE #( pgmid = ls_raw-pgmid object = ls_raw-object obj_name = ls_raw-obj_name ).
+          CLEAR ls_tadir.
+          CALL FUNCTION 'TR_CHECK_TYPE'
+            EXPORTING
+              wi_e071  = ls_e071
+            IMPORTING
+              we_tadir = ls_tadir.
+          IF ls_tadir-obj_name IS INITIAL.
+            APPEND |{ ls_raw-pgmid } { ls_raw-object } { ls_raw-obj_name }| TO lt_outside.
+          ELSE.
+            INSERT VALUE #( object = ls_tadir-object obj_name = ls_tadir-obj_name ) INTO TABLE lt_main.
+          ENDIF.
+        WHEN OTHERS.
+          APPEND |{ ls_raw-pgmid } { ls_raw-object } { ls_raw-obj_name }| TO lt_outside.
+      ENDCASE.
+    ENDLOOP.
+    DATA(lt_tree) = root_tree( ).
+    LOOP AT lt_main INTO DATA(ls_entry).
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = @ls_entry-object AND obj_name = @ls_entry-obj_name
         INTO @DATA(lv_devclass).
@@ -9491,7 +9536,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
-      r = |Merge { lv_from } ({ lines( lt_entries ) } object(s) of the project) into { p_trkorr } (TR_MERGE_REQUESTS)|.
+      r = |Merge { lv_from } ({ lines( lt_main ) } object(s) of the project) into { p_trkorr } (TR_MERGE_REQUESTS)|.
       RETURN.
     ENDIF.
     DATA ls_from TYPE trwbo_request.
@@ -9507,7 +9552,7 @@ CLASS lcl_kit IMPLEMENTATION.
       EXCEPTIONS
         OTHERS            = 1.
     r = COND #( WHEN sy-subrc <> 0 THEN fail( |ERROR merge: { last_message( ) }| )
-                ELSE |{ lv_from } merged into { p_trkorr } ({ lines( lt_entries ) } object(s))| ).
+                ELSE |{ lv_from } merged into { p_trkorr } ({ lines( lt_main ) } object(s))| ).
   ENDMETHOD.
 
 
