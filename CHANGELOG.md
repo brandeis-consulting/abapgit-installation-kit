@@ -9,7 +9,7 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
   it, every repository is registered and pulled on it where it exists, else on `main`. New critical step
   `REPO_BRANCH` switches an installed repository to the branch of the run, only with a go
 ! The entry repository is pulled at the commit of the branch its descriptor was read from (was: always `main`)
-+ Descriptor key `packages[].releases` (e.g. `["2025"]`): a package for other releases is not created and its
++ Descriptor key `packages[].stacks` (e.g. `["2025"]`; also `BTP`, `S4PC`): a package for other stacks is not created and its
   folder is not pulled (`REPO_RELEASE`) (kit 0.2 rejects the key)
 * Content of a package for another release is a warning (`RELEASE_OBJ`), deleted only with the go `S_GO = RELEASE_OBJ`
   (was: a critical step of "Run all steps")

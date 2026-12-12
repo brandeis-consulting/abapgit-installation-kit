@@ -55,7 +55,7 @@ Example: the descriptor of the
 - **Without `fioriAuthContent`,** the kit stops when such content lies in a repository package (`FAC_MISSING`) and
   warns when the repositories contain service bindings.
 - **Packages for one release only** (e.g. code that needs ABAP Platform 2025): list them in `packages` with
-  `releases`, e.g. `"releases": ["2025"]`. On other releases the kit leaves them out – no package, no pull of their
+  `stacks`, e.g. `"stacks": ["2025"]`. On other releases the kit leaves them out – no package, no pull of their
   folder. A package whose name ends with `_YYYY` (e.g. `_2025`) is treated as "this release or newer" without the key.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
   delete them (`PKG_OBSOLETE`, critical).
@@ -90,7 +90,7 @@ or a package without name and parent or that is its own parent stops the run wit
 | `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, kit 0.3), or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. |
 | `packages[].description` | string | empty | Package short text. |
-| `packages[].releases` | array of years | empty = every release | The ABAP Platform releases the package is for, as years: `["2025"]`, `["2023", "2025"]`. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` deletes it. Kit 0.3 or later. |
+| `packages[].stacks` | array | empty = every stack | The stacks the package is for: the year of an ABAP Platform release (`"2023"`, `"2025"`), `"BTP"` (BTP ABAP environment) or `"S4PC"` (S/4HANA Public Cloud), e.g. `["2025"]`. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` deletes it. A `NAC` package cannot name `BTP` or `S4PC`. Kit 0.3 or later. |
 | `fioriAuthContent.AC`, `.NAC` | string | empty | Packages for Fiori and authorization content per language version (the earlier key `manualContent` is still read). |
 | `templates.AC`, `.NAC` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
 | `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |
