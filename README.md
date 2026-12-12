@@ -64,8 +64,9 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 
 ## Limitations
 
-- Tested on the SAP S/4HANA 2023 and 2025 developer trials (on-premise). Other releases and private cloud systems
-  are expected to work but are not tested.
+- Version 0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial (on-premise) only; S/4HANA 2023 is not
+  tested in this beta (0.2.0 was tested on 2023 and 2025). Other releases and private cloud systems are expected
+  to work but are not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
 - ATC runs with the system's default check variant. When it is missing or broken, the kit leaves ATC out

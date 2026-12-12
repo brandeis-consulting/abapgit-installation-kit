@@ -4,6 +4,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## Unreleased (0.3.0 Beta)
 
+Tested on the SAP S/4HANA 2025 developer trial only. S/4HANA 2023 is not tested in this beta – including the stack
+value `"2023"` of `packages[].stacks`; use 0.2.0 there if you need a tested version.
+
 **Install and update**
 + `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install a branch before it is merged – the descriptor is read from
   it, every repository is registered and pulled on it where it exists, else on `main`. New critical step

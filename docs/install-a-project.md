@@ -8,7 +8,7 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Before you start
 
-- An on-premise or private cloud ABAP system (tested on S/4HANA 2023 and 2025 developer trials).
+- An on-premise or private cloud ABAP system (0.3.0 Beta tested on the S/4HANA 2025 developer trial only; 2023 not tested in this beta).
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
 - The kit: the abapGit repository `https://github.com/brandeis-consulting/abapgit-installation-kit` in the local
   package `$ZAIK` (report `ZAIK_INSTALL_AND_REPAIR` and its run log) – see the
