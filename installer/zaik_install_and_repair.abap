@@ -2531,6 +2531,17 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " one run at a time per system, test runs included (they read a state the other run changes)
     DATA(lv_holder) = lock_run( ).
+    " a child run (P_PARENT, e.g. REF_PROJECT of #150) runs inside its parent, which holds the lock: a
+    " SUBMIT starts its own SAP LUW, so the lock server sees another owner of the same user. The parent
+    " must be open in the run log and started by this user - then this run is part of it
+    IF lv_holder = |user { sy-uname }| AND p_parent IS NOT INITIAL.
+      SELECT SINGLE @abap_true FROM zaik_run
+        WHERE run_id = @p_parent AND run_user = @sy-uname AND finished_at IS INITIAL
+        INTO @DATA(lv_parent_open).
+      IF sy-subrc = 0 AND lv_parent_open = abap_true.
+        CLEAR lv_holder.
+      ENDIF.
+    ENDIF.
     IF lv_holder IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_install i_category = 'KIT_RUNNING' i_object = 'PROG' i_name = CONV #( c_kit )
            i_info = |Another run of { c_kit } is active ({ lv_holder }): two runs at once disturb each other - | &&
@@ -5278,7 +5289,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_old_package) = tool_old_package( ls_tool ).
       IF lv_old_package IS NOT INITIAL.
         lv_package = |{ COND string( WHEN lv_package IS NOT INITIAL THEN |{ lv_package }; | ) }| &&
-                     |old local package { lv_old_package } (kit 0.2) still holds it - uninstalled|.
+                     |old local package { lv_old_package } (kit 0.2) still holds it - to be uninstalled|.
       ENDIF.
       IF lv_package IS INITIAL.
         CONTINUE.
@@ -5824,6 +5835,8 @@ CLASS lcl_kit IMPLEMENTATION.
       " otherwise a deleted package would count as left forever (UNINST_PKG NOT_FINISHED, #92 K20)
       LOOP AT expected_packages( ) INTO DATA(ls_named) WHERE devclass <> p_all.
         CHECK NOT line_exists( rt[ table_line = ls_named-devclass ] ).
+        " held by another abapGit repository: not the project's tree (REPO_FOREIGN, #150 K7)
+        CHECK repo_foreign( ls_named-devclass ) IS INITIAL.
         CHECK package_exists( ls_named-devclass ) = abap_true.
         LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
           IF NOT line_exists( rt[ table_line = lv_branch ] ).
