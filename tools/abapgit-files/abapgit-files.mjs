@@ -523,6 +523,21 @@ function needSource(o, ctx, key = 'source') {
   return o[key];
 }
 
+// ABAP Doc "shorttext synchronized" right before CLASS/INTERFACE x DEFINITION: the system keeps the
+// description (DESCRIPT) equal to it - a different DESCRIPT in the XML differs from every pull
+function abapDocShorttext(source, name) {
+  if (typeof source !== 'string') return undefined;
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const head = new RegExp('^\\s*(class|interface)\\s+' + name.replace(/[/]/g, '\\/') + '\\b', 'i');
+  const at = lines.findIndex((l) => head.test(l));
+  if (at < 0) return undefined;
+  for (let i = at - 1; i >= 0 && /^\s*"!/.test(lines[i]); i--) {
+    const m = /<p\s+class="shorttext synchronized"[^>]*>(.*?)<\/p>/i.exec(lines[i]);
+    if (m) return m[1].trim();
+  }
+  return undefined;
+}
+
 function classLike(type, mainTag, descrBlock) {
   return {
     sources: type === 'CLAS'
@@ -533,7 +548,8 @@ function classLike(type, mainTag, descrBlock) {
     lvOf: (v) => v[mainTag]?.UNICODE,
     build(v, o, c) {
       if (!v) {
-        const m = { CLSNAME: c.name, LANGU: c.lang1, DESCRIPT: needDescription(o, c) };
+        const short = abapDocShorttext(o.source, c.name);
+        const m = { CLSNAME: c.name, LANGU: c.lang1, DESCRIPT: short ?? needDescription(o, c) };
         if (type === 'INTF') m.EXPOSURE = '2';
         m.STATE = '1';
         if (type === 'CLAS') {
@@ -557,7 +573,9 @@ function classLike(type, mainTag, descrBlock) {
       }
       v = clone(v);
       const m = v[mainTag] || fail(`${type} ${c.name}: <${mainTag}> missing in XML`);
-      if (o.description !== undefined) put(type, mainTag, m, 'DESCRIPT', o.description);
+      const short = abapDocShorttext(o.source, c.name);
+      if (short !== undefined) put(type, mainTag, m, 'DESCRIPT', short);
+      else if (o.description !== undefined) put(type, mainTag, m, 'DESCRIPT', o.description);
       if (o.abapLanguageVersion !== undefined) put(type, mainTag, m, 'UNICODE', lvValue(o.abapLanguageVersion, '5', 'X'));
       if (type === 'CLAS' && o.testclasses !== undefined) put(type, mainTag, m, 'WITH_UNIT_TESTS', o.testclasses ? 'X' : null);
       if (o.descriptionDe !== undefined) {
