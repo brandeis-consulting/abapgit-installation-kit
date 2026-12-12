@@ -9022,12 +9022,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_test)   = i_test.
     DATA(lv_full)   = xsdbool( i_test = abap_false ).
     DATA(lv_parent) = mv_run_id.
+    " the branch the other project is installed from: P_BRANCH where it has it, else references[].branch,
+    " else main (as its descriptor was read) - the child run alone would not know references[].branch
+    DATA(lv_branch) = CONV string( branch_for( lv_url ) ).
+    lv_branch = COND #( WHEN lv_branch = `main` THEN `` ELSE lv_branch ).
     FREE MEMORY ID c_memory.
     SUBMIT (c_kit) WITH p_url    = lv_url
                    WITH p_all    = i_root
                    WITH p_trkorr = p_trkorr
                    WITH p_gitdst = p_gitdst
-                   WITH p_branch = p_branch
+                   WITH p_branch = lv_branch
                    WITH p_inst   = abap_true
                    WITH p_uninst = abap_false
                    WITH p_test   = lv_test
