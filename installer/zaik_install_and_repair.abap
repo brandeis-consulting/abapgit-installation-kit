@@ -1237,7 +1237,7 @@ CLASS lcl_kit DEFINITION FINAL.
                                 i_takeover TYPE abap_bool DEFAULT abap_false
                       RETURNING VALUE(r) TYPE string.
     METHODS pull_locks IMPORTING i_package TYPE devclass
-                                 i_pool    TYPE string
+                                 i_pool    TYPE program
                        RETURNING VALUE(r) TYPE string.
     METHODS activate_inactive IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
