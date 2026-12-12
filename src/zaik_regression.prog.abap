@@ -36,7 +36,7 @@ PARAMETERS p_gitdst TYPE rfcdest.
 " root package of the installation (the kit's P_ALL): needed to install, the descriptor names none
 " empty: the kit finds where the project is installed
 PARAMETERS p_all TYPE devclass.
-" feature branch of the project's repositories (the kit's P_BRANCH); empty = main
+" feature branch of the project's repositories (the kit's P_BRANCH); empty = each repository's branch from the descriptor, else main
 PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE.
 PARAMETERS p_test RADIOBUTTON GROUP mode DEFAULT 'X'.
 PARAMETERS p_inst RADIOBUTTON GROUP mode.

@@ -43,7 +43,7 @@
     <item>
      <ID>S</ID>
      <KEY>P_BRANCH</KEY>
-     <ENTRY>Branch (empty = main)</ENTRY>
+     <ENTRY>Branch (empty: descriptor)</ENTRY>
      <LENGTH>29</LENGTH>
     </item>
     <item>
