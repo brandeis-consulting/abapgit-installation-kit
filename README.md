@@ -50,9 +50,15 @@ interrupted run.
   with all its steps, roles and user assignments – run only with an explicit go. "Safe" means only "not in the
   list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
   longer exist, delete empty subpackages that block abapGit's registration of a repository, and install a missing
-  tool of the kit (on a kit 0.2 system this uninstalls the app deployer's old package `$ZAFD`). A real run needs
-  `S_DEVELOP` for the root package, an uninstall and the direct table changes also `S_TABU_DIS` (`NO_AUTH_DEV`):
-  see [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
+  tool of the kit (on a kit 0.2 system this uninstalls the app deployer's old package `$ZAFD`). The checks also
+  look for leftovers of the project's object names outside the root package (directory entries without object,
+  sources without directory entry) and repair them there. After a pull or uninstall every real run clears the
+  gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models) and recalculates the UI5 app index
+  of the project's apps – no objects change; the first service calls afterwards are slower. A real run needs
+  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`); an uninstall and
+  the direct table changes also `S_TABU_DIS` (`ACTVT` = `02`, `DICBERCLS` = the groups of `TADIR`, `DD02L`,
+  `DDDDLSRC` and `&NC&`), both checked by the kit (`NO_AUTH_DEV`): see
+  [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
 - **Repairs instead of instructions:** known broken states are detected and fixed – [problems the kit solves](docs/problems-it-solves.md).
 - **Says what happened:** every run ends with a verdict and a run log, for a human and for an AI.
 
