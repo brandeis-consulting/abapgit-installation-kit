@@ -22,8 +22,8 @@ const VERSION = '1.3.0';
 // Shown to the agent once per session (MCP "instructions").
 const INSTRUCTIONS = 'Off-stack ABAP in a local abapGit clone, no SAP access. Workflow: info (layout, packages) -> '
   + 'write_objects with all objects in one call (new packages in "packages", parent as info shows) and "commit": '
-  + 'it checks references of the written objects and commits only if clean ("push": true pushes as well - only when '
-  + 'the release rules allow it). Changes: no info needed - read_objects (all '
+  + 'it checks references of the written objects and commits only if clean ("push": true pushes as well). '
+  + 'Changes: no info needed - read_objects (all '
   + 'needed in one call) -> write_objects with "edits" (only the changed lines) and "commit". Errors name only the failed objects: resend just those. '
   + 'check/commit_push only for separate use. No need to list or read files yourself.';
 
@@ -56,10 +56,10 @@ const TOOLS = [
       properties: {
         repo: REPO,
         objects: { type: 'array', items: { type: 'object' } },
-        packages: { type: 'array', items: { type: 'object' }, description: 'New packages first: [{name,description,parent,languageVersion}] - without parent in an empty repository: its top package; languageVersion abapCloud or standardAbap' },
+        packages: { type: 'array', items: { type: 'object' }, description: 'New packages first: [{name,description,parent,languageVersion}] - without parent in an empty repository: its top package; languageVersion AC or NAC (older abapCloud / standardAbap still read)' },
         package: { type: 'string', description: 'Default package for new objects without "package" (else: the only new package of this call)' },
         commit: { type: 'string', description: 'Commit message: commit the written folders if no error/problem' },
-        push: { type: 'boolean', description: 'With commit: push as well (default false; only when the release rules allow it)' },
+        push: { type: 'boolean', description: 'With commit: push as well (default false)' },
       },
       required: ['repo', 'objects'],
     },
