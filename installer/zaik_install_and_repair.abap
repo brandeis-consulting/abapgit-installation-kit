@@ -4634,11 +4634,23 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT lt_objects INTO DATA(ls_object).
       CLEAR ls_result.
       IF ls_object-object = 'SRVB'.
-        READ TABLE zcl_aik_descriptor=>gs-apps INTO DATA(ls_app)
-             WITH KEY service_binding = CONV string( ls_object-obj_name ).
-        CHECK sy-subrc = 0.
-        MOVE-CORRESPONDING ls_app-launchpad_app TO ls_result-launchpad_app EXPANDING NESTED TABLES.
-        MOVE-CORRESPONDING ls_app-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
+        " every app on the binding (e.g. a list report and a custom page on one service): one row each;
+        " the binding's SU24 values go with the first
+        DATA(lv_first) = abap_true.
+        LOOP AT zcl_aik_descriptor=>gs-apps INTO DATA(ls_app)
+             WHERE service_binding = CONV string( ls_object-obj_name ).
+          CLEAR ls_result.
+          MOVE-CORRESPONDING ls_app-launchpad_app TO ls_result-launchpad_app EXPANDING NESTED TABLES.
+          IF lv_first = abap_true.
+            MOVE-CORRESPONDING ls_app-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
+          ENDIF.
+          lv_first = abap_false.
+          APPEND VALUE #( object     = ls_object-object
+                          obj_name   = ls_object-obj_name
+                          devclass   = ls_object-devclass
+                          descriptor = ls_result ) TO mt_descriptors.
+        ENDLOOP.
+        CONTINUE.
       ELSE.
         READ TABLE zcl_aik_descriptor=>gs-job_catalogs INTO DATA(ls_job)
              WITH KEY job_catalog = CONV string( ls_object-obj_name ).
@@ -4654,7 +4666,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " whose UI the project delivers: it belongs to the package of its BSP application
     LOOP AT zcl_aik_descriptor=>gs-apps INTO DATA(ls_foreign_app)
          WHERE launchpad_app-bsp IS NOT INITIAL.
-      CHECK NOT line_exists( mt_descriptors[ object = 'SRVB' obj_name = CONV #( ls_foreign_app-service_binding ) ] ).
+      " a binding in the project's tree: its apps are read above
+      CHECK NOT line_exists( lt_objects[ object = 'SRVB' obj_name = CONV #( ls_foreign_app-service_binding ) ] ).
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = 'WAPA' AND obj_name = @ls_foreign_app-launchpad_app-bsp
           AND devclass IN @lr_tree AND delflag = @space
