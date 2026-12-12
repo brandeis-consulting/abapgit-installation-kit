@@ -101,6 +101,7 @@ does not check them in advance.
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall `06`) | Launchpad content – checked in advance by the app deployer |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance; none for an app on a service binding outside the project |
 | Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
+| Basis | `S_TRANSPRT` | `TTYPE` = `CUST`, `TASK`; `ACTVT` = `01`, `02` | Recording the role in the customizing request for roles (`P_RLTRK`) – SAP's check, only when a request is entered |
 | Basis | PFCG's objects for menu entries and values | – | Checked by PFCG when the role is changed, not in advance; the objects and values are not listed here |
 | My user | `S_USER_AGR` | `ACT_GROUP` = the role; `ACTVT` = `22` | Role assignment – checked in advance |
 | My user | `S_USER_GRP` | `CLASS` = the user group of the user who gets the role (default: you); `ACTVT` = `22` or `02` | Role assignment – checked in advance |
@@ -325,9 +326,9 @@ client: the last real installation per entry repository in the [run log](#read-t
 later uninstall removed completely and the ones whose root package is gone. A project of which an uninstall removed
 only some repositories stays in the list with the rest. Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
-`0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version`, read once when the screen opens, about 5
-seconds at most for all projects) and the last real run. A private repository (SM59 destination) is not read for
-the list. The state compares the two: `up to date`, `update available`, `installed (no version)` (the descriptor
+`0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version` on branch `main` of the entry repository,
+also for a project installed with `P_BRANCH`; read once when the screen opens, about 5 seconds at most for all
+projects) and the last real run. A private repository (SM59 destination) is not read for the list. The state compares the two: `up to date`, `update available`, `installed (no version)` (the descriptor
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
 `descriptor not readable`), or `last run had errors`.
 
@@ -431,6 +432,7 @@ SUBMIT zaik_install_and_repair
   WITH p_full   = abap_true
   WITH p_trkorr = 'DEVK900123'
   WITH s_go     IN lt_go
+  WITH p_nodisp = abap_true               " without it, a call from a dialog program uninstalls no repository
   AND RETURN.
 ```
 
@@ -506,7 +508,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
 | `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
-| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed). An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
+| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed) – for a `SUBMIT` from a dialog program only with `P_NODISP` = `abap_true`: without it the kit reads the screen's empty check boxes, and an uninstall removes no repository. An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_TEST` | Test run | Changes nothing except the run log (default) |
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
@@ -514,7 +516,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer / … and Basis (role, business catalog) / … and the user's role assignment |
-| `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user) when the client records customizing changes |
+| `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; an entered request is used also when it does not |
 | `P_NODISP` | – | No list: for callers without GUI |
 | `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
 | `P_VERIFY` | – | Unit tests and ATC after a real installation (default on) |
@@ -541,9 +543,10 @@ matter when you decide who may call the kit with `SUBMIT`:
 ## Check a project on a sandbox (regression run)
 
 `ZAIK_REGRESSION` installs, uninstalls or reinstalls (uninstall, then install) a whole project without dialog, as a
-background job by default – for a sandbox check of your installation set, run by hand or scheduled. Parameters:
-entry repository, request, SM59 destination, root package (`P_ALL`, required to install or reinstall), branch
-(`P_BRANCH`, optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes
+background job by default – for a sandbox check of your installation set, run by hand or scheduled. It selects
+every repository and every reference of the descriptor, optional ones included. Parameters: entry repository,
+request, SM59 destination, root package (`P_ALL`, required to install or reinstall), branch (`P_BRANCH`,
+optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes
 `S_GO = UNINST_USED` to the kit), job.
 
 - Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included – also
@@ -586,10 +589,12 @@ row with `CATEGORY = 'SUMMARY_MORE'`.
 `OBJ_NAME`, `DEVCLASS`, `INFO`, `ACTION`, `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the
 single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
 
-The run log holds the SAP user that started each run (`RUN_USER`), and **Last run** shows the newest run in the
-client to every user of the screen. SAP user names are personal data: how long you keep them is your decision.
-The kit keeps the rows and deletes none and has no function to delete them. To remove old runs, delete their rows
-from `ZAIK_RUN` and `ZAIK_RUN_ITEM` by `RUN_ID` with your own program; uninstalling the kit (abapGit, repository
-of package `$ZAIK`) removes the tables with all their rows.
+The run log holds SAP user names: the user that started each run (`RUN_USER`) and, in the row texts (`INFO`,
+`RESULT_TEXT`), other users – owners of requests that lock objects, the holder of the kit's lock, the user checked
+for or given the role. **Last run** shows the newest run in the client to every user of the screen. SAP user names
+are personal data: how long you keep them is your decision. The kit keeps the rows and deletes none and has no
+function to delete them. To remove old runs, delete their rows from `ZAIK_RUN` and `ZAIK_RUN_ITEM` by `RUN_ID`
+with your own program; uninstalling the kit (abapGit, repository of package `$ZAIK`) removes the tables with all
+their rows.
 
 What the kit takes care of on the way: [problems the kit solves](problems-it-solves.md).

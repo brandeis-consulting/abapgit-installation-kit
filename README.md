@@ -94,7 +94,8 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
 - The descriptor is read from branch `main` of the entry repository (or the branch of `P_BRANCH`); the
-  repositories are installed from `main` or the branch the descriptor names for them.
+  repositories are installed from the branch of `P_BRANCH` where they have it, else from `main` or the branch the
+  descriptor names for them.
 - ATC runs with the system's default check variant. When it is missing or broken, the kit leaves ATC out (the
   `VERIFY_ATC` row says `ATC NOT VERIFIED`, the run is yellow): set a valid default in transaction ATC.
 

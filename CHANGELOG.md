@@ -60,6 +60,8 @@ stack value `"2023"` of `packages[].stacks`.
 * [BREAKING] The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD_APP_DEPLOYER` in
   `$ZAFD`). The kit's tool update (`KIT_UPDATE`, also **Update kit**) uninstalls `$ZAFD`: change your own jobs,
   variants or `SUBMIT` calls of the deployer to `ZFAD_APP_DEPLOYER`
+! `tools/abapgit-files`: the descriptor's language versions `AC` and `NAC` are read (were taken as Standard ABAP,
+  so a new ABAP Cloud package got no ABAP Cloud language version)
 * The kit reads its own descriptor from the branch its repository in `$ZAIK` is on; its tools follow that branch
   where their repository has it, else `main`
 
@@ -68,6 +70,8 @@ stack value `"2023"` of `packages[].stacks`.
 * ATC left out for a missing default check variant: the `VERIFY_ATC` row says `ATC NOT VERIFIED` – the run is
   yellow, not green
 * The object count in the summary covers the project's packages, not everything below the root package
+* The uninstall test run's next action names the later rounds ("further rounds remove the rest listed in
+  PLAN_WHAT") instead of single clicks
 * Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
   The project stays in **Installed projects** with the repositories that are left
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
@@ -82,6 +86,10 @@ stack value `"2023"` of `packages[].stacks`.
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
   it (SM12: table `RSTABLE`, argument `ZAIK_INSTALL_AND_REPAIR`)
 + "Installed projects" shows the branch and commit next to the installed version; the run log keeps them
+
+**Screen**
+! A customizing request for roles (`P_RLTRK`) you enter is always used, also when the client does not record
+  customizing changes (was: cleared, also for a `SUBMIT` or job, so the role stayed out of the transport)
 
 ## v0.2.0 (Beta) – 2026-12-10
 
