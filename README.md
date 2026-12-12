@@ -93,8 +93,9 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 
 ## Limitations
 
-- Version 0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial (on-premise) only; SAP S/4HANA 2023 is not
-  tested in this beta. Other releases and private cloud systems are expected to work but are not tested.
+- Version 0.3.0 Beta is tested on the SAP ABAP Platform 2025 developer trial (`SAP_BASIS` 8.16, on-premise)
+  only; SAP S/4HANA and ABAP Platform 2023 (`SAP_BASIS` 7.58) are not tested in this beta. Other releases and private
+  cloud systems are expected to work but are not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
 - The descriptor is read from branch `main` of the entry repository (or the branch of `P_BRANCH`); the

@@ -8,8 +8,8 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ## Before you start
 
-- An on-premise or private cloud ABAP system (0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial only;
-  SAP S/4HANA 2023 is not tested in this beta).
+- An on-premise or private cloud ABAP system (0.3.0 Beta is tested on the SAP ABAP Platform 2025 developer trial
+  (`SAP_BASIS` 8.16) only; SAP S/4HANA and ABAP Platform 2023 (`SAP_BASIS` 7.58) are not tested in this beta).
 - The [abapGit developer version](abapgit-developer-version.md), once per system. The standalone report
   `ZABAPGIT_STANDALONE` alone is not enough: the kit then stops with "abapGit developer version missing" (row
   `ABAPGIT_ABSENT`).
@@ -104,13 +104,13 @@ does not check them in advance.
 | Always (Developer) | `S_DEVELOP` | `DEVCLASS` = the project's packages, `OBJTYPE` = the object types of the project (`DEVC` for its packages), `ACTVT` = `01`, `02`, `06`, `07` | Packages, pulls, activation, deletions (SAP's checks) |
 | Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks). Merging a request (`UNINST_COLLECT`, function `TR_MERGE_REQUESTS`) is checked by SAP when the step runs; its activities are not listed here |
 | Always (Developer) | developer key | – | Changing repository objects: the key of your user, registered in SSCR (asked at your first change in SE38 or ADT) |
-| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall `06`) | Launchpad content – checked in advance by the app deployer |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall: `06`, any package) | Launchpad content – checked in advance by the app deployer |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance; none for an app on a service binding outside the project |
 | Always (Developer), when the kit installs or updates its tools | `S_DEVELOP` | `DEVCLASS` = the kit's local packages `$ZAIK` and `$ZFAD`, on a system with kit 0.2 also `$ZAFD`; `OBJTYPE` = `DEVC` and the object types of the kit and the app deployer; `ACTVT` = `01`, `02`, `06`, `07` | The kit's tools (`KIT_UPDATE`, **Update kit**): create the local package, register and pull it with abapGit, uninstall the old `$ZAFD` – SAP's checks when the step runs, not the kit's |
 | Private repositories only | `S_DEVELOP` | `DEVCLASS` = `$TMP`, `OBJTYPE` = `CLAS`, `ACTVT` = `01`, `02`, `07` | The abapGit user exit `ZCL_ABAPGIT_USER_EXIT` (`GIT_EXIT`), created once – SAP's checks when the step runs, not the kit's |
 | Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
 | Basis | `S_TRANSPRT` | `TTYPE` = `CUST`, `TASK`; `ACTVT` = `01`, `02` | Recording the role in the customizing request for roles (`P_RLTRK`) – SAP's check, only when a request is entered |
-| Basis | PFCG's objects for menu entries and values | – | Checked by PFCG when the role is changed, not in advance; the objects and values are not listed here |
+| Basis | `S_USER_STA`, `S_USER_VAL` | `S_USER_STA`: `AUTHPGMID`, `AUTHOBJTYP`, `AUTHOBJNAM` = the start authorizations of the role's menu entries; `S_USER_VAL`: `OBJECT`, `AUTH_FIELD`, `AUTH_VALUE` = the authorization values PFCG puts into the role (e.g. `S_START` with the values of the SU24 data). Neither object has a role field; `*` in a field covers every value | Menu entries and values of the role – checked by PFCG per value when the role is changed, not in advance |
 | My user | `S_USER_AGR` | `ACT_GROUP` = the role; `ACTVT` = `22` | Role assignment – checked in advance |
 | My user | `S_USER_GRP` | `CLASS` = the user group of the user who gets the role (default: you); `ACTVT` = `22` or `02` | Role assignment – checked in advance |
 | Private repositories only | `S_ICF` | `ICF_FIELD` = `DEST`, `ICF_VALUE` = the value in the destination (SM59, *Logon & Security* → *Authorization for Destination*) | Using the SM59 destination ([private repositories](private-repositories.md)) – SAP's check, only when the destination has a value |

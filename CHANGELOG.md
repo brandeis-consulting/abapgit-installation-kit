@@ -4,8 +4,8 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## Unreleased (0.3.0 Beta)
 
-Tested on the SAP S/4HANA 2025 developer trial only. SAP S/4HANA 2023 is not tested in this beta – including the
-stack value `"2023"` of `packages[].stacks`.
+Tested on the SAP ABAP Platform 2025 developer trial (`SAP_BASIS` 8.16) only. Not tested in this beta: SAP S/4HANA
+and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"` of `packages[].stacks`.
 
 **Authorizations**
 * [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
@@ -89,7 +89,8 @@ stack value `"2023"` of `packages[].stacks`.
   abapGit)
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
   it (SM12: table `RSTABLE`, argument `ZAIK_INSTALL_AND_REPAIR`)
-+ "Installed projects" shows the branch and commit next to the installed version; the run log keeps them
++ "Installed projects" shows the branch and commit next to the installed version; run log `ZAIK_RUN` and
+  `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )`: new fields `BRANCH`, `COMMIT_SHA`
 ! Uninstall: the catalogs, the business catalog, the role and the packages for Fiori and authorization content go
   also when the repositories left unchecked are not installed or their package belongs to another abapGit
   repository (`REPO_FOREIGN`) – was: only when every repository was checked, and a foreign one kept them
