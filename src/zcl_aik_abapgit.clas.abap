@@ -1,4 +1,4 @@
-"! abapGit access of the abapGit Installation Kit (#88): the subroutine pool through which the kit
+"! abapGit access of the abapGit Installation Kit: the subroutine pool through which the kit
 "! calls the abapGit API (repository service, pull with checks - no own (de)serialization)
 CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
@@ -507,7 +507,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
       " commit of branch main on GitHub (reads only): the descriptor and the pull of the entry
-      " repository use the same commit (#92 K73)
+      " repository use the same commit
       ( `FORM remote_head USING iv_url TYPE string CHANGING cv_sha TYPE string cv_error TYPE string.` )
       ( `  DATA lx_error TYPE REF TO zcx_abapgit_exception.` )
       ( `  CLEAR cv_sha.` )
@@ -538,7 +538,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      cv_error = lx_root->get_text( ).` )
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
-      " Kit 0.3, P_BRANCH: new forms instead of new parameters, so an older report keeps its forms
+      " P_BRANCH: new forms instead of new parameters, so an older report keeps its forms
       " commit of a branch on GitHub (reads only); a missing branch is no error: CV_SHA stays empty
       ( `FORM remote_branch_head USING iv_url TYPE string iv_branch TYPE string` )
       ( `                        CHANGING cv_sha TYPE string cv_error TYPE string.` )
@@ -597,7 +597,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
-      " #149: folders of packages the descriptor marks for other releases (key stacks), by folder name
+      " folders of packages the descriptor marks for other releases (key stacks), by folder name
       " (folder logic FULL: folder = package name in lower case) - excluded like the _YYYY folders
       ( `FORM repo_exclude_remote_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
       ( `                                     it_names TYPE string_table iv_apply TYPE abap_bool` )

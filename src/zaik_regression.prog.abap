@@ -1,7 +1,7 @@
 *&---------------------------------------------------------------------*
 *& Report ZAIK_REGRESSION
 *&---------------------------------------------------------------------*
-*& abapGit Installation Kit: regression run of a project (#67)
+*& abapGit Installation Kit: regression run of a project
 *&
 *& Installs, uninstalls or reinstalls (uninstall, then install) the
 *& project of an entry repository with ZAIK_INSTALL_AND_REPAIR, without
@@ -34,9 +34,9 @@ PARAMETERS p_trkorr TYPE trkorr.
 " private repositories: SM59 destination with the GitHub token (the kit's P_GITDST)
 PARAMETERS p_gitdst TYPE rfcdest.
 " root package of the installation (the kit's P_ALL): needed to install, the descriptor names none
-" (#92 K57); empty: the kit finds where the project is installed
+" empty: the kit finds where the project is installed
 PARAMETERS p_all TYPE devclass.
-" feature branch of the project's repositories (the kit's P_BRANCH, Kit 0.3); empty = main
+" feature branch of the project's repositories (the kit's P_BRANCH); empty = main
 PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE.
 PARAMETERS p_test RADIOBUTTON GROUP mode DEFAULT 'X'.
 PARAMETERS p_inst RADIOBUTTON GROUP mode.

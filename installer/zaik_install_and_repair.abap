@@ -67,7 +67,7 @@
 *& Prio 0 - precondition:
 *&  RUN_STALE     earlier runs without end time (dialog time limit, dump,
 *&                cancel): marked as stopped, this run completes them;
-*&                no background job from the screen (#92 K66); this
+*&                no background job from the screen; this
 *&                run holds the lock
 *&  KIT_RUNNING   another run of the kit is active on the system (any
 *&                user, dialog or job): two runs disturb each other (one
@@ -89,9 +89,9 @@
 *&                it as ABAP for Cloud Development; new packages take its
 *&                software component and transport layer)
 *&  ROOT_LOCAL    root package P_ALL is local ($...) but P_TRKORR is set:
-*&                stop (#92 K54, the root is selectable)
+*&                stop (the root is selectable)
 *&  DESC_OLDNAMES the descriptor uses the old names abapCloud /
-*&                standardAbap: read as AC / NAC, hint to rename (#148)
+*&                standardAbap: read as AC / NAC, hint to rename
 *&  ROOT_LANG     root package has another ABAP language version than
 *&                rootLanguageVersion of the descriptor (default AC):
 *&                stop - the kit never changes the root package
@@ -102,7 +102,7 @@
 *&  NO_ROLE_REQ   Basis steps (P_LPBAS/P_LPUSR) with a role P_ROLE, the client
 *&                records customizing changes (T000) and no customizing
 *&                request P_RLTRK - or P_RLTRK is no modifiable customizing
-*&                request: stop before anything is changed (#92 K21)
+*&                request: stop before anything is changed
 *&  FAC_MISSING   Fiori and authorization content (G4BA, SUSH, ...) in a
 *&                repository tree and no package for it in the descriptor
 *&                (fioriAuthContent): abapGit would delete it on the next
@@ -235,11 +235,11 @@
 *&                (TADIR STRW, others &NC&) as well
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
-*&                never registered twice, pulled or deleted (Kit 0.3)
+*&                never registered twice, pulled or deleted
 *&  REF_PROJECT   another project of references[] (own descriptor):
 *&                installed or updated by its own kit run as a child of
 *&                this run (P_PARENT); CRITICAL - its go runs all steps of
-*&                the other project, the critical ones too (Kit 0.3)
+*&                the other project, the critical ones too
 *&  PKG_RECORD    subpackage abapGit could not create (CTS demands change
 *&                recording): created with recording once its repository
 *&                is registered; an error before (abapGit refuses a tree
@@ -269,7 +269,7 @@
 *&  KIT_OUTDATED  this report differs from src/
 *&                zaik_install_and_repair.prog.abap on GitHub (P_KITSRC):
 *&                warning; the selection screen checks it when it opens
-*&                and offers "Update kit" (pull, restart - #92 K40)
+*&                and offers "Update kit" (pull, restart)
 *&                (P_KITCHK = space: no check)
 *&  KIT_UPDATE    its tools are the repositories of the kit's own
 *&                installation descriptor (installer/ of P_KITURL), each
@@ -394,23 +394,20 @@ DATA gv_desc_dest TYPE rfcdest.       " destination with which it was loaded (a 
 DATA gv_repo_key TYPE string.         " mode and URL for which the repository check boxes got defaults
 DATA gt_repo_state TYPE string_table. " per check box: mode, URL and installed state of its last default
 DATA gv_load     TYPE abap_bool.      " descriptor requested on the screen ("Load" or Enter)
-DATA gv_fill_repos TYPE c LENGTH 8.   " repository check boxes of a project chosen in "Installed projects" (#92 K68)
-DATA gv_proj_row   TYPE i.            " row of "Installed projects" the user clicked (#92 K68)
+DATA gv_fill_repos TYPE c LENGTH 8.   " repository check boxes of a project chosen in "Installed projects"
+DATA gv_proj_row   TYPE i.            " row of "Installed projects" the user clicked
 DATA gv_proj_read  TYPE abap_bool.    " the list needs a new read (screen start, after a run)
 DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori level gets the mode's default
-DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start (#92 K40): C current, O outdated, E not checked
+DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start: C current, O outdated, E not checked
 DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
-DATA gv_kit_reason TYPE string.       " why the kit version was not checked (status bar, #92 K44)
+DATA gv_kit_reason TYPE string.       " why the kit version was not checked (status bar)
 
 " All labels are set in INITIALIZATION (no text pool).
 " Order on the screen: the kit (version, GitHub, Update kit), project (entry repository, Load,
 " repositories), mode, execution.
-" the kit compares itself with GitHub when the screen opens (#92 K40, Marcel: „sollte der check, ob das
-" tool aktuell ist, nicht ganz am anfang kommen?“) - a newer one is pulled only with the button; an
-" outdated kit locks the screen until it is updated (#92 K42, Marcel: „neuere version ist verfügbar
-" aber es ist nur eine info und ich kann weiter machen und bekomme dann einen fehler. das ist doch
-" murks“ - „vielleicht sollte die kit version in einer eigenen gruppe wie "project" angezeigt werden
-" inkl. button?“)
+" the kit compares itself with GitHub when the screen opens, before anything else - a newer one is
+" pulled only with the button; an outdated kit locks the screen until it is updated: a hint alone
+" let the user go on into an error. The kit version has its own block with the button
 SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(79) t_kitins MODIF ID kit.
@@ -420,8 +417,8 @@ SELECTION-SCREEN BEGIN OF BLOCK bk WITH FRAME TITLE t_bk.
     SELECTION-SCREEN PUSHBUTTON 59(20) b_kitupd USER-COMMAND kitupd MODIF ID kup.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
-    SELECTION-SCREEN COMMENT 1(57) t_kitrun MODIF ID kit.    " the last run of the kit (#92 K51)
-    " its result list, also of a background run (#92 K62)
+    SELECTION-SCREEN COMMENT 1(57) t_kitrun MODIF ID kit.    " the last run of the kit
+    " its result list, also of a background run
     SELECTION-SCREEN PUSHBUTTON 59(20) b_kitres USER-COMMAND kitres MODIF ID kit.
   SELECTION-SCREEN END OF LINE.
 
@@ -429,21 +426,21 @@ SELECTION-SCREEN END OF BLOCK bk.
 SELECTION-SCREEN BEGIN OF BLOCK b0 WITH FRAME TITLE t_b00.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_url FOR FIELD p_url.
-    " no default (#24): the kit installs any project - the entry repository is the user's choice
+    " no default: the kit installs any project - the entry repository is the user's choice
     PARAMETERS p_url TYPE c LENGTH 132 VISIBLE LENGTH 38 LOWER CASE.
     " reads the installation descriptor of the entry repository again (repositories, defaults)
     SELECTION-SCREEN PUSHBUTTON 73(10) b_load USER-COMMAND load.
   SELECTION-SCREEN END OF LINE.
   " private repositories only: an SM59 destination (type G, github.com) holds the GitHub token in the
   " secure store - no token on the screen, in a variant or in the kit (GIT_DEST, GIT_EXIT). Shown
-  " right below the URL, and only when needed: filled, or the descriptor could not be read (#92 K23)
+  " right below the URL, and only when needed: filled, or the descriptor could not be read
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_gitdst FOR FIELD p_gitdst MODIF ID git.
     PARAMETERS p_gitdst TYPE rfcdest MODIF ID git.
   SELECTION-SCREEN END OF LINE.
   SELECTION-SCREEN BEGIN OF LINE.
     SELECTION-SCREEN COMMENT 1(31) t_all FOR FIELD p_all.
-    " chosen by the user (#92 K54/K57); a re-run, repair or uninstall proposes where the project is installed
+    " chosen by the user; a re-run, repair or uninstall proposes where the project is installed
     PARAMETERS p_all TYPE devclass.
   SELECTION-SCREEN END OF LINE.
   " repositories of the installation descriptor, one check box each - only after Load or Enter
@@ -565,7 +562,7 @@ PARAMETERS p_verify TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 " installation descriptor as JSON instead of reading it from GitHub (SUBMIT only: tests, projects
 " without a descriptor on GitHub)
 PARAMETERS p_desc TYPE string NO-DISPLAY.
-" a feature branch (Kit 0.3, #66): the descriptor of the entry repository is read from it, and every
+" a feature branch: the descriptor of the entry repository is read from it, and every
 " repository is registered and pulled on it where GitHub has it, else on main. Empty = main (SUBMIT
 " only: tests of a branch state before the merge)
 PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE NO-DISPLAY.
@@ -599,7 +596,7 @@ CLASS lcl_aunit_listener DEFINITION FINAL.
     DATA mv_methods  TYPE i READ-ONLY.
     DATA mv_failures TYPE i READ-ONLY.
     " severity low: the test skipped itself (a prerequisite is missing, e.g. a feature of a newer
-    " release) - not a failure; the first reasons go into the details of the row (#92 K27)
+    " release) - not a failure; the first reasons go into the details of the row
     DATA mv_skipped  TYPE i READ-ONLY.
     DATA mt_texts    TYPE string_table READ-ONLY.
     DATA mt_skip_texts TYPE string_table READ-ONLY.
@@ -686,21 +683,21 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_output.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
-    "! the kit against GitHub at the screen start, short timeout, never blocking (#92 K40)
+    "! the kit against GitHub at the screen start, short timeout, never blocking
     CLASS-METHODS kit_screen.
-    "! the line "Last run" of the kit block: also a background run started from here (#92 K51)
+    "! the line "Last run" of the kit block: also a background run started from here
     CLASS-METHODS screen_last_run.
     "! button "Update kit": the kit-only run (KIT_UPDATE), then the report again on the new version
     CLASS-METHODS kit_update_restart.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
-    "! the repository check boxes as 8 characters (X checked, - not), for the run log (#92 K68)
+    "! the repository check boxes as 8 characters (X checked, - not), for the run log
     CLASS-METHODS repo_flags IMPORTING it_sel TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE char8.
-    "! the list on the screen (#92 K41): fine rows of a category as one row, the verdict on top - the
+    "! the list on the screen: fine rows of a category as one row, the verdict on top - the
     "! run log keeps every row (saved before)
     METHODS compact_list.
-    "! F4 on P_GITDST: HTTP destinations to an external server (type G), GitHub first (#92 K48)
+    "! F4 on P_GITDST: HTTP destinations to an external server (type G), GitHub first
     CLASS-METHODS f4_git_destination.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
@@ -825,7 +822,7 @@ CLASS lcl_kit DEFINITION FINAL.
            " choice in a selection popup (repositories, steps)
            BEGIN OF ty_choice,
              sel  TYPE c LENGTH 1,
-             name TYPE c LENGTH 40,    " as S_REPO: a longer cut name was never selected (#150 K3)
+             name TYPE c LENGTH 40,    " as S_REPO: a longer cut name was never selected
              kind TYPE c LENGTH 12,
              info TYPE c LENGTH 250,
            END OF ty_choice,
@@ -849,7 +846,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_tested  TYPE c LENGTH 4 VALUE '@5D@',
                c_failed  TYPE c LENGTH 4 VALUE '@03@',    " repair failed: set by FAIL( ), never read from the result text
                c_hint    TYPE c LENGTH 4 VALUE '@0S@',    " information, nothing to do
-               c_plan    TYPE c LENGTH 4 VALUE '@0Y@',    " ICON_CREATE, list only: a planned step of a fresh installation (K50)
+               c_plan    TYPE c LENGTH 4 VALUE '@0Y@',    " ICON_CREATE, list only: a planned step of a fresh installation
                c_ok      TYPE c LENGTH 4 VALUE '@01@',    " checked and fine (a hint without anything to do)
                c_warn    TYPE c LENGTH 4 VALUE '@AH@',    " works, but a function fails until someone acts (outside the kit)
                c_green   TYPE c LENGTH 4 VALUE '@08@',    " summary: nothing open, no error
@@ -861,16 +858,16 @@ CLASS lcl_kit DEFINITION FINAL.
     " list row: finding plus cell colors (the findings table itself stays the contract for callers)
     TYPES: BEGIN OF ty_row.
              INCLUDE TYPE ty_issue.
-    TYPES:   topic   TYPE c LENGTH 16,    " readable label of the category (#92 K59)
+    TYPES:   topic   TYPE c LENGTH 16,    " readable label of the category
              t_color TYPE lvc_t_scol,
            END OF ty_row.
 
     DATA mt_issues   TYPE tt_issue.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
-    DATA mv_head     TYPE string.    " short verdict for the list title (70 characters, #92 K24)
-    DATA mt_more     TYPE string_table.    " run details, one list row each (#92 K59)
-    DATA mt_pkg_created TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.  " created by this run (#92 K69)
+    DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
+    DATA mt_more     TYPE string_table.    " run details, one list row each
+    DATA mt_pkg_created TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.  " created by this run
     CONSTANTS c_no_report TYPE string VALUE `Not reported by the app deployer - checked again in the next round`.
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
@@ -881,12 +878,12 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mo_alv      TYPE REF TO cl_salv_table.
     " single abapGit messages (LOG_DETAIL): saved with the run, not in the list - double-click the summary row
     DATA mt_log_details TYPE tt_issue.
-    DATA mt_repo_added TYPE string_table.    " uninstall: repositories added to the selection (#92 K37)
+    DATA mt_repo_added TYPE string_table.    " uninstall: repositories added to the selection
     DATA mr_packages TYPE RANGE OF devclass.
     DATA mv_pool       TYPE program.
     DATA mv_pool_error TYPE string.
-    DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from (#92 K73)
-    DATA mv_desc_branch TYPE string. " its branch (#111: shown in "Installed projects")
+    DATA mv_desc_sha   TYPE string.  " commit of the entry repository the descriptor was read from
+    DATA mv_desc_branch TYPE string. " its branch (shown in "Installed projects")
     DATA mt_branch     TYPE string_table.  " cache of BRANCH_FOR: <repository URL>|<branch>
     DATA mt_foreign    TYPE string_table.  " cache of REPO_FOREIGN: <package>|<reason or empty>
     DATA mt_ref        TYPE string_table.  " references of this run: <NAME>|TEST or DONE|<status>|<text>
@@ -922,7 +919,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS system_release RETURNING VALUE(r) TYPE i.
     " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
     METHODS system_year RETURNING VALUE(r) TYPE string.
-    " packages of the descriptor that name other releases (key stacks, #149)
+    " packages of the descriptor that name other releases (key stacks)
     METHODS other_release_packages RETURNING VALUE(rt) TYPE string_table.
     " 'for SAP_BASIS 816 or higher' / 'for release 2025 only' - why a package does not fit this system
     METHODS release_reason IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -1041,7 +1038,7 @@ CLASS lcl_kit DEFINITION FINAL.
                  VALUE `https://raw.githubusercontent.com/brandeis-consulting/abapgit-installation-kit/main/src/zaik_install_and_repair.prog.abap`,
                " abapGit calls exactly this class as its user exit (one per system)
                c_git_exit TYPE seoclsname VALUE 'ZCL_ABAPGIT_USER_EXIT',
-               " ABAP memory of a run (#92 K39): destination and private repositories for the exit - set only
+               " ABAP memory of a run: destination and private repositories for the exit - set only
                " by the kit's run, so the exit does nothing for every other user and program
                c_git_memory TYPE c LENGTH 14 VALUE 'ZAIK_GIT_LOGIN'.
     DATA mt_kit_src   TYPE tt_d_line.
@@ -1068,11 +1065,11 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_deployer IMPORTING i_kind TYPE string.
     " the kit itself: this report against GitHub, its package P_KITPKG (abapGit repository P_KITURL)
     METHODS kit_state RETURNING VALUE(r) TYPE string.
-    DATA mv_kit_quick TYPE abap_bool.    " screen start: short timeout, no abapGit fallback (#92 K40)
-    DATA mv_step_no    TYPE i.           " progress of a real dialog run: step count of the round (#92 K43)
+    DATA mv_kit_quick TYPE abap_bool.    " screen start: short timeout, no abapGit fallback
+    DATA mv_step_no    TYPE i.           " progress of a real dialog run: step count of the round
     DATA mv_step_total TYPE i.
     DATA mt_plan_what  TYPE string_table.   " what the plan headline names (ADD_PLAN)
-    DATA mt_what_start TYPE string_table.   " ... at the start of a real run: what it then did (#92 K46)
+    DATA mt_what_start TYPE string_table.   " ... at the start of a real run: what it then did
     METHODS kit_url RETURNING VALUE(r) TYPE string.
     "! raw URL of this report on GitHub: P_KITSRC, else on the branch P_KITPKG is registered with
     "! in abapGit (KIT_CHECK compares with what KIT_UPDATE pulls), else on main
@@ -1087,7 +1084,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS kit_tools RETURNING VALUE(rt) TYPE tt_tool.
     METHODS same_repo IMPORTING i_url1 TYPE csequence i_url2 TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! the entry repository is at the state the descriptor was read from: no open registration,
-    "! branch switch or pull of it in this run (#111)
+    "! branch switch or pull of it in this run
     METHODS entry_current RETURNING VALUE(r) TYPE abap_bool.
     "! NO_AUTH_DEV: the user may change the root package (S_DEVELOP 02) - checked before a real run
     METHODS developer_allowed RETURNING VALUE(r) TYPE abap_bool.
@@ -1180,13 +1177,13 @@ CLASS lcl_kit DEFINITION FINAL.
                               i_verb TYPE csequence RETURNING VALUE(r) TYPE string.
     " installation via the abapGit API
     METHODS repo_catalog RETURNING VALUE(rt) TYPE tt_repo.
-    " the catalog in installation order: a repository after those it depends on (#92 K73)
+    " the catalog in installation order: a repository after those it depends on
     METHODS repo_install_order RETURNING VALUE(rt) TYPE tt_repo.
-    " reads the descriptor and the commit it was read from (MV_DESC_SHA, #92 K73)
+    " reads the descriptor and the commit it was read from (MV_DESC_SHA)
     METHODS load_pinned RETURNING VALUE(r) TYPE abap_bool.
     " the project's object names from the file lists of the registered repositories (S_PREF)
     METHODS derive_object_names IMPORTING i_keys_only TYPE abap_bool DEFAULT abap_false.
-    "! #83: the object is in the file list of a registered repository
+    "! the object is in the file list of a registered repository
     METHODS repo_delivers IMPORTING i_object TYPE csequence i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     " type and name ("SUSH ZNAME") of every object the registered repositories deliver, sorted
     DATA mt_repo_keys      TYPE string_table.
@@ -1198,11 +1195,11 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_progress IMPORTING i_text TYPE string.
     CLASS-METHODS show_last_run.
     TYPES: BEGIN OF ty_project_row,
-             name      TYPE c LENGTH 40,    " the entry repository's name (#92 K75)
+             name      TYPE c LENGTH 40,    " the entry repository's name
              state     TYPE c LENGTH 80,
              url       TYPE c LENGTH 132,
              root      TYPE devclass,
-             installed TYPE c LENGTH 60,    " version, branch and commit (#111)
+             installed TYPE c LENGTH 60,    " version, branch and commit
              github    TYPE c LENGTH 30,
              last_run  TYPE c LENGTH 60,
            END OF ty_project_row,
@@ -1219,7 +1216,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-DATA go_proj_alv  TYPE REF TO cl_salv_table.
     "! the installed projects on top of the screen (docking container, not in batch or SUBMIT without
     "! screen) - version, GitHub version, last run; a double click or the project link fills the
-    "! screen with the settings of its last installation, nothing runs by itself (#92 K68). The data:
+    "! screen with the settings of its last installation, nothing runs by itself. The data:
     "! ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS, also for callers without screen
     CLASS-METHODS screen_projects.
     CLASS-METHODS project_rows.
@@ -1242,14 +1239,14 @@ CLASS lcl_kit DEFINITION FINAL.
                           RETURNING VALUE(r) TYPE string.
     "! repositories the kit's exit routes through the destination (loaded version of the class)
     METHODS git_exit_source RETURNING VALUE(rt) TYPE string_table.
-    "! destination and private repositories of this run for the kit's exit (ABAP memory, #92 K39)
+    "! destination and private repositories of this run for the kit's exit (ABAP memory)
     CLASS-METHODS git_login_memory IMPORTING i_dest TYPE rfcdest it_urls TYPE string_table.
     METHODS create_git_exit IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! private repositories of this run (entry repository, then those of the descriptor)
     DATA mt_git_urls TYPE string_table.
     METHODS git_pool RETURNING VALUE(r) TYPE program.
     METHODS find_repositories.
-    "! Prio 2 - other projects with their own descriptor (references[], #150): one run of the kit each
+    "! Prio 2 - other projects with their own descriptor (references[]): one run of the kit each
     METHODS find_references.
     "! Root package of a referenced project: where it is installed, else P_ALL
     METHODS reference_root IMPORTING is_ref TYPE zcl_aik_descriptor=>ty_reference RETURNING VALUE(r) TYPE devclass.
@@ -1275,7 +1272,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS detect_uninstall.
     METHODS repo_registered IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
     "! Repository package of the descriptor that abapGit holds for another repository (another URL,
-    "! or an offline repository): the reason, empty when the package is the project's or free (#150)
+    "! or an offline repository): the reason, empty when the package is the project's or free
     METHODS repo_foreign IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
@@ -1290,7 +1287,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS remove_flagged_tadir IMPORTING it_tree TYPE ty_devclass_range RETURNING VALUE(r) TYPE i.
     METHODS find_deletion_flag.
     METHODS find_foreign_locks.
-    "! #80: syntax check of the classes, interfaces and programs of a repository after its pull
+    "! syntax check of the classes, interfaces and programs of a repository after its pull
     METHODS repo_syntax IMPORTING i_package TYPE devclass.
     METHODS tree_locks IMPORTING i_package TYPE devclass
                                  it_skip   TYPE ty_devclass_range OPTIONAL
@@ -1421,7 +1418,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " proposals: on the screen they are filled once, an emptied field means "no such step"
     DATA(ls_desc) = zcl_aik_descriptor=>gs.
     " the root: where the project is installed (re-run, repair, uninstall); for a new installation the
-    " user chooses it - the descriptor names none (Marcel, #92 K54/K57: „warum dann überhaupt noch erwähnen?“)
+    " user chooses it - the descriptor names none
     IF p_all IS INITIAL.
       p_all = installed_root( ).
     ENDIF.
@@ -1454,7 +1451,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_output.
     " the installation descriptor of the entry repository gives the defaults - read once per URL, and
     " only when requested ("Load" or Enter): the screen starts without repositories
-    " after a real run the screen offers a test run again (#92 K22)
+    " after a real run the screen offers a test run again
     DATA lv_real_run TYPE abap_bool.
     IMPORT real_run = lv_real_run FROM MEMORY ID 'ZAIK_REAL_RUN'.
     IF lv_real_run = abap_true.
@@ -1465,9 +1462,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " back from the result list or restarted by "Update kit", the screen keeps the URL but not the read
     " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
-    " offers no Execute (#92 K42)
+    " offers no Execute
     kit_screen( ).    " first: an outdated kit locks the screen
-    " a locked screen always says why, in the kit block and in the status bar (Marcel, #92 K61: locked
+    " a locked screen always says why, in the kit block and in the status bar (it was locked
     " after the result list while the block said "up to date")
     IF gv_kit_state = 'O' AND t_kitnew NS 'update first'.
       t_kitnew = '@AH@ GitHub: changed - update first'.
@@ -1476,12 +1473,12 @@ CLASS lcl_kit IMPLEMENTATION.
     screen_projects( ).
     IF gv_started = abap_false.
       gv_started = abap_true.
-      " the result of "Update kit" that restarted the report (#92 K44), else why the check failed
+      " the result of "Update kit" that restarted the report, else why the check failed
       DATA lv_old_version TYPE string.
       IMPORT old_version = lv_old_version FROM MEMORY ID c_restart_memory.
       IF sy-subrc = 0.
         FREE MEMORY ID c_restart_memory.
-        " also in the kit block: a status message can be overwritten by abapGit's own (#92 K47)
+        " also in the kit block: a status message can be overwritten by abapGit's own
         t_kitins = |Installed: { c_version } { c_stage } - updated just now{ COND string( WHEN lv_old_version <> c_version THEN | from { lv_old_version }| ) }|.
         MESSAGE COND string( WHEN lv_old_version <> c_version
                              THEN |Kit updated from { lv_old_version } to { c_version } and restarted|
@@ -1504,7 +1501,7 @@ CLASS lcl_kit IMPLEMENTATION.
         apply_defaults( abap_true ).
       ELSEIF descriptor_missing( ) = abap_true.
         " the repository was readable, the file is not in it: another repository of a project (e.g. a
-        " test repository) - a short hint what to enter; F1 on the URL explains the entry repository (#92 K32)
+        " test repository) - a short hint what to enter; F1 on the URL explains the entry repository
         MESSAGE `No installation descriptor in this repository - enter the entry repository of the project ` &&
                 `(it holds installer/installation-descriptor.json)` TYPE 'S' DISPLAY LIKE 'W'.
       ELSE.
@@ -1564,7 +1561,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lv_exists  TYPE abap_bool.
       DATA lv_objects TYPE i.
       CLEAR: lv_exists, lv_objects.
-      " the installed state in both modes (#92 K42: an installed repository left unchecked is not updated)
+      " the installed state in both modes (an installed repository left unchecked is not updated)
       screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
                          IMPORTING e_exists  = lv_exists
                                    e_objects = lv_objects ).
@@ -1585,19 +1582,19 @@ CLASS lcl_kit IMPLEMENTATION.
                      COND string( WHEN lv_needed = abap_true AND lv_exists = abap_true THEN ` (uninstalled last)` ) &&
                      | - { ls_repo-description }|.
       ELSE.
-        " "required"/"optional" only when the description does not say it already (#92 K42)
+        " "required"/"optional" only when the description does not say it already
         DATA(lv_kind) = COND string( WHEN ls_repo-optional = abap_true THEN `optional` ELSE `required` ).
         <lv_label> = |{ ls_repo-name }{ COND string( WHEN to_lower( condense( ls_repo-description ) ) NP |{ lv_kind }*|
                                                     THEN | ({ lv_kind })| ) }: { lv_repo_state } - | &&
                      |{ ls_repo-description }|.
       ENDIF.
-      " the comment holds 75 characters: the description is shortened, never name and state (#92
-      " acceptance: "... 3 package levels, on" was cut off)
+      " the comment holds 75 characters: the description is shortened, never name and state
+      " ("... 3 package levels, on" was cut off)
       IF strlen( <lv_label> ) > 75.
         <lv_label> = |{ substring( val = <lv_label> len = 72 ) }...|.
       ENDIF.
       " the default again when mode, URL or (uninstall) the installed state changed - a repository
-      " installed after the screen got its defaults is checked for the uninstall (#92 K24)
+      " installed after the screen got its defaults is checked for the uninstall
       DATA(lv_state) = |{ lv_repo_key }{ lv_exists }|.
       WHILE lines( gt_repo_state ) < lv_index.
         APPEND `` TO gt_repo_state.
@@ -1615,7 +1612,7 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lr_fill) = repo_box_ref( sy-index ).
         IF lr_fill IS BOUND AND sy-index <= 8.
           " checked when the last installation had it - an installed one stays checked (the default):
-          " Demos was installed but unchecked after the double click (#92 K75)
+          " Demos was installed but unchecked after the double click
           IF gv_fill_repos+0(1) IS NOT INITIAL.
             lr_fill->* = abap_true.
           ENDIF.
@@ -1624,8 +1621,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDDO.
       CLEAR gv_fill_repos.
     ENDIF.
-    " install: required repositories are the project - checked and read-only (#92 K37). Uninstall: every
-    " repository can be left out, so an optional one goes alone (Marcel's acceptance 7 of 0.2: Extra could
+    " install: required repositories are the project - checked and read-only. Uninstall: every
+    " repository can be left out, so an optional one goes alone (an optional repository could
     " not be uninstalled without the project); what depends on a removed one goes with it (UNINST_ADDED)
     LOOP AT lt_repos INTO DATA(ls_req) WHERE optional = abap_false.
       CHECK p_inst = abap_true.
@@ -1637,13 +1634,12 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lt_repos IS NOT INITIAL.
       gv_repo_key = lv_repo_key.
     ENDIF.
-    " before Load only URL and destination can be entered, and Execute is not offered (Marcel, #92 K25)
+    " before Load only URL and destination can be entered, and Execute is not offered
     " the status is set at every PBO - an exclusion stays until the next one, so after Load the empty
-    " list brings Execute back (#92 K30: Execute stayed hidden after Load)
+    " list brings Execute back (Execute stayed hidden after Load)
     DATA(lv_ready) = screen_ready( ).
     DATA lt_exclude TYPE STANDARD TABLE OF sy-ucomm WITH EMPTY KEY.
-    " no background from the screen (Marcel, #92 K66: „ich würde den background job weg lassen, um ehrlich zu
-    " sein, wenn es länger dauert, dann bricht er halt ab und man macht einen repair“) - a run that hits the
+    " no background job from the screen: a stopped dialog run is repaired by the next one - a run that hits the
     " dialog time limit is completed by the next run (RUN_STALE); jobs and SUBMIT callers stay possible
     lt_exclude = COND #( WHEN lv_ready = abap_false OR gv_kit_state = 'O' THEN VALUE #( ( 'ONLI' ) ( 'SJOB' ) ( 'PRIN' ) )
                          ELSE VALUE #( ( 'SJOB' ) ( 'PRIN' ) ) ).
@@ -1671,13 +1667,13 @@ CLASS lcl_kit IMPLEMENTATION.
           ls_screen-active = 0.
         ELSEIF ls_screen-name(1) = 'P' AND ( ( lt_repos[ lv_line ]-optional = abap_false AND p_inst = abap_true )
                                              OR lines( lt_repos ) = 1 ).
-          " install: required ones read-only (#92 K37); a single repository is the project in both modes
+          " install: required ones read-only; a single repository is the project in both modes
           ls_screen-input = 0.
         ENDIF.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " GitHub destination: only for a private repository - filled, or the descriptor was not readable
-      " (not when abapGit read the repository and the file is simply not in it: public, no descriptor - #92 K32)
+      " (not when abapGit read the repository and the file is simply not in it: public, no descriptor)
       IF ls_screen-group1 = 'GIT' AND p_gitdst IS INITIAL
          AND NOT ( gv_desc_url IS NOT INITIAL AND zcl_aik_descriptor=>gv_error IS NOT INITIAL
                    AND descriptor_missing( ) = abap_false ).
@@ -1685,7 +1681,7 @@ CLASS lcl_kit IMPLEMENTATION.
         MODIFY SCREEN FROM ls_screen.
       ENDIF.
       " customizing request for roles: only for the steps Basis and My user
-      " - and only when the client records customizing changes (T000, #92 K37)
+      " - and only when the client records customizing changes (T000)
       IF ls_screen-group1 = 'RLT' AND ( p_lpdev = abap_true OR lv_cust_rec = abap_false ).
         ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
@@ -1701,7 +1697,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF ls_screen-group1 = 'KUP'.
         ls_screen-input = COND #( WHEN gv_kit_state = 'O' OR gv_kit_state = 'E' THEN 1 ELSE 0 ).
         MODIFY SCREEN FROM ls_screen.
-      " every input, radio buttons included (#92 K55: they looked active while locked)
+      " every input, radio buttons included (they looked active while locked)
       ELSEIF gv_kit_state = 'O' AND ls_screen-group1 <> 'KIT'.
         ls_screen-input = 0.
         MODIFY SCREEN FROM ls_screen.
@@ -1712,13 +1708,13 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD screen_check.
     " the kit-only run that "Update kit" submits has no project: no project field check may stop it
-    " before the pull (#92 K63: "Press Load first" stopped it on 2025 - the same pattern as K56)
+    " before the pull ("Press Load first" stopped it)
     CHECK p_kitonl = abap_false.
-    " the result of the last run: always, also while the kit is outdated (#92 K62)
+    " the result of the last run: always, also while the kit is outdated
     IF sscrfields-ucomm = 'KITRES' AND sy-batch = abap_false.
       " the result list is selection screen 2000 inside this event: F3 there left its function code in
-      " SSCRFIELDS, which screen 1000 then took as its own - back to an empty SAP GUI instead of here
-      " (#92, 0.3 list). Restored after the list
+      " SSCRFIELDS, which screen 1000 then took as its own - back to an empty SAP GUI instead of here.
+      " Restored after the list
       DATA(lv_ucomm) = sscrfields-ucomm.
       show_last_run( ).
       sscrfields-ucomm = lv_ucomm.
@@ -1735,7 +1731,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " "Load": read the descriptor again and give the repository check boxes their defaults (PBO)
     " the settings that came from the previous descriptor go as well (another project, other packages)
     " URL or destination changed since the last Load: not loaded any more - otherwise the next PBO read
-    " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load (Marcel, #92 K34). Enter
+    " the new URL on its own (GV_LOAD stayed set) and F8 ran without Load. Enter
     " still counts as Load
     IF gv_kit_state = 'O' AND sy-batch = abap_false AND p_kitonl = abap_false.
       IF sscrfields-ucomm = 'KITUPD'.
@@ -1744,8 +1740,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       MESSAGE `This kit is outdated - press "Update kit" first` TYPE 'E'.
     ENDIF.
-    " a run checks the kit again: GitHub may have a newer kit since the screen opened (Marcel, #92 K55:
-    " „wenn ich F8 drücke wird die gleichheit nicht erneut geprüft, nur beim starten des reports“)
+    " a run checks the kit again at F8, not only at the report start: GitHub may have a newer kit
+    " since the screen opened
     IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND sy-batch = abap_false
        AND p_kitonl = abap_false AND p_nodisp = abap_false AND p_kitchk = abap_true.
       CLEAR gv_kit_state.
@@ -1755,14 +1751,14 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     " URL or destination changed after a Load: whatever the user pressed (Enter included), nothing of
-    " the previous project stays on the screen - root package, Fiori names, repository rows (Marcel,
-    " #92 K53: the PRC project stayed with another URL). Not when nothing was loaded before: a
+    " the previous project stays on the screen - root package, Fiori names, repository rows (a
+    " project stayed on the screen with another URL). Not when nothing was loaded before: a
     " caller or the restart passes URL and destination together
     DATA(lv_changed) = xsdbool( gv_desc_url IS NOT INITIAL AND ( p_url <> gv_desc_url OR p_gitdst <> gv_desc_dest ) ).
     IF lv_changed = abap_true OR sscrfields-ucomm = 'LOAD'.
       " another repository: the destination belonged to the previous one - a public repository needs none,
-      " a private one fails to load and shows the field again (Marcel, #92 K49: „wenn ich von privatem repo auf
-      " public wechsle verschwindet das eingabefeld nicht für sm59“)
+      " a private one fails to load and shows the field again (the destination field stayed after
+      " switching from a private to a public repository)
       IF gv_desc_url IS NOT INITIAL AND gv_desc_url <> p_url AND p_gitdst = gv_desc_dest.
         CLEAR p_gitdst.
       ENDIF.
@@ -1788,33 +1784,33 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " a run needs the repositories of the descriptor on the screen
     " (SUBMIT and jobs pass S_REPO instead). Load again after the URL or the destination changed,
-    " and only a readable descriptor allows a run (Marcel, #92 K25)
+    " and only a readable descriptor allows a run
     IF ( sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB' ) AND screen_ready( ) = abap_false
        AND sy-batch = abap_false AND p_nodisp = abap_false.
       MESSAGE `Press Load first: it reads the installation descriptor of the URL and fills the fields` TYPE 'E'.
     ENDIF.
     " the checks below are questions to a user on the screen: a SUBMIT without screen (P_NODISP, also
     " from a dialog work process) and a job get them as rows of the run instead - an E message here
-    " ended the caller (#92 K71: test case 7.8 (b) dumped the unit test that called the kit)
+    " ended the caller (a unit test that called the kit dumped)
     CHECK sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB'.
     CHECK sy-batch = abap_false AND p_nodisp = abap_false.
-    " the role changes of the Basis steps need a customizing request (#92 K21); the request for the
-    " packages: below (#92 K67, the whole project tree, with the cursor on the field)
+    " the role changes of the Basis steps need a customizing request; the request for the
+    " packages: below (the whole project tree, with the cursor on the field)
     IF p_test = abap_false.
       DATA(lv_role_request) = role_request_problem( ).
       IF lv_role_request IS NOT INITIAL.
         MESSAGE |{ lv_role_request } (or start a test run)| TYPE 'E'.
       ENDIF.
     ENDIF.
-    " uninstall in the dialog: at least one repository checked (#92 K24)
+    " uninstall in the dialog: at least one repository checked
     IF p_uninst = abap_true AND sy-batch = abap_false AND p_nodisp = abap_false
        AND p_r1 = abap_false AND p_r2 = abap_false AND p_r3 = abap_false AND p_r4 = abap_false
        AND p_r5 = abap_false AND p_r6 = abap_false AND p_r7 = abap_false AND p_r8 = abap_false.
       MESSAGE `Uninstall: check the repositories to remove` TYPE 'E'.
     ENDIF.
     " a real run in packages that record changes needs a request: asked at F8 with the field, before the
-    " run starts - not as the only red row of a run (Marcel, #92 K67: „warum wurde es nicht früher
-    " getestet?“). The run itself still checks it (jobs, SUBMIT)
+    " run starts - not as the only red row of a run, found only after the other checks. The run
+    " itself still checks it (jobs, SUBMIT)
     IF sscrfields-ucomm = 'ONLI' AND p_test = abap_false AND p_trkorr IS INITIAL
        AND p_nodisp = abap_false AND sy-batch = abap_false.
       DATA lr_recording TYPE RANGE OF devclass.
@@ -1832,7 +1828,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " a real uninstall in the dialog: one confirmation (jobs and SUBMIT pass their parameters). Not
     " SY-CALLD: the restart after "Update kit" (SUBMIT VIA SELECTION-SCREEN) and SA38 set it, and the
-    " popup did not come (Marcel, #92 K45: „eine sicherheitsabfrage habe ich nicht gesehen“) - a SUBMIT
+    " confirmation popup did not come - a SUBMIT
     " without the screen has no function code and ends at the CHECK above
     IF p_uninst = abap_true AND p_test = abap_false AND p_nodisp = abap_false
        AND sy-batch = abap_false.
@@ -1843,8 +1839,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD show_last_run.
     " the result list of the newest run (the one of the line "Last run") from the run log - the same
-    " list as after a run in the dialog, also for a background run (Marcel, #92 K62: „bin mir nicht
-    " sicher, ob es das zu kompliziert macht...“)
+    " list as after a run in the dialog, also for a background run
     SELECT run_id, started_at, finished_at, summary, warnings FROM zaik_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
@@ -1876,7 +1871,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD repo_flags.
     " the repositories of the run once they are chosen (S_REPO, the popup, dependsOn) - the check
-    " boxes of the screen are empty for a SUBMIT: a fresh install with Extra wrote XX- (#92 K76)
+    " boxes of the screen are empty for a SUBMIT: a fresh install with Extra wrote XX-
     IF it_sel IS NOT INITIAL.
       r = `--------`.
       LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
@@ -1944,7 +1939,7 @@ CLASS lcl_kit IMPLEMENTATION.
             lo_column->set_key( abap_true ).    " prominent: key colour, stays left when scrolling
           ENDIF.
         ENDLOOP.
-        " at most 70 characters (LVC_TITLE): the longer text was cut (#92 K75)
+        " at most 70 characters (LVC_TITLE): the longer text was cut
         go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click to update' ).
         DATA(lo_events) = go_proj_alv->get_event( ).
         SET HANDLER on_project_click FOR lo_events.
@@ -1959,7 +1954,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD project_rows.
     " the version on GitHub: the descriptor key "version", once per program run, at most about 5 s
-    " for all projects together - the rest says "not checked" (orchestrator, #92 K68)
+    " for all projects together - the rest says "not checked"
     CLEAR gt_proj_rows.
     GET RUN TIME FIELD DATA(lv_start).
     LOOP AT gt_projects INTO DATA(ls_project).
@@ -1986,8 +1981,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       ls_github = gt_github[ url = lv_url ].
       CONVERT TIME STAMP ls_project-last_run_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
-      " the project's name: the entry repository's name from the URL, e.g. abap-prc (Marcel, #92 K75:
-      " „in der projektliste wäre der name recht prominent noch gut“) - no descriptor key
+      " the project's name: the entry repository's name from the URL, e.g. abap-prc, shown prominently
+      " in the project list - no descriptor key
       DATA(lv_proj_name) = replace( val = condense( CONV string( ls_project-repo_url ) ) pcre = `(\.git)?/?$` with = `` ).
       FIND PCRE `([^/]+)$` IN lv_proj_name SUBMATCHES lv_proj_name.
       DATA(lv_blocked) = COND string( WHEN ls_project-blocked_mode IS NOT INITIAL
@@ -1996,7 +1991,7 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( name      = lv_proj_name
                       url       = ls_project-repo_url
                       root      = ls_project-root_package
-                      " the release a user has: version, plus branch and commit where known (#111)
+                      " the release a user has: version, plus branch and commit where known
                       installed = condense( |{ COND string( WHEN ls_project-version IS NOT INITIAL
                                                             THEN condense( CONV string( ls_project-version ) ) ELSE `-` ) }| &&
                                             |{ COND string( WHEN ls_project-commit_sha IS NOT INITIAL
@@ -2007,7 +2002,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                           WHEN ls_github-version IS INITIAL THEN `-`
                                           ELSE ls_github-version )
                       state     = COND #( WHEN ls_project-last_verdict = 'R' THEN `@5C@ last run had errors`
-                                          " a short reason - the full error text did not fit the column (#92 acceptance)
+                                          " a short reason - the full error text did not fit the column
                                           WHEN ls_github-error IS NOT INITIAL
                                             THEN |@5D@ GitHub not checked ({ COND string( WHEN ls_github-error = `private repository`
                                                                                             THEN `private repository`
@@ -2072,7 +2067,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD screen_last_run.
     " every PBO (Enter refreshes): the newest run in this client - running or finished, its verdict, the
-    " background job; Marcel, #92 K51: after "Background" the way to the result
+    " background job: after "Background" the way to the result
     SELECT run_id, run_mode, test_run, started_at, finished_at, verdict, run_user, job_name, warnings
       FROM zaik_run
       ORDER BY started_at DESCENDING
@@ -2083,7 +2078,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " a blocker stopped it before any change (e.g. another run was active): say so, not "steps open"
-    " (#92 K75: a kit update during a run of quality showed "steps open")
+    " (a kit update during another run showed "steps open")
     DATA(lv_blocker) = COND string( WHEN ls_run-finished_at IS NOT INITIAL AND ls_run-verdict <> 'G'
                                     THEN zcl_aik_run_log=>blocker( ls_run-run_id ) ).
     CONVERT TIME STAMP ls_run-started_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
@@ -2091,10 +2086,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                WHEN ls_run-verdict = 'R' THEN `@5C@`
                                WHEN ls_run-verdict = 'Y' OR ls_run-warnings > 0 THEN `@5D@`
                                ELSE `@5B@` ) }| &&
-               " the line holds 57 characters next to "Show result" (#92 K62/K64): day and minute in local
+               " the line holds 57 characters next to "Show result": day and minute in local
                " time, the user only when it is someone else, "background" for the kit's own job
                |Last run { lv_date+6(2) }.{ lv_date+4(2) }. { lv_time(2) }:{ lv_time+2(2) } | &&
-               " user words, not the run mode of the log (#92 K52)
+               " user words, not the run mode of the log
                |{ SWITCH string( ls_run-run_mode WHEN 'KIT_UPDATE' THEN `Kit update`
                                                  WHEN 'UNINSTALL'  THEN `Uninstall`
                                                  ELSE `Install` ) }| &&
@@ -2132,7 +2127,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD f4_request.
     " value help of the transport organizer (SE09): the user's modifiable requests of the given types
-    " with their descriptions (#92 K31) - K/S workbench, W customizing
+    " with their descriptions - K/S workbench, W customizing
     DATA lv_request TYPE trkorr.
     CALL FUNCTION 'TR_F4_REQUESTS'
       EXPORTING
@@ -2160,10 +2155,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD descriptor_read.
     " how the descriptor (and so the repositories) was read - a private repository needs a login
-    " (Marcel, #92 K36: a private repository was read without the destination field)
+    " (a private repository was read without the destination field)
     DATA(lv_source) = zcl_aik_descriptor=>gv_source.
     IF zcl_aik_descriptor=>gv_error IS NOT INITIAL.
-      r = `descriptor not read`.    " quality, #92: no "read via" after a failed read
+      r = `descriptor not read`.    " no "read via" after a failed read
     ELSEIF lv_source CS `(abapGit`.
       r = |descriptor read via abapGit{ COND string( WHEN p_gitdst IS NOT INITIAL THEN |, destination { p_gitdst }|
                                                     ELSE `, without login` ) }|.
@@ -2184,7 +2179,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD kit_screen.
     " once per screen session, dialog only; offline or without SSL a hint and the screen goes on
-    " not in the kit-only run that "Update kit" submits (#92 K56): it found the kit outdated, the lock
+    " not in the kit-only run that "Update kit" submits: it found the kit outdated, the lock
     " stopped it with an error before anything was pulled - "Update kit" changed nothing, forever
     CHECK gv_kit_state IS INITIAL AND sy-batch = abap_false AND p_kitchk = abap_true
           AND p_kitonl = abap_false AND p_nodisp = abap_false.
@@ -2193,7 +2188,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_state) = lo_kit->kit_state( ).
     IF lv_state IS NOT INITIAL.
       gv_kit_state = 'O'.
-      " name what is new (#92 K42): the version, or the branch when only the state of a version changed
+      " name what is new: the version, or the branch when only the state of a version changed
       DATA(lv_new) = ``.
       LOOP AT lo_kit->mt_kit_src INTO DATA(lv_line) WHERE table_line CS 'c_version TYPE string VALUE `'.
         lv_new = segment( val = CONV string( lv_line ) index = 2 sep = '`' ).
@@ -2206,7 +2201,7 @@ CLASS lcl_kit IMPLEMENTATION.
                               ELSE `changed - update first` ).
     ELSEIF lo_kit->mv_kit_error IS NOT INITIAL.
       gv_kit_state = 'E'.
-      " the line is short: the full technical reason goes to the status bar (#92 K44)
+      " the line is short: the full technical reason goes to the status bar
       t_kitnew = |@0S@ GitHub: not checked - see status bar|.
       b_kitupd = '@2L@Update kit anyway'.
       gv_kit_reason = |Kit version not checked: { lo_kit->mv_kit_error }|.
@@ -2225,7 +2220,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_after  TYPE tt_d_line.
     DATA(lv_prog) = CONV progname( sy-repid ).
     READ REPORT lv_prog INTO lt_before.
-    " no result of an earlier run: a kit-only run that stops before its end leaves none (#92 K56)
+    " no result of an earlier run: a kit-only run that stops before its end leaves none
     FREE MEMORY ID c_memory.
     SUBMIT (sy-repid) WITH p_kitonl = abap_true
                       WITH p_test   = abap_false
@@ -2236,13 +2231,13 @@ CLASS lcl_kit IMPLEMENTATION.
     IMPORT issues = lt_issues FROM MEMORY ID c_memory.
     DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
     IF ls_summary IS INITIAL OR ls_summary-status = c_red.
-      " the screen stays locked; the way by hand first, the status bar may cut the reason (#92 K42)
+      " the screen stays locked; the way by hand first, the status bar may cut the reason
       MESSAGE |Kit not updated - by hand: abapGit, repository of package { p_kitpkg }, Pull. Reason: | &&
               |{ COND string( WHEN ls_summary IS INITIAL THEN `no result` ELSE CONV string( ls_summary-info ) ) } (run log ZAIK_RUN)|
               TYPE 'S' DISPLAY LIKE 'E'.
       RETURN.
     ENDIF.
-    " a message every time (#92 K44): updated and restarted, or nothing changed
+    " a message every time: updated and restarted, or nothing changed
     READ REPORT lv_prog INTO lt_after.
     IF lt_after = lt_before.
       MESSAGE |Kit is already up to date: the pull changed nothing in { lv_prog } (version { c_version })| TYPE 'S'.
@@ -2406,7 +2401,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `TESTED). Nothing is changed except the run log (ZAIK_RUN, ZAIK_RUN_ITEM). Default of the execution mode. Afterwards: run again with "Run ` &&
                   `safe steps" or "Run all steps", or click single steps (column ACTION) in the result list.`.
       WHEN 'S_REPO'.
-        lv_what = `Repositories (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
+        lv_what = `Repositories and references (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
                   `background). Empty: install = the required repositories, uninstall = all. Install: required ` &&
                   `repositories and the repositories a selected one depends on are always included. Uninstall: ` &&
                   `the named ones plus every repository that depends on one of them. In dialog ` &&
@@ -2563,12 +2558,12 @@ CLASS lcl_kit IMPLEMENTATION.
     zcl_aik_abapgit=>release_of_year( sy-saprl ).
     " inventory before anything happens - also for a run that stops early (blocker, restart)
     mv_obj_start = count_objects( ).
-    " run log head right away (checklist #71): a run that dumps still leaves its record
+    " run log head right away: a run that dumps still leaves its record
     save( i_running = abap_true ).
 
     " one run at a time per system, test runs included (they read a state the other run changes)
     DATA(lv_holder) = lock_run( ).
-    " a child run (P_PARENT, e.g. REF_PROJECT of #150) runs inside its parent, which holds the lock: a
+    " a child run (P_PARENT, e.g. REF_PROJECT) runs inside its parent, which holds the lock: a
     " SUBMIT starts its own SAP LUW, so the lock server sees another owner of the same user. The parent
     " must be open in the run log and started by this user - then this run is part of it
     IF lv_holder = |user { sy-uname }| AND p_parent IS NOT INITIAL.
@@ -2580,7 +2575,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     IF lv_holder IS NOT INITIAL.
-      " a job that died without releasing the lock (system restart, #150 K16): named, nothing removed
+      " a job that died without releasing the lock (system restart): named, nothing removed
       DATA(lv_dead_holder) = stale_holder( ).
       add( i_prio = 0 i_kind = c_install i_category = 'KIT_RUNNING' i_object = 'PROG' i_name = CONV #( c_kit )
            i_info = COND #( WHEN lv_dead_holder IS NOT INITIAL
@@ -2597,10 +2592,10 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " the lock is ours, so no other run is active: a run log head without end time belongs to a run
-    " a dump or a cancel ended - marked as stopped, with a row that says so (#92 K33)
+    " a dump or a cancel ended - marked as stopped, with a row that says so
     DATA(lv_stale) = zcl_aik_run_log=>close_stale( i_keep = mv_run_id i_parent = p_parent ).
     IF lv_stale > 0.
-      " a hint, not "fine": the user sees that this run completes a stopped one (#92 K66)
+      " a hint, not "fine": the user sees that this run completes a stopped one
       add( i_kind = c_install i_category = 'RUN_STALE' i_object = 'TABL' i_name = 'ZAIK_RUN'
            i_info = |{ lv_stale } earlier run(s) stopped before the end (dialog time limit, dump or cancel) - this | &&
                     `run completes what it left; the run log ZAIK_RUN marks it as stopped (ST22 for a dump)` ).
@@ -2633,7 +2628,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
 
     " private repositories: the descriptor is read through abapGit, which needs the destination
-    " and its exit first - both before anything else. Without P_GITDST the exit routes nothing (#92 K39)
+    " and its exit first - both before anything else. Without P_GITDST the exit routes nothing
     git_login_memory( i_dest = p_gitdst it_urls = VALUE #( ) ).
     IF p_gitdst IS NOT INITIAL.
       find_git_login( VALUE #( ( CONV #( p_url ) ) ) ).
@@ -2672,7 +2667,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF lv_loaded = abap_false.
-      " not readable without login: the next step first, also for a job (quality 2025, #92 K39)
+      " not readable without login: the next step first, also for a job
       add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND string( WHEN p_gitdst IS INITIAL AND descriptor_missing( ) = abap_false
                               THEN |Private repository? Enter the SM59 destination (P_GITDST, F1) - { zcl_aik_descriptor=>gv_error }|
@@ -2686,21 +2681,30 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " role and business catalog are proposed here only when no screen proposed them
     apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
-    " authorization gate (owner's decision 2026-12-12): the kit has no authorization object of its own -
+    " authorization gate: the kit has no authorization object of its own -
     " a real run needs the developer authorization for the root package; a test run names it. Checked
-    " here, where P_ALL is known also for a SUBMIT or job without it (installed root, quality G1); before
+    " here, where P_ALL is known also for a SUBMIT or job without it (installed root); before
     " this line only kit-owned or $TMP objects change (kit update, abapGit user exit)
-    IF p_all IS INITIAL OR developer_allowed( ) = abap_false.
+    " no root package at all: not an authorization question - ROOT_MISSING says so (a test run gets it
+    " from check_root, a real run stops here before any change)
+    IF p_all IS INITIAL AND p_test = abap_false.
+      add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |No root package chosen and none installed: enter the root package (P_ALL, F4) - | &&
+                    |nothing checked or changed| ).
+      add_summary( ).
+      save( ).
+      IF p_nodisp = abap_false.
+        display( ).
+      ENDIF.
+      RETURN.
+    ENDIF.
+    IF p_all IS NOT INITIAL AND developer_allowed( ) = abap_false.
       add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
-           i_info = COND #( WHEN p_all IS INITIAL
-                            THEN |No root package: the authorization for it cannot be checked - | &&
-                                 |{ COND string( WHEN p_test = abap_true THEN `a real run would stop here`
-                                                 ELSE `nothing checked or changed` ) }. Enter the root package|
-                            ELSE |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package | &&
-                                 |{ p_all }: { COND string( WHEN p_test = abap_true THEN `a real run would stop here`
-                                                         ELSE `nothing checked or changed` ) }. | &&
-                                 |Ask your role administration for it| ) ).
+           i_info = |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package | &&
+                    |{ p_all }: { COND string( WHEN p_test = abap_true THEN `a real run would stop here`
+                                            ELSE `nothing checked or changed` ) }. | &&
+                    |Ask your role administration for it| ).
       IF p_test = abap_false.
         add_summary( ).
         save( ).
@@ -2759,7 +2763,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_finished) = abap_false.    " the last detection found nothing open: the run reached its goal
 
     resolve_packages( ).
-    " a real run: what is to do at the start, so the headline can say what was done (#92 K46)
+    " a real run: what is to do at the start, so the headline can say what was done
     IF p_test = abap_false AND p_kitonl = abap_false.
       add_plan( ).
       mt_what_start = mt_plan_what.
@@ -2769,7 +2773,7 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_round += 1.
       IF lv_round > 1.
         " keep what the previous round repaired or tried
-        " RUN_STALE: found once before the first round, no result - it was lost with round 2 (#92 K72)
+        " RUN_STALE: found once before the first round, no result - it was lost with round 2
         LOOP AT mt_issues INTO DATA(ls_done)
              WHERE result IS NOT INITIAL OR category = 'PULL_LOG' OR category = 'UNINST_LOG' OR category = 'LOG_DETAIL'
                 OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX' OR category = 'RUN_STALE'.
@@ -2805,7 +2809,7 @@ CLASS lcl_kit IMPLEMENTATION.
       save( it_before = lt_history i_running = abap_true i_round = lv_round ).
       " installation: a round that changed something (a pull brings service bindings and job
       " catalogs) - content and deployment data are read again in the next round, otherwise apps of
-      " a repository pulled after round 1 are missed (#24). An uninstall keeps what it read before
+      " a repository pulled after round 1 are missed. An uninstall keeps what it read before
       " anything was deleted
       IF p_uninst = abap_false AND line_exists( mt_issues[ status = c_done ] ).
         CLEAR: mv_content_read, ms_content, mv_content_error, mv_content_sources, mv_desc_read, mt_descriptors.
@@ -2842,7 +2846,7 @@ CLASS lcl_kit IMPLEMENTATION.
       <ls_cache>-status = COND #( WHEN mv_failed = abap_true THEN c_failed ELSE c_done ).
     ENDIF.
     " REPO_SYNTAX comes from a pull only: a later round that pulls nothing does not check again, so
-    " the error would count as resolved below although it is still there (#80). Check those
+    " the error would count as resolved below although it is still there. Check those
     " repositories once more: an error is resolved only when it is gone
     IF mv_executed = abap_true.
       DATA lt_syn_pack TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.
@@ -2854,7 +2858,7 @@ CLASS lcl_kit IMPLEMENTATION.
         repo_syntax( lv_syn_pack ).
       ENDLOOP.
     ENDIF.
-    " earlier rounds among themselves: one row per finding (#92 K69: REPO_PULL, ROLE_UPDATE,
+    " earlier rounds among themselves: one row per finding (e.g. not REPO_PULL, ROLE_UPDATE,
     " USER_ASSIGN twice) - the last one, but a row that did something wins over one that reported nothing
     DATA lt_hist_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
     DATA(lv_hist) = lines( lt_history ).
@@ -2885,7 +2889,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF line_exists( mt_issues[ category = <ls_hist>-category obj_name = <ls_hist>-obj_name ] ).
         DELETE lt_history.
       ELSEIF is_error( <ls_hist> ) = abap_true.
-        " an uninstall step that left objects and a later round deleted them (#92 K46)
+        " an uninstall step that left objects and a later round deleted them
         <ls_hist>-result = COND #( WHEN <ls_hist>-category CP 'UNINST_*'
                                    THEN |Deleted in a later round - the first try: { <ls_hist>-result }|
                                    ELSE |{ c_resolved } { <ls_hist>-result }| ).
@@ -2893,7 +2897,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " a step the deployer reported nothing for, whose finding the last round no longer has: in place
-    " at the end; abapGit errors of a pull a later round completed: say so (#92 K69)
+    " at the end; abapGit errors of a pull a later round completed: say so
     LOOP AT lt_history ASSIGNING <ls_hist>.
       IF <ls_hist>-result = c_no_report.
         <ls_hist>-result = `In place at the end of the run (an earlier step of this run created it)`.
@@ -2980,7 +2984,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_install) = xsdbool( p_uninst = abap_false ).
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       DATA(lv_upper) = to_upper( ls_repo-name ).
-      " install: required repositories always (#92 K37); uninstall: the chosen ones, dependents follow below
+      " install: required repositories always; uninstall: the chosen ones, dependents follow below
       DATA(lv_required) = xsdbool( ls_repo-optional = abap_false AND lv_install = abap_true ).
       DATA(lv_named) = xsdbool( lr_names IS NOT INITIAL AND lv_upper IN lr_names ).
       APPEND VALUE #( sel  = xsdbool( lv_required = abap_true OR lv_named = abap_true
@@ -3064,13 +3068,13 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_blocked) = abap_false.    " a blocker (priority 0) stopped the run
     DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
-    DATA(lv_first) = ``.    " the first red row: the summary names it (#73)
+    DATA(lv_first) = ``.    " the first red row: the summary names it
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
-    DATA lt_crit TYPE string_table.    " what the CRITICAL steps do, each once (#92 K38)
-    " every row of the list is counted once (#92 K22): plan rows and log rows separately, so that
+    DATA lt_crit TYPE string_table.    " what the CRITICAL steps do, each once
+    " every row of the list is counted once: plan rows and log rows separately, so that
     " the numbers add up to the rows above the summary
-    " a test run without any step: the request a real run would need is no warning (#92 K41)
+    " a test run without any step: the request a real run would need is no warning
     IF p_test = abap_true.
       LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL AND status <> c_done AND status <> c_ok
                                                  AND category <> 'NO_REQUEST'.
@@ -3132,7 +3136,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " traffic light and verdict for the list header: all fine is visible at a glance
-    " ATC left out (no usable default check variant): the run is not verified - never green (quality, #43)
+    " ATC left out (no usable default check variant): the run is not verified - never green
     DATA(lv_no_atc) = xsdbool( line_exists( mt_issues[ category = 'VERIFY_ATC' status = c_warn ] )
                                AND REDUCE i( INIT n = 0 FOR ls_atc IN mt_issues
                                              WHERE ( category = 'VERIFY_ATC' AND info CS 'ATC NOT VERIFIED' )
@@ -3144,7 +3148,7 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_errors   = lv_error.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
-    " test or real run unmistakable at the start of title and summary (#92 K22)
+    " test or real run unmistakable at the start of title and summary
     mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN (nothing changed)` ELSE `REAL RUN` ) }| &&
                  |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
@@ -3156,7 +3160,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                      |it says what to do (column EXPLAIN), then run again|
                               WHEN lv_restart IS NOT INITIAL THEN lv_restart
                               WHEN p_test = abap_true AND lv_steps > 0
-                                " the next action first (#92 K38): what to choose, then what it does
+                                " the next action first: what to choose, then what it does
                                 THEN |next - run again with "{ COND string( WHEN lv_crit > 0 THEN `Run all steps`
                                                                              ELSE `Run safe steps` ) }" | &&
                                      |({ lv_steps } step(s)| &&
@@ -3169,7 +3173,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                      COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the yellow rows| )
                               WHEN lv_open > 0
                                 THEN |{ lv_open } step(s) open - see the yellow rows|
-                              " warnings: done, but not "all fine" (Marcel, #92 acceptance)
+                              " warnings: done, but not "all fine"
                               WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0
                                 THEN |nothing to do, { lv_warn } warning(s) - see the yellow rows|
                               WHEN lv_warn > 0
@@ -3182,7 +3186,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                      OR ( p_test = abap_true AND lv_steps > 0 ) )
                                 THEN |, { lv_warn } warning(s)| ) &&
                  COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
-    " the list title keeps 70 characters: test or real run and the state in short (#92 K24)
+    " the list title keeps 70 characters: test or real run and the state in short
     mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
               |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
               COND string( WHEN lv_unfinished = abap_true THEN `not complete`
@@ -3200,10 +3204,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                                   OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
                                                   OR ( p_test = abap_true AND lv_steps > 0 ) )
                              THEN |, { lv_warn } warning(s)| ).
-    " the next action first (the verdict), the numbers after it (#73). The run log keeps 255
+    " the next action first (the verdict), the numbers after it. The run log keeps 255
     " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
     " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
-    " stays the last row (#71 finding 5)
+    " stays the last row
     " a test run changes nothing, so no step says GO NEEDED yet: its CRITICAL steps are the ones that will
     DATA(lv_need_go) = COND i( WHEN p_test = abap_true THEN lv_crit ELSE lv_go ).
     DATA(lv_numbers) = |Rows: { lv_plan } plan, { lv_done } done, { lv_open } open, { lv_need_go } need a go, | &&
@@ -3214,12 +3218,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                          |{ mv_obj_start } at start, { lv_obj_end } at end | &&
                                          |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
                                          |{ lv_obj_end - mv_obj_start })| ).
-    " the summary row holds the verdict only (#92 K38: the next action must not be cut off); the numbers,
+    " the summary row holds the verdict only (the next action must not be cut off); the numbers,
     " request, repositories and the descriptor source are in its details and in the row SUMMARY_MORE
     DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= 255 THEN mv_verdict
                                   ELSE |{ substring( val = mv_verdict len = 252 ) }...| ).
-    " the descriptor source first: the run log keeps 255 characters (quality, #92)
-    " a kit update only (P_KITONL) has no project: no descriptor, request or repositories (quality, #92 K42)
+    " the descriptor source first: the run log keeps 255 characters
+    " a kit update only (P_KITONL) has no project: no descriptor, request or repositories
     DATA(lv_more) = COND string( WHEN p_kitonl = abap_true
                                  THEN |Kit update only: package { p_kitpkg }, local (no request)|
                                  ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
@@ -3232,7 +3236,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                       COND string( WHEN p_branch IS NOT INITIAL
                                                    THEN |; branch { p_branch } where it exists, else main| ) )
                                     ( lv_numbers ) ) ).
-    " kit housekeeping last (#92 K38): rows about the kit itself are no part of the project's plan
+    " kit housekeeping last: rows about the kit itself are no part of the project's plan
     DATA lt_kit TYPE tt_issue.
     LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
       ls_kit-kind = 'Kit itself'.
@@ -3253,8 +3257,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD requests_used.
-    " which requests the run used, or why none was needed (#92 K22) - for the row SUMMARY_MORE; a test
-    " run records nothing: it names what a real run would use (#92 K36)
+    " which requests the run used, or why none was needed - for the row SUMMARY_MORE; a test
+    " run records nothing: it names what a real run would use
     IF p_trkorr IS NOT INITIAL.
       r = |{ COND string( WHEN p_test = abap_true THEN `Test run, nothing recorded - a real run would use: ` ) }| &&
           |Workbench request { p_trkorr }|.
@@ -3284,7 +3288,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD plan_word.
-    " the state of a plan row in neutral words (#73): there as wanted, or what the run does
+    " the state of a plan row in neutral words: there as wanted, or what the run does
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
                 WHEN i_exists = abap_false AND i_want = abap_true  THEN |to be { i_verb }|
                 WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
@@ -3301,7 +3305,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK zcl_aik_descriptor=>gs-repositories IS NOT INITIAL.
     read_descriptors( ).
     DATA(lv_want) = xsdbool( p_uninst = abap_false ).
-    " uninstall of a part (#92 K14): catalogs go only with all repositories, apps and job catalogs only
+    " uninstall of a part: catalogs go only with all repositories, apps and job catalogs only
     " with the repository whose package holds them
     DATA(lv_part) = xsdbool( p_uninst = abap_true AND all_selected( ) = abap_false ).
     DATA lr_selected TYPE RANGE OF devclass.
@@ -3312,7 +3316,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
     ENDIF.
     DATA lt_plan TYPE tt_issue.
-    " the headline (#92 K38, Marcel: „mit dem ergebnis bin ich etwas überfordert“): what the run
+    " the headline, so the result is not overwhelming: what the run
     " installs or deletes, in one row above the plan
     DATA lt_what TYPE string_table.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
@@ -3325,7 +3329,7 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_REPO' object = 'DEVC' obj_name = ls_repo-package
                       status = COND #( WHEN ls_repo-selected = abap_true AND lv_installed = lv_want THEN c_ok
                                        ELSE c_hint )
-                      " an inventory, not an error (#73): short and neutral, the URL in EXPLAIN
+                      " an inventory, not an error: short and neutral, the URL in EXPLAIN
                       info = |{ ls_repo-name } ({ COND string( WHEN ls_repo-optional = abap_true THEN `optional`
                                                               ELSE `required` ) }): | &&
                              COND string( WHEN repo_foreign( ls_repo-package ) IS NOT INITIAL
@@ -3339,7 +3343,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
-      " a package another abapGit repository holds is left as it is: nothing to install or delete (#150 K5)
+      " a package another abapGit repository holds is left as it is: nothing to install or delete
       IF ls_repo-selected = abap_true AND lv_installed <> lv_want AND repo_foreign( ls_repo-package ) IS INITIAL.
         APPEND COND string( WHEN lv_want = abap_true THEN |repository { ls_repo-name }|
                             ELSE |{ lines( release_content( ls_repo-package ) ) } objects of { ls_repo-name }| ) TO lt_what.
@@ -3430,7 +3434,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_part = abap_false AND p_lpdev = abap_false.
       DATA(lv_bcat) = zcl_aik_descriptor=>gs-launchpad-business_catalog.
       IF lv_bcat IS NOT INITIAL.
-        " local or cross-client, as the app deployer checks it (#92 K46: listed after it was deleted)
+        " local or cross-client, as the app deployer checks it (it was listed after it was deleted)
         DATA(lv_bcat_page) = |X-SAP-UI2-CATALOGPAGE:{ lv_bcat }|.
         SELECT SINGLE @abap_true FROM /ui2/pb_c_pagem WHERE id = @lv_bcat_page INTO @DATA(lv_bcat_exists).
         IF sy-subrc <> 0.
@@ -3457,7 +3461,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                 ELSE `Nothing to delete: nothing of the project is installed` )
                                    ELSE |{ lv_verb }: { concat_lines_of( table = lt_what sep = `, ` ) }| ).
     mt_plan_what = lt_what.
-    " after a real run: what it did, from the start of the run, and what is still open (#92 K46)
+    " after a real run: what it did, from the start of the run, and what is still open
     IF p_test = abap_false AND mt_what_start IS NOT INITIAL.
       DATA(lt_done) = mt_what_start.
       LOOP AT lt_what INTO DATA(lv_open).
@@ -3520,7 +3524,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
 
     " Prio 3 - objects: only when packages and installation are in order. A test run shows the
-    " complete plan (checklist #71): the object checks on the current state as well - what a pull
+    " complete plan: the object checks on the current state as well - what a pull
     " brings is checked after it in the real run
     DATA(lv_plan_only) = xsdbool( has_blocking( ) = abap_true AND p_test = abap_true
                                   AND NOT line_exists( mt_issues[ prio = 0 ] ) ).
@@ -3639,7 +3643,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " object set: S_ROOT, empty = the project below the root package - the packages the installation
     " descriptor names (SUBTREE of P_ALL), never other packages below the root or objects directly in
-    " it (#92 K20). The root stays in the set and is excluded again: the range is never empty (an
+    " it. The root stays in the set and is excluded again: the range is never empty (an
     " empty range would select every package of the system)
     IF s_root[] IS INITIAL.
       mr_packages = VALUE #( FOR p IN subtree( p_all ) ( sign = 'I' option = 'EQ' low = p ) ).
@@ -4027,7 +4031,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `overwritten here - the pull stops and REPO_TAKEOVER lists them. Long-term: the system has ` &&
                                  `the GitHub state. Reversible only by pulling an older state.`
       WHEN 'REPO_BRANCH'    THEN `Critical: the abapGit repository is on another branch than this run wants (P_BRANCH ` &&
-                                 `where GitHub has it, else main). With your go the kit switches it via the abapGit ` &&
+                                 `where GitHub has it, else the branch the descriptor names for it, else main). With your go the kit switches it via the abapGit ` &&
                                  `API; the pull after it brings that branch's state into the system, recorded in ` &&
                                  `P_TRKORR. Without the go the pull stays on the current branch. Long-term: abapGit and ` &&
                                  `every later run follow the new branch. Reversible by switching back and pulling.`
@@ -5098,7 +5102,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDLOOP.
     " the deployer reported nothing for this step (e.g. it ran only up to a level whose result the
-    " step needs first): not "exists already" - the next round checks it again (#92 K69)
+    " step needs first): not "exists already" - the next round checks it again
     r = c_no_report.
   ENDMETHOD.
 
@@ -5146,12 +5150,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                        i_timeout = COND #( WHEN mv_kit_quick = abap_true THEN 5 )
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
-      " also at the screen start (#92 K44: 2025 has no trusted certificate for raw.githubusercontent.com,
+      " also at the screen start (2025 has no trusted certificate for raw.githubusercontent.com,
       " abapGit reaches GitHub - the screen said "not reachable")
       IF mv_kit_error IS NOT INITIAL.
         mv_kit_error = |raw.githubusercontent.com: { mv_kit_error }|.
         " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit - repository, branch and
-        " folder from the raw URL (the report lies in src/, #92 K19: the fallback looked in installer/)
+        " folder from the raw URL (the report lies in src/, not in installer/)
         DATA(lv_git_repo)   = c_kit_repo.
         DATA(lv_git_branch) = `main`.
         DATA(lv_git_path)   = `/src/`.
@@ -5200,7 +5204,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDWHILE.
     IF lt_local <> mt_kit_src AND mv_kit_git = abap_false.
       " raw.githubusercontent.com caches a file up to 5 minutes (max-age=300): right after a push it may
-      " still send the old one - the branch head through abapGit decides (#92 K28)
+      " still send the old one - the branch head through abapGit decides
       mv_kit_git = abap_true.
       lv_url = kit_src_url( ).
       CLEAR lv_git_error.
@@ -5252,7 +5256,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " readable: the kit's repository alone (KIT_DESCRIPTOR)
     IF mv_tools_read = abap_false.
       mv_tools_read = abap_true.
-      " from the kit's own branch: a sprint branch of the kit brings the tools of that sprint (#66)
+      " from the kit's own branch: a feature branch of the kit brings the tools of that branch
       zcl_aik_descriptor=>read( EXPORTING i_url    = kit_url( )
                                       i_json   = ``
                                       i_branch = kit_branch( )
@@ -5335,10 +5339,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_kit.
     " KIT_OUTDATED: this report differs from the version on GitHub - a warning. The report is part of
-    " the kit's repository: KIT_UPDATE pulls the new version (#79), the running load stays until the
+    " the kit's repository: KIT_UPDATE pulls the new version, the running load stays until the
     " next start
     " a project run from the screen: the kit block shows the state and locks an outdated kit - no rows
-    " (#92 K55); background runs and the kit-only run keep them
+    " in the list; background runs and the kit-only run keep them
     DATA(lv_kit_rows) = xsdbool( sy-batch = abap_true OR p_kitonl = abap_true OR p_nodisp = abap_true ).
     IF p_kitchk = abap_true AND lv_kit_rows = abap_true.
       DATA(lv_state) = kit_state( ).
@@ -5373,7 +5377,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       " a project run installs a missing tool (the launchpad steps need the deployer); an outdated one
-      " is the button "Update kit" on the screen, no step of the project's plan (#92 K40)
+      " is the button "Update kit" on the screen, no step of the project's plan
       DATA(lv_tool_there) = xsdbool( package_exists( lv_tool_package ) = abap_true
                                      AND repo_registered( lv_tool_package ) = abap_true ).
       CLEAR mv_failed.
@@ -5487,7 +5491,7 @@ CLASS lcl_kit IMPLEMENTATION.
           |pull (no request: local objects)|.
       RETURN.
     ENDIF.
-    " the deployer's prefix ZAFD became ZFAD (Marcel, 2026-12-12): kit 0.2 installed it in $ZAFD - its
+    " the deployer's prefix ZAFD became ZFAD: kit 0.2 installed it in $ZAFD - its
     " objects are not in the repository any more and would stay. Uninstalled first: a local package of
     " the kit's tool, never transported, nothing else lives there
     IF lv_old IS NOT INITIAL.
@@ -5741,13 +5745,13 @@ CLASS lcl_kit IMPLEMENTATION.
     " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
     DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
     DATA(lv_text) = COND string( WHEN lv_want = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ).
-    " an old descriptor that still names rootPackage: ignored (#92 K57)
+    " an old descriptor that still names rootPackage: ignored
     IF zcl_aik_descriptor=>gs-root_package IS NOT INITIAL.
       add( i_prio = 1 i_kind = c_struct i_category = 'DESC_ROOT' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |The installation descriptor still names rootPackage { zcl_aik_descriptor=>gs-root_package } - | &&
                     |ignored since kit 0.2 (the root package is chosen in P_ALL): remove the key| ).
     ENDIF.
-    " old names abapCloud / standardAbap (#148): read as AC / NAC, a hint for the author
+    " old names abapCloud / standardAbap: read as AC / NAC, a hint for the author
     IF zcl_aik_descriptor=>gv_old_names IS NOT INITIAL.
       add( i_prio = 3 i_kind = c_struct i_category = 'DESC_OLDNAMES' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |The installation descriptor uses old names ({ zcl_aik_descriptor=>gv_old_names }) - | &&
@@ -5766,19 +5770,19 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Root package { p_all } does not exist: create it ({ lv_text }, rootLanguageVersion of the | &&
                     |installation descriptor), then run the report again| ).
     ELSEIF p_trkorr IS NOT INITIAL AND p_all(1) = '$'.
-      " a chosen root (#92 K54): a local root cannot hold transportable packages
+      " a chosen root: a local root cannot hold transportable packages
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LOCAL' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is local, but request { p_trkorr } is set: packages below a local | &&
                     |package cannot be transported - choose a transportable root package or no request| ).
     ELSEIF xsdbool( lv_kind = '5' ) <> xsdbool( lv_want = '5' ).
-      " the root package is a precondition: the kit never creates or changes it (Marcel, 2026-12-09)
+      " the root package is a precondition: the kit never creates or changes it
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_LANG' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is { COND string( WHEN lv_kind = '5' THEN `ABAP for Cloud Development` ELSE `Standard ABAP` ) } | &&
                     |('{ lv_kind }'); the installation descriptor wants { lv_text } (rootLanguageVersion): set its | &&
                     |language version in ADT or SE21 (the kit never changes the root package), then run the report again| ).
     ENDIF.
     " repositories installed below different parents, or below another root than P_ALL: the run moves
-    " them below P_ALL (PKG_REPARENT, CRITICAL) - said once here, with where they are (#92 K54)
+    " them below P_ALL (PKG_REPARENT, CRITICAL) - said once here, with where they are
     DATA lt_elsewhere TYPE string_table.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_root_repo) WHERE package IS NOT INITIAL.
       CHECK repo_foreign( ls_root_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
@@ -5817,7 +5821,7 @@ CLASS lcl_kit IMPLEMENTATION.
                       |(field "Record changes in request") or start a test run| ).
       ENDIF.
     ENDIF.
-    " the role changes of the Basis steps need a customizing request (#92 K21)
+    " the role changes of the Basis steps need a customizing request
     find_role_request( ).
     find_fac_missing( ).
   ENDMETHOD.
@@ -5825,7 +5829,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_role_request.
     " NO_ROLE_REQ (install and uninstall): the Basis steps change the role P_ROLE - with a client that
-    " records customizing changes only with a customizing request P_RLTRK (#92 K21). Test run: warning
+    " records customizing changes only with a customizing request P_RLTRK. Test run: warning
     DATA(lv_role_request) = role_request_problem( ).
     CHECK lv_role_request IS NOT INITIAL.
     add( i_prio = COND #( WHEN p_test = abap_true THEN 2 ELSE 0 ) i_kind = c_struct i_category = 'NO_ROLE_REQ'
@@ -5842,7 +5846,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_fac IS INITIAL OR p_facnac IS INITIAL.
     DATA lr_repo_tree TYPE RANGE OF devclass.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
-      " a package another abapGit repository holds is not the project's (REPO_FOREIGN, #150 K2)
+      " a package another abapGit repository holds is not the project's (REPO_FOREIGN)
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       lr_repo_tree = VALUE #( BASE lr_repo_tree FOR lv_sub IN subtree( CONV #( ls_repo-package ) )
                               ( sign = 'I' option = 'EQ' low = lv_sub ) ).
@@ -5857,7 +5861,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_list)  = ``.
     LOOP AT lt_objects INTO DATA(ls_object).
       CHECK fac_target( ls_object-devclass ) IS INITIAL.
-      " delivered by the repository itself: abapGit keeps it, no reason to stop (#83)
+      " delivered by the repository itself: abapGit keeps it, no reason to stop
       CHECK repo_delivers( i_object = ls_object-object i_name = ls_object-obj_name ) = abap_false.
       lv_count += 1.
       IF lv_count <= 5.
@@ -5916,20 +5920,20 @@ CLASS lcl_kit IMPLEMENTATION.
     rt = VALUE #( ( i_root ) ).
     " no package (no root chosen yet): nothing below it - the walk would read every top package
     " of the system (parentcl empty), and the ranges built from it dump with DBSQL_STMNT_TOO_LARGE
-    " (kit 0.2.0 test run without P_ALL on 2025, user report 2026-12-11)
+    " (a test run without P_ALL)
     IF i_root IS INITIAL.
       RETURN.
     ENDIF.
-    " the root package is only the parent of the project's packages (Marcel, 2026-12-09): its tree
+    " the root package is only the parent of the project's packages: its tree
     " is the root itself plus the packages the installation descriptor names (repository packages,
     " its packages, the packages for Fiori and authorization content) with their subpackages. Other
     " packages below the root belong to someone else and are never read as part of the project
     IF i_root = p_all AND p_all IS NOT INITIAL.
       " only packages that exist, as the walk through TDEVC gives them for any other package -
-      " otherwise a deleted package would count as left forever (UNINST_PKG NOT_FINISHED, #92 K20)
+      " otherwise a deleted package would count as left forever (UNINST_PKG NOT_FINISHED)
       LOOP AT expected_packages( ) INTO DATA(ls_named) WHERE devclass <> p_all.
         CHECK NOT line_exists( rt[ table_line = ls_named-devclass ] ).
-        " held by another abapGit repository: not the project's tree (REPO_FOREIGN, #150 K7)
+        " held by another abapGit repository: not the project's tree (REPO_FOREIGN)
         CHECK repo_foreign( ls_named-devclass ) IS INITIAL.
         CHECK package_exists( ls_named-devclass ) = abap_true.
         LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
@@ -5972,8 +5976,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD other_release_packages.
-    " key stacks of the descriptor (#149, Marcel: „pro Paket spezifiziert für welches Release es
-    " relevant ist. default alle. ansonsten pro release eine klare aussage“)
+    " key stacks of the descriptor: per package, for which releases it is relevant - default all,
+    " otherwise a clear statement per release
     DATA(lv_year) = system_year( ).
     CHECK lv_year IS NOT INITIAL.
     LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE stacks IS NOT INITIAL.
@@ -5996,7 +6000,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD required_release.
-    " a package the descriptor marks for other releases (#149): not for this system, whatever its name
+    " a package the descriptor marks for other releases: not for this system, whatever its name
     DATA(lt_other) = other_release_packages( ).
     IF line_exists( lt_other[ table_line = condense( CONV string( i_devclass ) ) ] ).
       r = 9999.
@@ -6085,7 +6089,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " language version than its parent (abapGit takes the parent's), e.g. Standard ABAP below ABAP Cloud
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       CHECK NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = ls_repo-package ] ).
-      " held by another abapGit repository: not part of the installation (REPO_FOREIGN, #150)
+      " held by another abapGit repository: not part of the installation (REPO_FOREIGN)
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       APPEND VALUE #( devclass = ls_repo-package parentcl = p_all
                       text_en  = |{ ls_repo-name } ({ p_all })| ) TO rt.
@@ -6101,8 +6105,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
       APPEND VALUE #( devclass = ls_package-name
-                      " ROOT = the chosen root; the descriptor rejects the default root's name (#92 K54)
-                      " NONE = a top package without parent, e.g. a namespace package /DMO/FLIGHT (#150)
+                      " ROOT = the chosen root; the descriptor rejects the default root's name
+                      " NONE = a top package without parent, e.g. a namespace package /DMO/FLIGHT
                       parentcl = COND #( WHEN ls_package-parent = `ROOT` THEN p_all
                                          WHEN to_upper( ls_package-parent ) = `NONE` THEN space
                                          ELSE CONV devclass( ls_package-parent ) )
@@ -6214,12 +6218,12 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_missing_packages.
     " packages of a repository that is not chosen (an optional one left out) and everything below it:
-    " not created - an empty package for a repository that is not installed (#92 K72, ZABAP_UXT_OPT)
+    " not created - an empty package for a repository that is not installed (ZABAP_UXT_OPT)
     DATA lr_skip TYPE RANGE OF devclass.
     LOOP AT repo_catalog( ) INTO DATA(ls_skip_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_skip_repo-package ) TO lr_skip.
     ENDLOOP.
-    " packages the descriptor marks for other releases (#149): not created here
+    " packages the descriptor marks for other releases: not created here
     LOOP AT other_release_packages( ) INTO DATA(lv_other).
       APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_other ) TO lr_skip.
     ENDLOOP.
@@ -6273,7 +6277,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " only packages in the tree below the root: leftovers elsewhere (e.g. Z_TO_BE_DELETED) are not touched
     DATA(lt_tree) = root_tree( ).
     DATA(lv_root_korr) = tree_recording( ).
-    " the root package itself is never changed (Marcel, 2026-12-09): the tree follows its recording
+    " the root package itself is never changed: the tree follows its recording
     " only packages the installation asks for: others (e.g. of an earlier name, PKG_OBSOLETE) have no
     " expected language version or attributes
     DATA(lt_known) = known_packages( ).
@@ -6346,7 +6350,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF package_exists( lv_pack ) = abap_true.
-      " created a moment ago as the parent of another package (#92 K69: "Package exists" under a plan
+      " created a moment ago as the parent of another package ("Package exists" under a plan
       " "not there yet" read as a contradiction)
       r = COND #( WHEN line_exists( mt_pkg_created[ table_line = lv_pack ] )
                   THEN `Created in this run, as parent of a package of the rows above`
@@ -6366,10 +6370,10 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.
       ENDIF.
       " a test run: the parent has its own row and is created first in the same run - the order is the
-      " kit's business, not the user's (#92 K50: "Possible after ..." was noise)
+      " kit's business, not the user's ("Possible after ..." was noise)
       IF i_test = abap_false.
         " the parent's result first, named as such: "Created (ABAP Cloud ...) / Created (Standard
-        " ABAP ...)" read as if the package itself had the wrong language version (#92 K69)
+        " ABAP ...)" read as if the package itself had the wrong language version
         lv_prefix = |Parent { ls_exp-parentcl }: { create_package( i_name = CONV #( ls_exp-parentcl ) i_test = abap_false
                                                                    i_depth = i_depth + 1 ) } - then { lv_pack }: |.
         IF mv_failed = abap_true.
@@ -6501,8 +6505,8 @@ CLASS lcl_kit IMPLEMENTATION.
       SPLIT lv_entry AT '|' INTO DATA(lv_pack) DATA(lv_repo).
       CHECK package_exists( CONV #( lv_pack ) ) = abap_false.
       " a tree without recording (local root): a recording package in it makes abapGit refuse the
-      " repository ("Mix of transportable and non-transportable packages", #150 K14) - no step
-      " once the repository is registered abapGit no longer checks the tree (as before #150 on 2025:
+      " repository ("Mix of transportable and non-transportable packages") - no step
+      " once the repository is registered abapGit no longer checks the tree (seen on 2025:
       " Core registered, two recording subpackages below it) - only before the registration
       IF tree_recording( ) IS INITIAL AND repo_registered( CONV #( lv_repo ) ) = abap_false.
         add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
@@ -6680,7 +6684,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " the package API writes the short text in the current language (TDEVCT, SPRAS = SY-LANGU), the
     " detection and abapGit read it in the package's original language: switch to that language for
-    " the change, as abapGit does for (de)serializing (#74: logon in DE, package in EN - the text
+    " the change, as abapGit does for (de)serializing (logon in DE, package in EN - the text
     " never reached EN and the step repeated in every round)
     SELECT SINGLE masterlang FROM tadir
       WHERE pgmid = 'R3TR' AND object = 'DEVC' AND obj_name = @lv_pack
@@ -6735,7 +6739,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " recording (the language version: PKG_LANG, SET_PACKAGE_LANGUAGE);
     " SAVE with P_TRKORR records R3TR DEVC, so a transport landscape gets the same attributes. SAP
     " refuses a change that does not fit the content - then the error is reported, nothing forced
-    " only what changes is flagged (#81, see PACKAGE_API_CHANGE)
+    " only what changes is flagged (see PACKAGE_API_CHANGE)
     SELECT SINGLE dlvunit, pdevclass, korrflag FROM tdevc WHERE devclass = @i_devclass INTO @DATA(ls_now).
     DATA(lv_root_korr) = tree_recording( ).
     DATA(lv_error) = package_api_change(
@@ -6768,7 +6772,7 @@ CLASS lcl_kit IMPLEMENTATION.
         AND devclass IN @lr_tree AND delflag = @space
       INTO TABLE @DATA(lt_objects).
     " an object a repository delivers itself (in its files) stays where abapGit puts it - moved, the
-    " next pull would miss it and create it again (#83). Launchpad apps (UIAD) only from outside the
+    " next pull would miss it and create it again. Launchpad apps (UIAD) only from outside the
     " repositories: a project may deliver them by abapGit
     DATA lr_repo_tree TYPE RANGE OF devclass.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
@@ -6880,7 +6884,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD derive_object_names.
     " exact names instead of patterns: every object the repositories deliver (installed or not yet),
     " so the checks also find them outside the package tree - without a list in the descriptor.
-    " Also type and name of every delivered object (REPO_DELIVERS, #83). I_KEYS_ONLY: S_PREF stays
+    " Also type and name of every delivered object (REPO_DELIVERS). I_KEYS_ONLY: S_PREF stays
     DATA lt_names TYPE string_table.
     CLEAR mt_repo_keys.
     mv_repo_keys_read = abap_true.
@@ -6889,7 +6893,7 @@ CLASS lcl_kit IMPLEMENTATION.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK repo_registered( ls_repo-package ) = abap_true.
-      " another abapGit repository's objects are not the project's: no checks, no steps (#150 K12)
+      " another abapGit repository's objects are not the project's: no checks, no steps
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       PERFORM repo_object_names IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
                                                     CHANGING lt_names mt_repo_keys.
@@ -6916,9 +6920,9 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_inst = abap_true AND p_test = abap_false AND p_verify = abap_true.
     " packages or installation not in order (POSTPONED): the checks follow with the run that completes it
     CHECK NOT line_exists( mt_issues[ category = 'POSTPONED' ] ).
-    " ATC only for the repositories selected for this run: the others were not touched (#92 K27). Unit
+    " ATC only for the repositories selected for this run: the others were not touched. Unit
     " tests for every installed repository: a pull of one can break the tests of another that uses it
-    " (0.3 list, 2025: Extra was left out)
+    " (an optional repository was left out)
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK package_exists( ls_repo-package ) = abap_true.
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
@@ -6961,7 +6965,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                              i_max_duration_category = if_aunit_task=>c_duration_category-long ).
         lv_classes = lo_task->add_associated_unit_tests( lt_keys ).
         IF lv_classes > 0.
-          " one long step without progress of its own: say what runs and since when (#92 K58)
+          " one long step without progress of its own: say what runs and since when
           verify_progress( |Unit tests { is_repo-name }: running, { lv_classes } test class(es)| ).
           lo_task->run( if_aunit_task=>c_run_mode-catch_short_dump ).
         ENDIF.
@@ -6997,7 +7001,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD verify_progress.
     " dialog only: the progress line with the start time - unit tests and ATC run several minutes
-    " without a step of their own (Marcel, #92 K58: „2023 scheint zu hängen“)
+    " without a step of their own and looked as if they hung
     CHECK sy-batch = abap_false.
     cl_progress_indicator=>progress_indicate( i_text               = |{ i_text } (since { sy-uzeit TIME = USER }) - | &&
                                                                      `please wait, this can take minutes`
@@ -7027,10 +7031,10 @@ CLASS lcl_kit IMPLEMENTATION.
         " the API ends with a short dump (no exception) when the system default variant is missing or
         " broken: check it first and leave ATC out with a hint - a system setting, not the installation
         CAST if_satc_ac_config_ci( NEW cl_satc_ac_config_ci( ) )->get_ci_check_variant( IMPORTING e_name = DATA(lv_default) ).
-        " the system default first; when it is missing or broken (2025: ZABAP_CLOUD_DEVELOPMENT, #92 K22)
+        " the system default first; when it is missing or broken (2025: ZABAP_CLOUD_DEVELOPMENT)
         " the SAP variants that every system has - the row names the variant that ran
         " create_run_configuration itself reads the system default and ends with a short dump when it
-        " is missing or broken - whatever variant the kit sets (2025, #92 K33). So the default must be
+        " is missing or broken - whatever variant the kit sets (2025). So the default must be
         " usable: otherwise ATC is left out with a row (a system setting, not the installation)
         DATA lo_variant TYPE REF TO cl_satc_api_check_variant.
         TRY.
@@ -7044,7 +7048,7 @@ CLASS lcl_kit IMPLEMENTATION.
             lv_variant_error = |default check variant { lv_default } not usable ({ exception_text( lx_variant ) })|.
         ENDTRY.
         IF lv_variant_error IS NOT INITIAL.
-          " louder than a plain warning (quality, #43): a run without ATC is not verified, the summary says so
+          " louder than a plain warning: a run without ATC is not verified, the summary says so
           lv_variant_error = |ATC NOT VERIFIED: { lv_variant_error } - set a valid default variant in transaction | &&
                              `ATC (Setup, Configure ATC), then run the kit again`.
         ENDIF.
@@ -7087,7 +7091,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDCASE.
     ENDLOOP.
     " priority 1 in Standard ABAP objects (_NAC packages) comes from cloud rules that do not apply to
-    " them (e.g. a not released API) - shown, but no warning (#92 K27)
+    " them (e.g. a not released API) - shown, but no warning
     DATA(lv_p1_cloud) = lv_p1 - lv_p1_std.
     add( i_kind = c_install i_category = 'VERIFY_ATC' i_object = 'DEVC' i_name = CONV #( is_repo-package )
          i_ok   = xsdbool( lv_error IS INITIAL AND lv_p1_cloud = 0 )
@@ -7130,7 +7134,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD repo_install_order.
     " stable: the descriptor order, except that a repository comes after the ones it depends on;
-    " a dependsOn cycle is not rejected by the descriptor check: its repositories go last, in order
+    " the descriptor check rejects dependsOn cycles - what is left anyway goes last, in order
     DATA(lt_rest) = repo_catalog( ).
     WHILE lt_rest IS NOT INITIAL.
       DATA(lv_found) = abap_false.
@@ -7172,7 +7176,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
     DATA(lv_url) = git_url( p_url ).
-    " the head of the branch the entry repository is pulled on (P_BRANCH, Kit 0.3) - before, always main
+    " the head of the branch the entry repository is pulled on (P_BRANCH) - before, always main
     DATA(lv_branch) = branch_for( p_url ).
     DO 3 TIMES.
       DATA(lv_before) = ``.
@@ -7296,7 +7300,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " the kit's exit holds no destination: it takes it from the run (C_GIT_MEMORY). One of kit 0.1 with
-    " a fixed destination (C_DESTINATION) routes for every user - a warning, the PO repairs it (#92 K39)
+    " a fixed destination (C_DESTINATION) routes for every user - a warning, the project owner repairs it
     SELECT SINGLE descript FROM seoclasstx WHERE clsname = @c_git_exit INTO @DATA(lv_text).
     SELECT SINGLE attvalue FROM seocompodf
       WHERE clsname = @c_git_exit AND cmpname = 'C_DESTINATION' INTO @DATA(lv_value).
@@ -7317,8 +7321,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD f4_git_destination.
-    " the standard value help of RFCDEST did not list GIT_GENERAL (Marcel, #92 K48: „wertehilfe für sm59
-    " findet kein GIT_GENERAL“): own list of the type G destinations with description and target host
+    " the standard value help of RFCDEST did not list GIT_GENERAL (an HTTP destination of type G):
+    " own list of the type G destinations with description and target host
     TYPES: BEGIN OF ty_f4,
              rfcdest TYPE rfcdest,
              host    TYPE c LENGTH 60,
@@ -7395,9 +7399,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD branch_for.
-    " P_BRANCH (Kit 0.3): one branch name across the repositories of a change (#66) - a repository
+    " P_BRANCH: one branch name across the repositories of a change - a repository
     " without that branch stays on its own branch: the descriptor's repositories[].branch (e.g.
-    " ABAP-platform-2025 of an SAP sample, #150), else main. Asked once per repository and run
+    " ABAP-platform-2025 of an SAP sample), else main. Asked once per repository and run
     DATA(lv_url) = git_url( i_url ).
     DATA(lv_base) = `main`.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_desc_repo) WHERE branch IS NOT INITIAL.
@@ -7439,7 +7443,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD git_exit_source.
-    " no token and no destination in the class (Marcel, #92 K39): only a run of the kit that has a
+    " no token and no destination in the class: only a run of the kit that has a
     " destination puts it into its ABAP memory - every other abapGit user and program is unaffected
     rt = VALUE #(
       ( `"! abapGit user exit, generated by ZAIK_INSTALL_AND_REPAIR (GIT_EXIT): only inside a run of the kit` )
@@ -7571,7 +7575,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
 
-    " a referenced project that is not installed yet in this run: what depends on it waits (#150)
+    " a referenced project that is not installed yet in this run: what depends on it waits
     LOOP AT mt_issues INTO DATA(ls_ref_open) WHERE category = 'REF_PROJECT' AND action IS NOT INITIAL.
       LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_ref_desc).
         IF CONV sobj_name( to_upper( ls_ref_desc-name ) ) = ls_ref_open-obj_name.
@@ -7580,11 +7584,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
     ENDLOOP.
     " in installation order: a repository that depends on a later one in the descriptor waits for it
-    " (#92 K73 - PRC listed Tools before Core)
+    " (a project listed Tools before Core)
     LOOP AT repo_install_order( ) INTO DATA(ls_repo) WHERE selected = abap_true.
       DATA(lv_name) = CONV sobj_name( ls_repo-package ).
-      " another abapGit repository holds the package: skipped, never registered a second time (#150) -
-      " said before any waiting: it is not installed after the others either (#150 K5)
+      " another abapGit repository holds the package: skipped, never registered a second time -
+      " said before any waiting: it is not installed after the others either
       DATA(lv_foreign) = repo_foreign( ls_repo-package ).
       IF lv_foreign IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = lv_name
@@ -7634,14 +7638,14 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_URL' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is connected to { lv_url } ({ lv_branch }), expected { ls_repo-url }| ).
       ENDIF.
-      " the branch of the run: P_BRANCH where it exists, else main (Kit 0.3). Another branch is switched
-      " only with a go - a test system may stand on a feature branch on purpose (#66)
+      " the branch of the run: P_BRANCH where it exists, else main. Another branch is switched
+      " only with a go - a test system may stand on a feature branch on purpose
       DATA(lv_branch_want) = branch_for( ls_repo-url ).
       DATA(lv_branch_have) = replace( val = lv_branch sub = `refs/heads/` with = `` ).
       IF lv_url_have = lv_url_want AND lv_branch_have IS NOT INITIAL AND lv_branch_have <> lv_branch_want.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_BRANCH' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is on branch { lv_branch_have }, this run wants { lv_branch_want }| &&
-                      COND string( WHEN p_branch IS INITIAL THEN ` (no branch given: main)` )
+                      COND string( WHEN p_branch IS INITIAL AND lv_branch_want = `main` THEN ` (no branch given: main)` )
              i_action = |Switch to { lv_branch_want }| ).
       ENDIF.
 
@@ -7667,7 +7671,7 @@ CLASS lcl_kit IMPLEMENTATION.
           CONTINUE.
         ENDIF.
       ENDIF.
-      " packages the descriptor marks for other releases (#149) that are not here yet: their folders are
+      " packages the descriptor marks for other releases that are not here yet: their folders are
       " excluded before the pull - also for an installed repository whose descriptor got the key later
       DATA(lt_other_rel) = other_release_packages( ).
       IF lt_other_rel IS NOT INITIAL.
@@ -7732,7 +7736,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " translation files only (.i18n.*): abapGit cannot import all of them on every release, a pull
       " does not change them - hint, translate in the system if needed
       IF lv_i18n > 0.
-        " information, not "fine" (#92 K41: "differ" in green confused)
+        " information, not "fine" ("differ" in green confused)
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_I18N' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: { lv_i18n } translation file(s) on GitHub not imported - harmless, the texts | &&
                       |show in the original language; a later kit version runs the translation| ).
@@ -7798,8 +7802,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_inactive.
     " content of packages for another release (pulled before the exclusion, or by hand): one row
-    " per release package. A hint only - the objects may still be used (quality tc-aik-kit-03 4.6,
-    " "when in doubt: a hint, not an intervention"); deleted together (abapGit sorts the
+    " per release package. A hint only - the objects may still be used:
+    " when in doubt, a hint, not an intervention; deleted together (abapGit sorts the
     " dependencies) only with the deliberate go S_GO = RELEASE_OBJ
     DATA(lv_release_go) = abap_false.
     LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'RELEASE_OBJ'.
@@ -7867,12 +7871,12 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
                                                       CHANGING lv_error.
     " abapGit refuses a package tree that mixes packages with and without change recording: name them
-    " (#150 K14, 2025: two subpackages CTS created with recording below a local root)
+    " (2025: two subpackages CTS created with recording below a local root)
     IF lv_error CS 'Mix of transportable'.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_sub ) ).
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @DATA(lt_recording).
-      " empty recording subpackages (e.g. left by an uninstall, #150 K14 on 2025): deleted, the
+      " empty recording subpackages (e.g. left by an uninstall): deleted, the
       " registration tried again - after it PKG_RECORD creates them with recording, which abapGit
       " no longer checks. A package with objects stays: then the row names it
       DATA(lv_removed) = ``.
@@ -7916,7 +7920,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD switch_branch.
-    " REPO_BRANCH (Kit 0.3): the repository to the branch of the run; the pull after it takes that state
+    " REPO_BRANCH: the repository to the branch of the run; the pull after it takes that state
     DATA(lt_catalog) = repo_catalog( ).
     READ TABLE lt_catalog INTO DATA(ls_repo) WITH KEY package = CONV devclass( i_name ).
     IF sy-subrc <> 0.
@@ -8054,7 +8058,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF i_test = abap_true AND git_pool( ) IS NOT INITIAL.
-      " the test run shows the lock stop the real run would hit (#150 K15)
+      " the test run shows the lock stop the real run would hit
       DATA(lv_test_locks) = pull_locks( i_package = ls_repo-package i_pool = git_pool( ) ).
       IF lv_test_locks IS NOT INITIAL.
         r = fail( |ERROR: would not be pulled - { lv_test_locks }| ).
@@ -8077,13 +8081,13 @@ CLASS lcl_kit IMPLEMENTATION.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
     " objects of the repository locked in another open request: abapGit's deserializer dumps
-    " (CX_WB_OBJECT_OPERATION_ERROR, #150 K15: SKTD locked in the uninstall's request) - stop first
+    " (CX_WB_OBJECT_OPERATION_ERROR, e.g. SKTD locked in the uninstall's request) - stop first
     DATA(lv_locks) = pull_locks( i_package = ls_repo-package i_pool = lv_pool ).
     IF lv_locks IS NOT INITIAL.
       r = fail( |ERROR: not pulled - { lv_locks }| ).
       RETURN.
     ENDIF.
-    " the entry repository at the commit its descriptor was read from (#92 K73): a push during the run
+    " the entry repository at the commit its descriptor was read from: a push during the run
     " mixed an old descriptor with new sources (2025, aik-ux-test f63ff04)
     DATA(lv_pin) = xsdbool( mv_desc_sha IS NOT INITIAL AND same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true ).
     DATA(lv_pin_error) = ``.
@@ -8164,7 +8168,7 @@ CLASS lcl_kit IMPLEMENTATION.
                     |the kit sets the recording (PKG_RECORD) and pulls again| ).
     ENDLOOP.
     foreign_blockers( it_messages = lt_messages i_repo = CONV #( ls_repo-name ) i_name = i_name ).
-    " abapGit may report an object active although it has a syntax error (#80): check the classes,
+    " abapGit may report an object active although it has a syntax error: check the classes,
     " interfaces and programs of the repository - every error is its own REPO_SYNTAX row
     IF lv_error IS INITIAL.
       repo_syntax( ls_repo-package ).
@@ -8229,7 +8233,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_missing TYPE string_table.
     DATA(lt_release) = release_packages( CONV #( i_name ) ).
     IF lt_release IS INITIAL.
-      " only packages the descriptor marks for other releases (#149), not here yet: by the remote list
+      " only packages the descriptor marks for other releases, not here yet: by the remote list
       r = COND #( WHEN other_release_packages( ) IS INITIAL THEN `Nothing to exclude`
                   ELSE exclude_release_remote( i_name = i_name i_test = i_test ) ).
       RETURN.
@@ -8270,7 +8274,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error)   = ``.
     PERFORM repo_exclude_remote IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lv_release lv_apply
                                                     CHANGING lt_missing lv_error.
-    " and the folders of packages the descriptor marks for other releases (#149)
+    " and the folders of packages the descriptor marks for other releases
     DATA(lt_other) = other_release_packages( ).
     IF lv_error IS INITIAL AND lt_other IS NOT INITIAL.
       DATA lt_missing_other TYPE string_table.
@@ -8352,7 +8356,7 @@ CLASS lcl_kit IMPLEMENTATION.
       auth_in_use( EXPORTING i_package = CONV #( i_name ) IMPORTING et_objects = lt_kept ).
     ENDIF.
     IF lv_left = 0.
-      " every object is gone: abapGit's messages about objects deleted in a later pass say nothing (#92 K46)
+      " every object is gone: abapGit's messages about objects deleted in a later pass say nothing
     ELSEIF lv_left <= lines( lt_kept ) AND lt_messages IS NOT INITIAL.
       add( i_prio = 2 i_kind = c_install i_category = 'PULL_LOG' i_object = 'DEVC' i_name = i_name
            i_info = |{ lines( lt_messages ) } abapGit message(s) on objects deleted in a later pass | &&
@@ -8592,7 +8596,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " a progress message per step in a dialog run: shows what runs and, as a GUI roundtrip, resets
-    " the time limit of the dialog step (rdisp/scheduler/max_runtime, #92 K43)
+    " the time limit of the dialog step (rdisp/scheduler/max_runtime)
     IF sy-batch = abap_false.
       mv_step_no += 1.
       cl_progress_indicator=>progress_indicate(
@@ -8745,7 +8749,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
     find_kit( ).
-    " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ, #92 K21)
+    " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
     find_role_request( ).
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
@@ -8767,7 +8771,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    " a real uninstall in packages that record changes needs a request (#41): without one abapGit's
+    " a real uninstall in packages that record changes needs a request: without one abapGit's
     " delete fails on the transport entry after it locked the object (MSAG: RS_ACCESS_PERMISSION,
     " released only on success) - the lock stays for the rest of the job and the next round's purge
     " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
@@ -8790,7 +8794,7 @@ CLASS lcl_kit IMPLEMENTATION.
                         |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
                         |or start a test run| ).
           " the other blockers too (used outside, locks, routes - read only), so the user fixes them
-          " together, not one after the other (#92 K67); nothing is deleted
+          " together, not one after the other; nothing is deleted
           DATA(lv_no_request) = abap_true.
         ENDIF.
       ENDIF.
@@ -8807,7 +8811,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " blockers first, for every selected repository: objects outside the project use it, its objects
     " are locked in another open request, or its packages record into another route. Then the
     " uninstall does nothing at all - an error per repository, nothing deleted, no half-uninstalled
-    " project (Marcel 2026-12-08: show it as an error and do nothing). Go for UNINST_USED only by
+    " project: an error, nothing done. Go for UNINST_USED only by
     " S_GO = UNINST_USED (not by "Run all steps")
     DATA(lv_used_go) = abap_false.
     LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'UNINST_USED'.
@@ -8818,7 +8822,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK package_exists( ls_check-package ) = abap_true.
       DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
       " objects locked in another open request: CTS would refuse the deletion object by object. Only
-      " your own requests (Marcel 2026-12-08: other users' requests are an error): merged into
+      " your own requests (other users' requests are an error): merged into
       " P_TRKORR first (UNINST_COLLECT, CRITICAL), the deletion follows in the next round
       DATA lt_own     TYPE string_table.
       DATA lv_foreign TYPE abap_bool.
@@ -8853,7 +8857,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " objects outside the project use it: after the uninstall they cannot be activated, and a new
       " installation of the project fails on them
       " with the go S_GO = UNINST_USED the usages are still read and every one is named in a warning row
-      " (run log): they break after the uninstall (Marcel, 2026-12-12, foreign package using ABAP-PRC)
+      " (run log): they break after the uninstall (e.g. a foreign package using ABAP-PRC)
       DATA(lv_used) = used_outside( i_package = ls_check-package i_all = lv_used_go ).
       IF lv_used IS NOT INITIAL AND lv_used_go = abap_true.
         add( i_prio = 1 i_kind = c_uninst i_category = 'UNINST_IGNORED' i_object = 'DEVC' i_name = lv_check_name
@@ -8867,7 +8871,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " the rest of the root tree (Fiori and authorization content outside the repository trees) goes
-    " when all repositories go: its locks in other requests block as well (#95). The root package
+    " when all repositories go: its locks in other requests block as well. The root package
     " itself stays, its own entry does not count
     IF all_selected( ) = abap_true AND package_exists( p_all ) = abap_true.
       DATA lr_repo_trees TYPE ty_devclass_range.
@@ -8905,7 +8909,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_registered) = repo_registered( ls_repo-package ).
       DATA(lv_exists)     = package_exists( ls_repo-package ).
       CHECK lv_registered = abap_true OR lv_exists = abap_true.
-      " held by another abapGit repository: never deleted by this project's uninstall (#150)
+      " held by another abapGit repository: never deleted by this project's uninstall
       DATA(lv_uninst_foreign) = repo_foreign( ls_repo-package ).
       IF lv_uninst_foreign IS NOT INITIAL.
         IF ls_repo-selected = abap_true.
@@ -8928,7 +8932,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF line_exists( lt_waiting[ table_line = ls_repo-name ] ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_WAITING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } waits: the repositories that use it are uninstalled first| ).
-        " what it uses waits as well: Base went before UX test, which still used it (#92 K74, 2025 7.9)
+        " what it uses waits as well: Base went before UX test, which still used it (2025 7.9)
         APPEND LINES OF ls_repo-depends TO lt_waiting.
         CONTINUE.
       ENDIF.
@@ -8936,7 +8940,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
       IF lv_launchpad IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = lv_name
-             " the role goes with the deployer's step Basis: the plan names it (#92 K20, quality 2025)
+             " the role goes with the deployer's step Basis: the plan names it
              i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
                                           THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
                                                |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the repository|
@@ -9096,7 +9100,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD find_references.
-    " another project with its own installation descriptor (Marcel, #150: a cross association - the
+    " another project with its own installation descriptor (a cross association - the
     " target has its own descriptor): installed or updated by its own run of the kit, below the root
     " it is installed in (else P_ALL), as a child run in the run log. Its test run says whether
     " anything is to do; an uninstall of this project never touches it
@@ -9254,10 +9258,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD repo_foreign.
     " a package another abapGit repository holds is not the project's: never pulled, registered a
-    " second time, moved or deleted by the kit (quality tc-aik-kit-03 6.2; /DMO on the trials: SAP's
+    " second time, moved or deleted by the kit (/DMO on the trials: SAP's
     " own registration, or an offline ZIP import). The same repository under another owner name
     " (GitHub forwards a moved repository, e.g. SAP -> SAP-samples) is foreign too: someone else
-    " registered it, the kit never takes it over (#150 K9)
+    " registered it, the kit never takes it over
     DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
     LOOP AT mt_foreign INTO DATA(lv_cached).
       SPLIT lv_cached AT '|' INTO DATA(lv_cached_pkg) DATA(lv_cached_reason).
@@ -9281,7 +9285,7 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
         " the same repository under another owner (GitHub forwards SAP -> SAP-samples) is a registration
         " someone else made - e.g. SAP's own /DMO on a trial: left as it is, never taken over or moved
-        " (Marcel, #150: „Bei den SAP repos ist nur alles bis zum backend da“; no takeover of SAP content)
+        " (SAP repositories on the trials hold only the backend part; no takeover of SAP content)
         IF lv_have <> lv_want.
           r = COND #( WHEN replace( val = lv_have pcre = `^.*/` with = `` ) = replace( val = lv_want pcre = `^.*/` with = `` )
                       THEN |registered in abapGit for { lv_url } (the same repository under another owner: | &&
@@ -9415,7 +9419,7 @@ CLASS lcl_kit IMPLEMENTATION.
                 WHEN lv_left > 0
                 THEN |{ lv_before } -> { lv_left } object(s), the next round goes on (see UNINST_LOG/PULL_LOG)|
                 " no object left before (an earlier round or run deleted them): the purge removed the
-                " packages and the registration - not "0 object(s) deleted" (#75)
+                " packages and the registration - not "0 object(s) deleted"
                 WHEN lv_before = 0
                 THEN |No objects left; packages{ COND string( WHEN lv_registered = abap_true
                                                              THEN ` and abapGit registration` ) } removed| &&
@@ -9468,7 +9472,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       " as in PURGE_REPO: a deleted package that records no changes may keep its directory entry
-      " R3TR DEVC without TDEVC (2025, #92 K20) - removed via the official API when no open request
+      " R3TR DEVC without TDEVC (2025) - removed via the official API when no open request
       " records the deletion (then the release removes it)
       DATA(lv_gone) = CONV sobj_name( lv_pack ).
       CHECK tadir_exists( i_object = 'DEVC' i_name = lv_gone ) = abap_true.
@@ -9612,7 +9616,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     LOOP AT lt_req INTO DATA(ls_req).
       SELECT SINGLE as4user FROM e070 WHERE trkorr = @ls_req-request INTO @DATA(lv_owner).
-      " your own request is no foreign lock (#92 K41): use it, or release it
+      " your own request is no foreign lock: use it, or release it
       add( i_prio = 2 i_kind = c_follow i_category = 'LOCKED_IN_REQ' i_object = 'TRKO'
            i_name = CONV #( ls_req-request )
            i_info = COND string( WHEN lv_owner = sy-uname
@@ -9640,7 +9644,7 @@ CLASS lcl_kit IMPLEMENTATION.
       r = |Request { lv_from } no longer exists|.
       RETURN.
     ENDIF.
-    " every entry, sub-objects too (LIMU, e.g. a method of a class outside the project - grilling 0.3):
+    " every entry, sub-objects too (LIMU, e.g. a method of a class outside the project):
     " mapped to their main object; other kinds of entries count as outside
     SELECT DISTINCT pgmid, object, obj_name FROM e071
       WHERE trkorr IN @lr_parts
@@ -9918,7 +9922,7 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND CONV eu_lname( ls_user-obj_name ) TO lt_next.
       ENDIF.
     ENDLOOP.
-    " objects that use those users break with them (#150 K13: test classes using a class that uses
+    " objects that use those users break with them (e.g. test classes using a class that uses
     " PRC) - followed up to three steps, named as indirect
     DO 3 TIMES.
       CHECK lt_next IS NOT INITIAL.
@@ -10181,7 +10185,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD delete_object_tables.
     " rows of the object's own tables (OBJSL, tables of type L) keyed by its name: the first key
     " field after the client. Table and field come from the dictionary, the name is quoted
-    " (cl_abap_dyn_prg, #24); the result names every table and its row count (no CTS recording for
+    " (cl_abap_dyn_prg); the result names every table and its row count (no CTS recording for
     " table data - the result row is the record)
     DATA lv_count TYPE i.
     DATA lv_total TYPE i.
@@ -10291,7 +10295,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD set_language_version.
-    " static SQL per table (#76: no dynamic WHERE/SET built from names - CVA "SQL injection")
+    " static SQL per table (no dynamic WHERE/SET built from names - CVA "SQL injection")
     DATA lv_count TYPE i.
     DATA(lv_table) = SWITCH tabname( i_object WHEN 'TABL' THEN 'DD02L' WHEN 'DDLS' THEN 'DDDDLSRC' ).
     IF lv_table IS INITIAL.
@@ -10359,7 +10363,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD save.
     " findings for callers (SUBMIT ... AND RETURN, e.g. from a test) - also without run log
-    " RUN_ID: this run's row in ZAIK_RUN - a caller reads its own run, not the newest one (#92 K70)
+    " RUN_ID: this run's row in ZAIK_RUN - a caller reads its own run, not the newest one
     EXPORT issues = mt_issues run_id = mv_run_id TO MEMORY ID c_memory.
 
     " run log (ZCL_AIK_RUN_LOG: tables ZAIK_RUN, ZAIK_RUN_ITEM): one row per run, one item per finding
@@ -10391,7 +10395,7 @@ CLASS lcl_kit IMPLEMENTATION.
     lv_summary = COND #( WHEN i_running = abap_true
                          THEN |Running{ COND string( WHEN i_round > 0 THEN | - after round { i_round }| ) } | &&
                               |(no end time yet: a run without one that no longer runs stopped there)|
-                         " verdict and the row numbers, as before #92 K38 (the list row shows the verdict only)
+                         " verdict and the row numbers in full (the list row shows the verdict only)
                          ELSE VALUE #( mt_issues[ category = 'SUMMARY' ]-explain OPTIONAL ) ).
     DATA(ls_run) = VALUE zcl_aik_run_log=>ty_run( run_id      = mv_run_id
                                                   parent_id   = p_parent
@@ -10413,13 +10417,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  job_name    = lv_name
                                  job_count   = lv_count
                                  trkorr      = p_trkorr
-                                 " what "Installed projects" fills the screen with (#92 K68)
+                                 " what "Installed projects" fills the screen with
                                  root_package = p_all
                                  repos       = repo_flags( mt_repo_sel )
                                  git_dest    = p_gitdst
                                  version     = zcl_aik_descriptor=>gs-version
                                  " only what the system now has: not when the entry repository still waits
-                                 " for its branch switch or pull (#111, quality K17)
+                                 " for its branch switch or pull
                                  branch      = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_branch )
                                  commit_sha  = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_sha ) ).
     " single abapGit messages already moved out of the list are saved as well (after the findings)
@@ -10457,7 +10461,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD short_finding.
-    " Finding column of the list (Marcel, #92 K26): a short verdict - lists of authorizations,
+    " Finding column of the list: a short verdict - lists of authorizations,
     " objects, files or numbers stay in the details of the row and in the run log
     DATA(lv_info) = condense( CONV string( is_issue-info ) ).
     r = lv_info.
@@ -10487,7 +10491,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " no separator early enough: cut at a word boundary - a text up to 85 characters stays whole
-    " (substring with len 85 dumped on 71 to 85 characters, #92 K35)
+    " (substring with len 85 dumped on 71 to 85 characters)
     CHECK strlen( lv_info ) > 85.
     DATA(lv_space) = find( val = substring( val = lv_info len = 85 ) sub = ` ` occ = -1 ).
     r = |{ substring( val = lv_info len = COND #( WHEN lv_space > 40 THEN lv_space ELSE 85 ) ) } …|.
@@ -10501,21 +10505,21 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_issues INTO DATA(ls_issue).
       APPEND INITIAL LINE TO mt_rows ASSIGNING FIELD-SYMBOL(<ls_row>).
       <ls_row> = CORRESPONDING #( ls_issue ).
-      " the list shows a short finding; the full text stays in the run log and in the details (#92 K26)
+      " the list shows a short finding; the full text stays in the run log and in the details
       <ls_row>-info = short_finding( ls_issue ).
-      " a plan row that the run changes is no hint to read: no icon, the text says what happens (#92 K38)
+      " a plan row that the run changes is no hint to read: no icon, the text says what happens
       IF ls_issue-category CP 'PLAN_*' AND ls_issue-status = c_hint.
         CLEAR <ls_row>-status.
       ENDIF.
       DATA(ls_color) = VALUE lvc_s_colo( ).
       IF ls_issue-category = 'SUMMARY'.
-        " warnings make a green result yellow (Marcel, #92 acceptance); the run log verdict stays G
+        " warnings make a green result yellow; the run log verdict stays G
         DATA(lv_sum_yellow) = xsdbool( ls_issue-status = c_yellow OR ( ls_issue-status = c_green AND mv_warnings > 0 ) ).
         ls_color = VALUE #( col = COND #( WHEN ls_issue-status = c_red THEN col_negative
                                           WHEN lv_sum_yellow = abap_true THEN col_total
                                           ELSE col_positive )
                             int = 1 ).
-        " a LED, not the traffic light: that one was unreadable on the coloured row (#92 acceptance)
+        " a LED, not the traffic light: that one was unreadable on the coloured row
         <ls_row>-status = COND #( WHEN ls_issue-status = c_red THEN '@5C@'
                                   WHEN lv_sum_yellow = abap_true THEN '@5D@'
                                   ELSE '@5B@' ).
@@ -10530,17 +10534,17 @@ CLASS lcl_kit IMPLEMENTATION.
         <ls_row>-status = c_failed.
       ELSEIF ( ls_issue-category = 'PKG_MISSING' OR ls_issue-category = 'REPO_MISSING' OR ls_issue-category = 'REPO_WAITING' )
              AND ls_issue-result NS 'GO NEEDED'.
-        " the plan of a fresh installation, no problem: no warning color, the plan icon (#92 K50)
+        " the plan of a fresh installation, no problem: no warning color, the plan icon
         <ls_row>-status = c_plan.
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
       ELSEIF ls_issue-status = c_done.
         " green only where the run created, changed or fixed something; "already there" stays neutral,
-        " so the rows that changed stand out (#92 K59, replaces "success is success")
+        " so the rows that changed stand out (replaces "success is success")
         ls_color = VALUE #( col = col_positive ).
       ENDIF.
       <ls_row>-topic = topic( ls_issue-category ).
-      " the root package on almost every row says nothing (#92 K59): the object only where it informs
+      " the root package on almost every row says nothing: the object only where it informs
       IF ls_issue-obj_name = p_all AND ls_issue-category NP 'ROOT_*'.
         CLEAR <ls_row>-obj_name.
       ENDIF.
@@ -10563,7 +10567,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " dialog: the list above, the details of the chosen row below (screen 2000, see LIST_OUTPUT)
     go_list = me.
-    " the window title keeps about 70 characters: the short verdict first, the kit after it when it fits (#92 K36)
+    " the window title keeps about 70 characters: the short verdict first, the kit after it when it fits
     t_list = COND #( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
     IF strlen( t_list ) + strlen( |abapGit Installation Kit { c_version } - | ) <= 70.
       t_list = |abapGit Installation Kit { c_version } - { t_list }|.
@@ -10577,7 +10581,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD compact_list.
-    " Marcel, #92 K41: "nothing to do" buried the few rows that matter under ~60 green ones. Three or
+    " "nothing to do" buried the few rows that matter under ~60 green ones. Three or
     " more fine rows of one category (no step) become one row; its details list them all. Rows with
     " something to do or to read are always shown
     TYPES: BEGIN OF ty_count,
@@ -10604,7 +10608,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ls_keep = ls_issue.
         ENDIF.
         IF ls_issue-status = c_done.
-          ls_keep-status = c_done.    " one of them changed: the row is green (#92 K59)
+          ls_keep-status = c_done.    " one of them changed: the row is green
         ENDIF.
         lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
                   |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-info ) ) }|.
@@ -10630,7 +10634,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.
-    " steps of a real run that are done: five or more of one category become one row (#92 K69: 28
+    " steps of a real run that are done: five or more of one category become one row (e.g. 28
     " PKG_TEXT, 20 SU24_MISSING, 13 FIORI_AUTH rows on a fresh installation); details list them all
     CLEAR lt_count.
     LOOP AT mt_issues INTO ls_issue WHERE status = c_done AND action IS NOT INITIAL AND category <> 'REPO_PULL'.
@@ -10659,7 +10663,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_keep-explain  = |{ lv_list }. { explain( ls_count-category ) }|.
       INSERT ls_keep INTO mt_issues INDEX lv_first.
     ENDLOOP.
-    " translations: one row with the count per repository (#92 K59)
+    " translations: one row with the count per repository
     DATA(lv_i18n) = ``.
     DATA(lv_i18n_rows) = 0.
     DATA(lv_i18n_all) = ``.
@@ -10682,7 +10686,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_i18n-explain = |{ lv_i18n_all }. { explain( 'REPO_I18N' ) }|.
       APPEND ls_i18n TO mt_issues.
     ENDIF.
-    " run details: one short row each instead of one cut line (#92 K59)
+    " run details: one short row each instead of one cut line
     READ TABLE mt_issues INTO DATA(ls_more) WITH KEY category = 'SUMMARY_MORE'.
     IF sy-subrc = 0 AND mt_more IS NOT INITIAL.
       DELETE mt_issues WHERE category = 'SUMMARY_MORE'.
@@ -10693,7 +10697,7 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_more TO mt_issues.
       ENDLOOP.
     ENDIF.
-    " order (#92 K41, K46, K59) as a story: the verdict; what needs attention (errors, warnings, open
+    " order as a story: the verdict; what needs attention (errors, warnings, open
     " steps, steps of the plan) by prio; then what is in place - repositories, apps, job catalogs,
     " catalog, authorizations, launchpad -, what was verified (unit tests, ATC), translations; the
     " kit's own rows; the run details last
@@ -10720,8 +10724,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD story_rank.
-    " rows that need attention first (0), then the story of the project in place (#92 K59)
-    " a run that completes a stopped one says so right below the result (#92 K66)
+    " rows that need attention first (0), then the story of the project in place
+    " a run that completes a stopped one says so right below the result
     IF is_issue-action IS NOT INITIAL OR is_issue-status = c_failed OR is_issue-status = c_open
        OR is_issue-status = c_warn OR is_issue-prio = 0 OR is_issue-category = 'RUN_STALE'.
       r = 0.
@@ -10747,7 +10751,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD topic.
     " readable label of a category for the list; the technical key stays in the column Category
-    " (hidden in the dialog, shown with the layout) and in the run log (#92 K59)
+    " (hidden in the dialog, shown with the layout) and in the run log
     r = SWITCH #( i_category
           WHEN 'SUMMARY'      THEN `Result`
           WHEN 'SUMMARY_MORE' THEN `Run details`
@@ -10797,7 +10801,7 @@ CLASS lcl_kit IMPLEMENTATION.
     mo_alv->get_functions( )->set_all( abap_true ).
     " the verdict first: all fine (green), steps open (yellow) or errors (red) - details in the summary row
     " the title keeps 70 characters (LVC_TITLE): the short verdict first, the kit after it when it
-    " fits - the full verdict is the summary row (#92 K24)
+    " fits - the full verdict is the summary row
     DATA(lv_title) = COND string( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
     DATA(lv_kit) = | - abapGit Installation Kit { c_version } { c_stage }|.
     IF strlen( lv_title ) + strlen( lv_kit ) <= 70.
@@ -10836,7 +10840,7 @@ CLASS lcl_kit IMPLEMENTATION.
           lo_category->set_cell_type( if_salv_c_cell_type=>hotspot ).
           lo_info->set_cell_type( if_salv_c_cell_type=>hotspot ).
           lo_topic->set_cell_type( if_salv_c_cell_type=>hotspot ).
-          " the readable topic instead of the technical category (#92 K59); the Action and Result
+          " the readable topic instead of the technical category; the Action and Result
           " columns go when no row has one
           DATA(lt_hide) = VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` )
                                               ( `CATEGORY` ) ).
@@ -10863,7 +10867,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDTRY.
 
     " no ALV sort: COMPACT_LIST orders the rows - a sort by prio, kind and category pushed the summary
-    " down and the kit's rows up (#92 K46, the sort marker on Category in Marcel's screenshots)
+    " down and the kit's rows up
     SET HANDLER on_link_click FOR mo_alv->get_event( ).
     SET HANDLER on_double_click FOR mo_alv->get_event( ).
     mo_alv->display( ).
@@ -10965,7 +10969,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD package_api_change.
-    " one sequence for every package change (PKG_ATTR, PKG_LANG, PKG_TEXT, PKG_PARENT; #81):
+    " one sequence for every package change (PKG_ATTR, PKG_LANG, PKG_TEXT, PKG_PARENT):
     " - fresh from the database; a package an earlier step of this run left changed in the buffer
     "   (PAK 141 "already changed in the buffer") is taken from there
     " - a lock an earlier round still holds ("already locked") does not stop it: the attribute change
@@ -11027,7 +11031,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     CHECK lt_left IS NOT INITIAL.
     " critical steps that wait for the go (safe steps chosen): the plan of the user, no error - the row
-    " names the way on (quality, #92 K65: red "the rows say why" while one step only waited for a go)
+    " names the way on (not red "the rows say why" while one step only waited for a go)
     DATA(lv_go) = 0.
     LOOP AT mt_issues INTO DATA(ls_go) WHERE result CS 'GO NEEDED' AND status <> c_done.
       lv_go += 1.
@@ -11134,7 +11138,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD count_objects.
     " inventory: repository objects (TADIR, without packages) of the project below the root package
-    " P_ALL (the packages the installation descriptor names, #92 K20) - read fresh each time, a new
+    " P_ALL (the packages the installation descriptor names) - read fresh each time, a new
     " installation creates the packages during the run
     CHECK package_exists( p_all ) = abap_true.
     r = lines( release_content( p_all ) ).
@@ -11218,14 +11222,17 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    " authorization gate also for a click in the list of a test run (grilling r2)
+    " authorization gate also for a click in the list of a test run
     IF developer_allowed( ) = abap_false.
       MESSAGE |NO_AUTH_DEV: no authorization S_DEVELOP (activity 02, object type DEVC) for the root package { p_all } - | &&
               |step not run| TYPE 'I'.
       RETURN.
     ENDIF.
-    IF direct_table_step( <issue>-category ) = abap_true AND direct_tables_allowed( ) = abap_false.
-      MESSAGE |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02) - step not run|
+    " any uninstall step: the uninstall ends with direct TADIR changes - as in a real run, it does not
+    " start without S_TABU_DIS (jobs, role or launchpad content would be gone, the objects not)
+    IF ( direct_table_step( <issue>-category ) = abap_true OR <issue>-category CP 'UNINST_*' )
+       AND direct_tables_allowed( ) = abap_false.
+      MESSAGE |NO_AUTH_DEV: this step needs S_TABU_DIS (activity 02, groups STRW and &NC&) - step not run|
               TYPE 'I'.
       RETURN.
     ENDIF.
@@ -11274,7 +11281,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD stale_holder.
     " the lock is held: is the run behind it still alive? Only judged when every open run log head
     " (no end time, not this run) belongs to a background job and none of these jobs runs: status not
-    " R in TBTCO, or R without its work process on its server (a restart leaves R, #150 K16).
+    " R in TBTCO, or R without its work process on its server (a restart leaves R).
     " Dialog runs cannot be judged - then empty (the lock counts as active)
     SELECT run_id, job_name, job_count FROM zaik_run
       WHERE finished_at IS INITIAL AND run_id <> @mv_run_id
@@ -11405,11 +11412,11 @@ START-OF-SELECTION.
   DATA(go_kit) = NEW lcl_kit( ).
   go_kit->run( ).
   go_kit->unlock_run( ).
-  gv_proj_read = abap_true.    " back on the screen: the run may have installed or removed a project (#92 K68)
-  " back on the screen the kit is checked again, block and lock from the same check (#92 K61)
+  gv_proj_read = abap_true.    " back on the screen: the run may have installed or removed a project
+  " back on the screen the kit is checked again, block and lock from the same check
   CLEAR gv_kit_state.
   " back on the screen after a real run, the execution mode is a test run again: a second real run
-  " is always chosen on purpose (#92 K22)
+  " is always chosen on purpose
   IF p_test = abap_false AND sy-batch = abap_false AND p_nodisp = abap_false.
     EXPORT real_run = abap_true TO MEMORY ID 'ZAIK_REAL_RUN'.
   ENDIF.

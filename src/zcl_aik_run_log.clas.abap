@@ -1,5 +1,5 @@
 "! Run log of the abapGit Installation Kit: one row per run in ZAIK_RUN, one row per finding in
-"! ZAIK_RUN_ITEM (#88). Written dynamically: a run that pulls these tables (KIT_UPDATE with a new
+"! ZAIK_RUN_ITEM. Written dynamically: a run that pulls these tables (KIT_UPDATE with a new
 "! field) holds the old row type in its session - that table is then skipped, the next run writes it
 CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
@@ -22,13 +22,13 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              job_name    TYPE btcjob,
              job_count   TYPE btcjobcnt,
              trkorr      TYPE trkorr,
-             " what "Installed projects" fills the screen with (#92 K68)
+             " what "Installed projects" fills the screen with
              root_package TYPE devclass,
              repos       TYPE c LENGTH 8,
              git_dest    TYPE rfcdest,
              version     TYPE c LENGTH 30,
-             branch      TYPE c LENGTH 60,    " branch the entry repository was installed from (#111)
-             commit_sha  TYPE c LENGTH 40,    " its commit the descriptor was read from (#111)
+             branch      TYPE c LENGTH 60,    " branch the entry repository was installed from
+             commit_sha  TYPE c LENGTH 40,    " its commit the descriptor was read from
            END OF ty_run,
            BEGIN OF ty_run_item,
              run_id   TYPE sysuuid_x16,
@@ -50,10 +50,10 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
            "! a project installed with the kit: its last real installation and its last real run
            BEGIN OF ty_project,
              repo_url     TYPE c LENGTH 132,   " entry repository as entered
-             root_package TYPE devclass,       " empty for runs before kit 0.2 (#92 K68)
+             root_package TYPE devclass,       " empty for runs before kit 0.2
              version      TYPE c LENGTH 30,    " descriptor key "version" at the last installation
-             branch       TYPE c LENGTH 60,    " branch of the entry repository at the last installation (#111)
-             commit_sha   TYPE c LENGTH 40,    " its commit at the last installation (#111)
+             branch       TYPE c LENGTH 60,    " branch of the entry repository at the last installation
+             commit_sha   TYPE c LENGTH 40,    " its commit at the last installation
              git_dest     TYPE rfcdest,
              repos        TYPE c LENGTH 8,     " repository check boxes: X checked, - not
              stage        TYPE c LENGTH 3,     " Fiori level DEV / BAS / USR
@@ -80,7 +80,7 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS close_stale IMPORTING i_keep   TYPE sysuuid_x16
                                         i_parent TYPE sysuuid_x16 OPTIONAL
                               RETURNING VALUE(r) TYPE i.
-    "! The projects installed with the kit in this client (#92 K68), newest first: per entry repository
+    "! The projects installed with the kit in this client, newest first: per entry repository
     "! the last real installation, without projects a later real uninstall removed (verdict not R)
     "! or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
     "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
@@ -176,7 +176,7 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
       CHECK lv_key IS NOT INITIAL AND NOT line_exists( lt_seen[ table_line = lv_key ] ).
       INSERT lv_key INTO TABLE lt_seen.
       " the newest real run that changed something decides; a run a blocker stopped before any change
-      " (a row with prio 0, e.g. NO_REQUEST) does not - it is shown as an attempt (#92 K75: PRC showed
+      " (a row with prio 0, e.g. NO_REQUEST) does not - it is shown as an attempt (a project showed
       " "errors" after a blocked uninstall)
       DATA ls_last    TYPE ty_run.
       DATA ls_blocked TYPE ty_run.
@@ -199,7 +199,7 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       " branch and commit: of the newest installation that brought the entry repository to a known
-      " state - a run that did not pull it records none (#111, quality K17)
+      " state - a run that did not pull it records none
       IF ls_inst IS NOT INITIAL AND ls_inst-commit_sha IS INITIAL.
         LOOP AT lt_runs INTO DATA(ls_sha) WHERE run_mode = 'INSTALL' AND commit_sha IS NOT INITIAL.
           CHECK replace( val = to_lower( condense( CONV string( ls_sha-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
@@ -209,7 +209,7 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         ENDLOOP.
       ENDIF.
       " an uninstall that did not end red removed the project - unless it removed only some of its
-      " repositories (Kit 0.3, grilling): then the project stays with the rest
+      " repositories: then the project stays with the rest
       CHECK ls_inst IS NOT INITIAL.
       IF ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R'.
         DATA(lv_rest) = ls_inst-repos.

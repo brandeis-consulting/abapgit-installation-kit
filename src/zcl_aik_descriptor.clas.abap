@@ -1,9 +1,9 @@
 "! Installation descriptor (installer/installation-descriptor.json of the entry repository): the
 "! contract with the project - the kit itself contains no project-specific values. Part of the
-"! abapGit Installation Kit (report ZAIK_INSTALL_AND_REPAIR, #88)
+"! abapGit Installation Kit (report ZAIK_INSTALL_AND_REPAIR)
 CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
-    " a value per ABAP language version: keys AC / NAC (#148, Kit 0.3), the old keys abapCloud /
+    " a value per ABAP language version: keys AC / NAC, the old keys abapCloud /
     " standardAbap are still read (deprecated); after READ the values are in ABAP_CLOUD / STANDARD_ABAP
     TYPES: BEGIN OF ty_pair,
              ac            TYPE string,
@@ -13,11 +13,11 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
            END OF ty_pair,
            BEGIN OF ty_package,
              name             TYPE string,
-             parent           TYPE string,    " ROOT = root package, NONE = top package without parent (#150)
+             parent           TYPE string,    " ROOT = root package, NONE = top package without parent
              language_version TYPE string,    " AC / NAC (old: abapCloud / standardAbap)
              description      TYPE string,
              " years of the ABAP Platform releases the package is for, e.g. 2025; empty = every
-             " release (#149). Not listed: not created, its folders not pulled
+             " release. Not listed: not created, its folders not pulled
              stacks           TYPE string_table,
            END OF ty_package,
            BEGIN OF ty_repository,
@@ -27,11 +27,11 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              optional    TYPE abap_bool,
              depends_on  TYPE string_table,
              description TYPE string,
-             " branch of the repository, e.g. ABAP-platform-2025 for SAP samples (#150); empty = main.
+             " branch of the repository, e.g. ABAP-platform-2025 for SAP samples; empty = main.
              " P_BRANCH still wins where the repository has that branch
              branch      TYPE string,
            END OF ty_repository,
-           " another project with its own installation descriptor (#150, Marcel: a cross association):
+           " another project with its own installation descriptor (a cross association):
            " installed by its own run of the kit, never uninstalled with this project
            BEGIN OF ty_reference,
              name        TYPE string,
@@ -90,7 +90,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
            END OF ty_job_catalog,
            BEGIN OF ty_descriptor,
              schema_version      TYPE i,
-             version             TYPE string,    " optional: the project's version, shown in "Installed projects" (#92 K68)
+             version             TYPE string,    " optional: the project's version, shown in "Installed projects"
              root_package        TYPE string,
              root_language_version TYPE string,  " AC (default) / NAC (old: abapCloud / standardAbap)
              uninstallable       TYPE abap_bool, " false: the kit offers no uninstall (key missing: true)
@@ -110,11 +110,11 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
     "! Descriptor read with uninstallable false
     CLASS-DATA gv_no_uninstall TYPE abap_bool READ-ONLY.
-    "! Old names the descriptor still uses (abapCloud / standardAbap, #148): a hint, not an error
+    "! Old names the descriptor still uses (abapCloud / standardAbap): a hint, not an error
     CLASS-DATA gv_old_names TYPE string READ-ONLY.
 
     "! Reads and checks the descriptor: JSON from I_JSON, else via HTTPS from the repository I_URL
-    "! I_BRANCH: the branch of the entry repository (P_BRANCH, Kit 0.3), default main
+    "! I_BRANCH: the branch of the entry repository (P_BRANCH), default main
     CLASS-METHODS load IMPORTING i_url    TYPE csequence
                                  i_json   TYPE string
                                  i_branch TYPE string DEFAULT `main`
@@ -143,7 +143,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
     CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
-    "! Package of the descriptor relevant for the release of year I_YEAR (key stacks, #149):
+    "! Package of the descriptor relevant for the release of year I_YEAR (key stacks):
     "! true when the package is not in the descriptor or names no stacks
     CLASS-METHODS relevant IMPORTING i_package TYPE csequence i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! AC (old abapCloud) -> '5', NAC (old standardAbap) -> ' ' (TDEVC-PACKAGE_KIND)
@@ -214,7 +214,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       " not readable (e.g. the SSL setup does not trust raw.githubusercontent.com): through abapGit,
       " which reads the repository from github.com like for every pull
       " A raw file URL (P_URL ending .json) is read through abapGit from its repository, branch
-      " and folder (#92 K19)
+      " and folder
       DATA lv_git_error TYPE string.
       DATA(lv_raw_repo) = ``.
       DATA(lv_raw_branch) = ``.
@@ -259,11 +259,11 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     ELSE.
       e_source = `P_DESC (JSON)`.
     ENDIF.
-    " #148: the keys AC / NAC (upper case) map to the fields AC / NAC - the camelCase mapping of the
+    " the keys AC / NAC (upper case) map to the fields AC / NAC - the camelCase mapping of the
     " JSON parser and of the key check (KNOWN_KEYS) knows them in lower case
     lv_json = replace( val = lv_json pcre = `"AC"(\s*):` with = `"ac"$1:` occ = 0 ).
     lv_json = replace( val = lv_json pcre = `"NAC"(\s*):` with = `"nac"$1:` occ = 0 ).
-    " #149: a year in stacks written as a JSON number (2023 instead of "2023") counts as the year
+    " a year in stacks written as a JSON number (2023 instead of "2023") counts as the year
     DO 20 TIMES.
       DATA(lv_quoted) = replace( val  = lv_json
                                  pcre = `("stacks"\s*:\s*\[(?:[^\]]*?,)?\s*)(\d{4})(\s*[,\]])`
@@ -287,7 +287,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     IF es-schema_version <> 1.
       e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
     ELSEIF es-repositories IS INITIAL.
-      " rootPackage: no longer part of the contract (#92 K57) - the user chooses the root; an old
+      " rootPackage: no longer part of the contract - the user chooses the root; an old
       " descriptor that still names it is read, the key is ignored (the kit shows a hint)
       e_error = |Installation descriptor { e_source }: repositories missing|.
     ELSEIF es-root_language_version IS NOT INITIAL AND language_version( es-root_language_version ) IS INITIAL.
@@ -304,7 +304,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       CLEAR es.
       RETURN.
     ENDIF.
-    " #148 compatibility: old and new names are read, the old ones are named in a hint. The same
+    " compatibility: old and new names are read, the old ones are named in a hint. The same
     " setting under an old and a new key is an error (which one counts would be a guess)
     DATA lt_old TYPE string_table.
     DATA(lt_pairs) = VALUE string_table( ( `templates` ) ( `fioriAuthContent` ) ( `manualContent` ) ).
@@ -415,7 +415,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |packages: every entry needs name and parent|.
         RETURN.
       ENDIF.
-      " the root is chosen at installation: a package below it names it ROOT, never a root name (#92 K54)
+      " the root is chosen at installation: a package below it names it ROOT, never a root name
       IF is_desc-root_package IS NOT INITIAL
          AND to_upper( condense( ls_package-parent ) ) = to_upper( condense( is_desc-root_package ) ).
         r = |package { ls_package-name }: parent '{ ls_package-parent }' is the old rootPackage - write "ROOT" | &&
@@ -441,7 +441,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         ENDIF.
         IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
           r = |package { ls_package-name }: stacks '{ lv_stack }' - valid values: the year of a release | &&
-              |("2023", "2025": on-premise and private cloud) or "CLOUD" (SAP BTP, ABAP environment; SAP S/4HANA | &&
+              |(e.g. "2023", "2025": on-premise and private cloud) or "CLOUD" (SAP BTP, ABAP environment; SAP S/4HANA | &&
               |Cloud Public Edition)|.
           RETURN.
         ENDIF.
@@ -484,7 +484,46 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
-    " references (#150): other projects with their own descriptor - name and GitHub URL, not one of
+    " dependsOn cycle: remove repositories whose dependencies are all resolved; what is left is a cycle
+    DATA lt_open TYPE STANDARD TABLE OF string WITH EMPTY KEY.
+    DATA lt_done TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    lt_open = VALUE #( FOR ls_r IN is_desc-repositories ( to_upper( ls_r-name ) ) ).
+    LOOP AT is_desc-references INTO DATA(ls_known_ref).
+      INSERT to_upper( ls_known_ref-name ) INTO TABLE lt_done.
+    ENDLOOP.
+    DATA(lv_progress) = abap_true.
+    WHILE lv_progress = abap_true AND lt_open IS NOT INITIAL.
+      lv_progress = abap_false.
+      LOOP AT lt_open INTO DATA(lv_open).
+        DATA(lv_open_index) = sy-tabix.
+        DATA(ls_open_repo) = VALUE #( is_desc-repositories[ name = lv_open ] OPTIONAL ).
+        IF ls_open_repo IS INITIAL.
+          LOOP AT is_desc-repositories INTO ls_open_repo WHERE name IS NOT INITIAL.
+            IF to_upper( ls_open_repo-name ) = lv_open.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
+        DATA(lv_all_done) = abap_true.
+        LOOP AT ls_open_repo-depends_on INTO DATA(lv_need).
+          IF NOT line_exists( lt_done[ table_line = to_upper( lv_need ) ] ).
+            lv_all_done = abap_false.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
+        IF lv_all_done = abap_true.
+          INSERT lv_open INTO TABLE lt_done.
+          DELETE lt_open INDEX lv_open_index.
+          lv_progress = abap_true.
+        ENDIF.
+      ENDLOOP.
+    ENDWHILE.
+    IF lt_open IS NOT INITIAL.
+      r = |repositories: dependsOn cycle between { concat_lines_of( table = lt_open sep = `, ` ) } - | &&
+          |one of them must not depend on the others|.
+      RETURN.
+    ENDIF.
+    " references: other projects with their own descriptor - name and GitHub URL, not one of
     " this project's repositories
     LOOP AT is_desc-references INTO DATA(ls_ref).
       IF ls_ref-name IS INITIAL OR ls_ref-url IS INITIAL.
@@ -650,7 +689,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     IF lv_code <> 200.
       e_error = |{ i_what } not found: HTTP { lv_code } { lv_reason } for { i_url }| &&
                 COND string( WHEN i_what = `Installation descriptor`
-                             THEN | - the repository needs installer/installation-descriptor.json on branch main | &&
+                             THEN | - the repository needs installer/installation-descriptor.json on the branch read (main or P_BRANCH) | &&
                                   |(private repository: SM59 destination with a GitHub token in P_GITDST)| ).
       CLEAR e_json.
     ENDIF.
