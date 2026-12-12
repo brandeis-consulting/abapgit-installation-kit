@@ -90,8 +90,10 @@
 *&                software component and transport layer)
 *&  ROOT_LOCAL    root package P_ALL is local ($...) but P_TRKORR is set:
 *&                stop (#92 K54, the root is selectable)
+*&  DESC_OLDNAMES the descriptor uses the old names abapCloud /
+*&                standardAbap: read as AC / NAC, hint to rename (#148)
 *&  ROOT_LANG     root package has another ABAP language version than
-*&                rootLanguageVersion of the descriptor (default abapCloud):
+*&                rootLanguageVersion of the descriptor (default AC):
 *&                stop - the kit never changes the root package
 *&  ABAPGIT_ABSENT abapGit developer version not installed
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
@@ -3744,9 +3746,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL); an uninstall ` &&
                                  `sees only the chosen tree. To keep them where they are, choose their root (F4).`
       WHEN 'ROOT_LANG'      THEN `Stop: the root package has another ABAP language version than the rootLanguageVersion ` &&
-                                 `of the installation descriptor (default abapCloud). The root package is a precondition: ` &&
+                                 `of the installation descriptor (default AC). The root package is a precondition: ` &&
                                  `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
                                  `another root package with the right one), then run the report again. Nothing was changed.`
+      WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
+                                 `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
+                                 `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
+                                 `the users have kit 0.3 or later (kit 0.2 rejects the new names). Changes nothing.`
       WHEN 'PKG_MISSING'    THEN `Creates the package via the package API with the language version of the installation ` &&
                                  `descriptor and component and transport layer of the template; recorded in ` &&
                                  `P_TRKORR. Long-term: the repositories are pulled into it. Reversible: delete the empty package.`
@@ -3757,7 +3763,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `("is open or being edited by a user"). Enter a workbench request in P_TRKORR. A test run shows it as a warning.`
       WHEN 'FAC_MISSING'    THEN `Stops the run: Fiori and authorization content (service group G4BA, SU22 values SUSH, ` &&
                                  `catalog, app) lies in a repository package, and the installation descriptor names no ` &&
-                                 `package for it ("fioriAuthContent": {"abapCloud": ..., "standardAbap": ...}). abapGit ` &&
+                                 `package for it ("fioriAuthContent": {"AC": ..., "NAC": ...}). abapGit ` &&
                                  `would delete the content on the next pull; the deletion fails and the whole pull stops. ` &&
                                  `Add fioriAuthContent to the descriptor (packages outside the repositories) - the kit ` &&
                                  `then moves the content there (FIORI_AUTH). As warning (no stop): the repositories ` &&
@@ -5470,6 +5476,12 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |The installation descriptor still names rootPackage { zcl_aik_descriptor=>gs-root_package } - | &&
                     |ignored since kit 0.2 (the root package is chosen in P_ALL): remove the key| ).
     ENDIF.
+    " old names abapCloud / standardAbap (#148): read as AC / NAC, a hint for the author
+    IF zcl_aik_descriptor=>gv_old_names IS NOT INITIAL.
+      add( i_prio = 3 i_kind = c_struct i_category = 'DESC_OLDNAMES' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |The installation descriptor uses old names ({ zcl_aik_descriptor=>gv_old_names }) - | &&
+                    |read as AC / NAC; rename them once your users have kit 0.3| ).
+    ENDIF.
     IF p_all IS INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |No root package chosen: enter the root package (P_ALL, F4) - an existing package with | &&
@@ -5582,8 +5594,8 @@ CLASS lcl_kit IMPLEMENTATION.
       add( i_prio = 0 i_kind = c_struct i_category = 'FAC_MISSING' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |{ lv_count } Fiori and authorization object(s) in repository packages:{ lv_list }| &&
                     |{ COND string( WHEN lv_count > 5 THEN ` ...` ) } - the installation descriptor names no | &&
-                    |package for them (fioriAuthContent.{ COND string( WHEN p_fac IS INITIAL THEN `abapCloud`
-                                                                       ELSE `standardAbap` ) } missing): | &&
+                    |package for them (fioriAuthContent.{ COND string( WHEN p_fac IS INITIAL THEN `AC`
+                                                                       ELSE `NAC` ) } missing): | &&
                     |the next pull would try to delete them and stop| ).
       RETURN.
     ENDIF.
@@ -9968,6 +9980,7 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'VERIFY_ATC'  THEN `ATC`
           WHEN 'REPO_I18N'   THEN `Translations`
           WHEN 'DESC_ROOT'   THEN `Root package`
+          WHEN 'DESC_OLDNAMES' THEN `Descriptor`
           WHEN 'NO_REQUEST' OR 'TRANSPORT_MIX' OR 'LOCKED_IN_REQ' OR 'RELEASE_OBJ' OR 'WORKLIST'
             OR 'TO_WORKLIST' OR 'LOCK_ORPHAN' OR 'PKG_RECORD' THEN `Transport`
           WHEN 'PLAN_REPO' OR 'PULL_LOG' OR 'ABAPGIT_ABSENT' OR 'GIT_DEST' OR 'GIT_EXIT' OR 'UNINST_REPO'
