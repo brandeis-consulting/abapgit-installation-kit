@@ -43,11 +43,14 @@ interrupted run.
 
 - **One description, one run:** the project describes itself in a JSON installation descriptor; the kit brings the
   system from whatever state it is in to that state – or removes it again.
-- **Test run first:** it changes nothing except the run log. Real runs use official APIs where SAP has one and
+- **Test run first:** it changes nothing except the run log. One exception: the first private repository on a
+  system needs abapGit's user exit before even a test run can read it
+  ([private repositories](docs/private-repositories.md)). Real runs use official APIs where SAP has one and
   record object changes in your request; what is not transportable (jobs, logs, business catalog, user assignment,
   direct table repairs) is named in its row. Critical steps – deleting objects or data, direct table changes where
-  SAP has no API, overwriting objects changed in your system, switching branches, installing a referenced project
-  with all its steps, roles and user assignments – run only with an explicit go. "Safe" means only "not in the
+  SAP has no API, overwriting objects changed in your system, switching branches, moving packages from below
+  another package, installing a referenced project with all its steps, roles, business catalogs and user
+  assignments – run only with an explicit go. "Safe" means only "not in the
   list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
   longer exist, delete empty subpackages that block abapGit's registration of a repository, and install a missing
   tool of the kit (on a kit 0.2 system this uninstalls the app deployer's old package `$ZAFD`). The checks also

@@ -40,8 +40,9 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   row and goes on. The check runs once the root package is known, also for a `SUBMIT` or job without `P_ALL` (the
   kit derives the installed root); a real run without any root stops. Not covered by this check: the kit's own
   update and its tools (local packages `$ZAIK` and `$ZFAD`) and the abapGit user exit for private repositories (a
-  local class in `$TMP`). **Update kit** and the user exit run before the check; a missing tool (`KIT_UPDATE`) is
-  installed later in the run, but the check is for the root package only.
+  local class in `$TMP`; created with a click in the list, it needs the check like every click). **Update kit** and
+  the user exit run before the check; a missing tool (`KIT_UPDATE`) is installed later in the run, but the check is
+  for the root package only.
 - **Every real uninstall, and the steps that change SAP tables directly** (list below): also `S_TABU_DIS` with
   `ACTVT` = `02` and `DICBERCLS` = the authorization groups of the tables changed. The kit reads the groups of
   `TADIR`, `DD02L` and `DDDDLSRC` from table `TDDAT` (on a standard system `STRW` for `TADIR`, none for the
@@ -139,7 +140,8 @@ what happens, whether it is critical, reversible and transported.
    installed optional ones are checked (an unchecked one stays as it is and is not updated); check the other
    optional ones you want (e.g. demos). For a private repository the field **Private repo: SM59 destination**
    appears below the URL when the descriptor cannot be read without it ([one-time setup](private-repositories.md)):
-   enter the destination and press **Load** again.
+   enter the destination and press **Load** again. On a system without abapGit user exit yet, create it first (same
+   page).
 2. **Project – Root package (all below):** for a new installation, the root package you created. For an installed
    project (update, repair, uninstall) the kit proposes the root it is installed below; you can also leave the
    field empty, the run then finds that root itself. The run stops before anything is changed when the
@@ -347,10 +349,13 @@ real installation it is in the list.
 
 **Without the screen (scripts, an AI):** `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` returns the same projects with
 their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `GIT_DEST`, `REPOS`, `STAGE`,
-`TRKORR`, last run). The same by SQL: rows of `ZAIK_RUN` with `TEST_RUN` empty, `RUN_MODE` `INSTALL` or
-`UNINSTALL` and an end time, newest `STARTED_AT` per `REPO_URL`; a project counts as installed when that row is an
-installation, an uninstall that ended red, or an uninstall that left some of the installed repositories (compare
-`REPOS`); runs a blocker stopped (an item with `PRIO` 0) are skipped. To update one, call the kit with `SUBMIT` and
+`TRKORR`, last run) – use it rather than your own SQL. What it does: it reads the rows of `ZAIK_RUN` with
+`TEST_RUN` empty, `RUN_MODE` `INSTALL` or `UNINSTALL` and an end time, per `REPO_URL` compared without case and
+without a trailing `/` or `.git`. The newest of these runs decides – a run that ended not green and has an item
+with `PRIO` 0 (a blocker stopped it) is skipped: the project counts as installed when that run is an installation,
+an uninstall that ended red, or an uninstall that left some of the installed repositories (compare `REPOS`). The
+settings come from the newest `INSTALL` run, branch and commit from the newest `INSTALL` run that recorded a
+commit; a project whose root package no longer exists is left out. To update one, call the kit with `SUBMIT` and
 these values.
 
 ## Uninstall
@@ -359,10 +364,11 @@ The same report in mode **Uninstall**. The screen shows for every repository whe
 ones are checked. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
 A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A partial uninstall removes the
 launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
-role and the packages for Fiori and authorization content go only when all repositories of the project are
-uninstalled. On the screen a real uninstall asks for confirmation first and names the number of objects it
-deletes; a `SUBMIT` or job does not ask. A project whose installation descriptor says `"uninstallable": false`
-(for example the kit's own tools) has no mode Uninstall.
+role and the packages for Fiori and authorization content go only when no repository of the project stays
+installed: every repository is checked, or the unchecked ones are not installed (their package does not exist) or
+their package belongs to another abapGit repository (`REPO_FOREIGN`). On the screen a real uninstall asks for
+confirmation first and names the number of objects it deletes; a `SUBMIT` or job does not ask. A project whose
+installation descriptor says `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 
 **Run it:** first the test run, then **Run all steps – including critical ones**. Every uninstall step (`UNINST_*`)
 is critical: with **Run safe steps** nothing of the project is deleted, the steps wait for a click on their row.
@@ -516,7 +522,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer / … and Basis (role, business catalog) / … and the user's role assignment |
-| `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; an entered request is used also when it does not |
+| `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
 | `P_NODISP` | – | No list: for callers without GUI |
 | `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
 | `P_VERIFY` | – | Unit tests and ATC after a real installation (default on) |
@@ -549,7 +555,8 @@ request, SM59 destination, root package (`P_ALL`, required to install or reinsta
 optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes
 `S_GO = UNINST_USED` to the kit), job.
 
-- Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included – also
+- Test run is the default and tests an installation only – to see an uninstall first, run the kit's own test run
+  in mode Uninstall. A real mode needs the go `P_GO` and runs all steps, the critical ones included – also
   `REPO_BRANCH` and `REF_PROJECT`; `UNINST_USED` only with `P_USEGO`, `RELEASE_OBJ` never.
 - Before a real mode it checks that no other run of the kit or of the regression run is active in a background
   job; a run in dialog is stopped later by the kit's lock (`KIT_RUNNING`).
@@ -579,7 +586,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow in the list |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
-| `BRANCH`, `COMMIT_SHA` | branch and commit of the entry repository the descriptor was read from |
+| `BRANCH`, `COMMIT_SHA` | branch and commit of the entry repository the descriptor was read from; `BRANCH` keeps 60 characters (`P_BRANCH` takes 100), a longer name is cut here and in **Installed projects** |
 
 `SUMMARY` keeps 255 characters; the details (requests, repositories, descriptor source) are in the `ZAIK_RUN_ITEM`
 row with `CATEGORY = 'SUMMARY_MORE'`.

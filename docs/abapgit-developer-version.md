@@ -22,3 +22,6 @@ standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's global classes. With
 
 The standalone report can stay; the kit uses only the developer version. Details:
 [abapGit installation](https://docs.abapgit.org/user-guide/getting-started/install.html).
+
+**Check:** start `ZAIK_INSTALL_AND_REPAIR`, press **Load** for a project and run its test run: no message
+"abapGit developer version missing" and no row `ABAPGIT_ABSENT`.

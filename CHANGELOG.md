@@ -86,10 +86,13 @@ stack value `"2023"` of `packages[].stacks`.
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
   it (SM12: table `RSTABLE`, argument `ZAIK_INSTALL_AND_REPAIR`)
 + "Installed projects" shows the branch and commit next to the installed version; the run log keeps them
+! Uninstall: the catalogs, the business catalog, the role and the packages for Fiori and authorization content go
+  also when the repositories left unchecked are not installed or their package belongs to another abapGit
+  repository (`REPO_FOREIGN`) – was: only when every repository was checked, and a foreign one kept them
 
-**Screen**
-! A customizing request for roles (`P_RLTRK`) you enter is always used, also when the client does not record
-  customizing changes (was: cleared, also for a `SUBMIT` or job, so the role stayed out of the transport)
+**Without the screen**
+! A `SUBMIT` or job that passes `P_RLTRK` in a client without customizing recording now records the role in
+  it (was: cleared, so the role stayed out of the transport). The screen hides the field in such a client
 
 ## v0.2.0 (Beta) – 2026-12-10
 

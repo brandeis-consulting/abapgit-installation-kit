@@ -23,24 +23,24 @@ syntax and a trivial JSON shape, not the abapGit XML and file-name conventions.
 
 ```sh
 # JSON -> files (input file or stdin with "-")
-node abapgit-files.mjs serialize changes.json --repo ../abap-prc
-node abapgit-files.mjs serialize - --repo ../abap-prc < changes.json
-node abapgit-files.mjs serialize changes.json --repo ../abap-prc --dry-run
+node abapgit-files.mjs serialize changes.json --repo ../my-project
+node abapgit-files.mjs serialize - --repo ../my-project < changes.json
+node abapgit-files.mjs serialize changes.json --repo ../my-project --dry-run
 
 # files -> JSON
-node abapgit-files.mjs deserialize ../abap-prc --objects CLAS:ZCL_X,DDLS:ZI_X > out.json
-node abapgit-files.mjs deserialize ../abap-prc --objects ZCL_X            # any type
-node abapgit-files.mjs deserialize ../abap-prc --package ZABAP_PRC_RUN_APP [--recursive]
-node abapgit-files.mjs deserialize ../abap-prc --all --types CLAS,INTF --compact
+node abapgit-files.mjs deserialize ../my-project --objects CLAS:ZCL_X,DDLS:ZI_X > out.json
+node abapgit-files.mjs deserialize ../my-project --objects ZCL_X            # any type
+node abapgit-files.mjs deserialize ../my-project --package Z_MY_PACKAGE [--recursive]
+node abapgit-files.mjs deserialize ../my-project --all --types CLAS,INTF --compact
 #   --full : also emit .po translations and DDLS .baseinfo (needed to re-create
 #            an object byte-identically; not needed for normal editing)
 
 # round-trip self test on a throw-away copy of the repo (never touches the repo)
-node abapgit-files.mjs selftest ../abap-prc [--types CLAS,DDLS] [--verbose] [--keep]
+node abapgit-files.mjs selftest ../my-project [--types CLAS,DDLS] [--verbose] [--keep]
 
 # all commands: --descriptor <file> = installation descriptor of the entry repository
 # (default <repo>/installer/installation-descriptor.json, optional)
-node abapgit-files.mjs serialize changes.json --repo ../abap-prc-demo --descriptor ../abap-prc/installer/installation-descriptor.json
+node abapgit-files.mjs serialize changes.json --repo ../my-project-demo --descriptor ../my-project/installer/installation-descriptor.json
 ```
 
 `serialize` prints what it did per object (`created` / `updated` / `unchanged` /
@@ -60,7 +60,7 @@ objects in one tool call instead of shelling out to the CLI with JSON files.
 | Tool | Input | Result |
 |------|-------|--------|
 | `info` | `repo` | layout: which package the starting folder is, each package with folder, parent, language version and object count, and descriptor packages not yet in the repo. Saves the agent from listing files. |
-| `write_objects` | `repo`, `objects` (per-object JSON as below), optional `packages` (`[{name, description, parent}]`, created first), optional `package` (default package of new objects without one; else the only new package of the call), optional `commit` (commit message) | `OK: ...` or `ERRORS: ...`, then one line per object (`created`/`updated`/`unchanged`/`deleted`, files, `WARN:`). A failing object does not stop the others; its line says what to fix. Then the reference check of the written objects (as `check`). With `commit`: the written folders are committed in the same call, only if there is no error and no check problem; `push: true` pushes as well (default: no push - publish only when the release rules allow it). File names taken from the input (type, `files` suffix, `po` language) must not contain a path: nothing is written or deleted outside the starting folder. `edits` (`[{old, new, key?}]`) instead of `source` changes an existing object by replacement: each `old` must occur exactly once (`key` selects another source part such as `localsImp`). New objects with a source take `description` from `@EndUserText.label` if it is omitted. Enum values ignore case, blanks, `_` and `-`; unambiguous synonyms of a key (`extensible`, `version`, `binding`, `columns`, `ddlSource`) are read as the real key with a `WARN`, other unknown keys get a "did you mean" hint. |
+| `write_objects` | `repo`, `objects` (per-object JSON as below), optional `packages` (`[{name, description, parent}]`, created first), optional `package` (default package of new objects without one; else the only new package of the call), optional `commit` (commit message) | `OK: ...` or `ERRORS: ...`, then one line per object (`created`/`updated`/`unchanged`/`deleted`, files, `WARN:`). A failing object does not stop the others; its line says what to fix. Then the reference check of the written objects (as `check`). With `commit`: the written folders are committed in the same call, only if there is no error and no check problem; `push: true` pushes as well (default: no push). File names taken from the input (type, `files` suffix, `po` language) must not contain a path: nothing is written or deleted outside the starting folder. `edits` (`[{old, new, key?}]`) instead of `source` changes an existing object by replacement: each `old` must occur exactly once (`key` selects another source part such as `localsImp`). New objects with a source take `description` from `@EndUserText.label` if it is omitted. Enum values ignore case, blanks, `_` and `-`; unambiguous synonyms of a key (`extensible`, `version`, `binding`, `columns`, `ddlSource`) are read as the real key with a `WARN`, other unknown keys get a "did you mean" hint. |
 | `read_objects` | `repo`, `objects` (`["TYPE:NAME", "NAME"]`) | compact JSON as `deserialize`, to edit and write back; tables come as table DDL in `source` (as in ADT), so `edits` can change single lines. `write_objects` accepts a TABL either as `source` (table DDL: `@EndUserText.label`, `@AbapCatalog.enhancement.category`/`deliveryClass`/`dataMaintenance`, `define table|structure`, `[key] name : type [not null];`, `include`, `@Semantics.amount.currencyCode`/`quantity.unitOfMeasure` for references) or as `fields`. |
 | `check` | `repo`, optional `package` (with sub-packages) | local check without SAP: names referenced in CDS (`select from`, `join`, `projection on`, `composition of`, `association to`, `redirected to`), BDEF (`define behavior for`, `persistent table`, `draft table`, `implementation in class`), SRVD (`expose`), DDLX, DCLS, SRVB and behavior pools exist in the repo; names not starting with Z/Y count as SAP objects; names found in another abapGit clone next to the repo are reported as info. Also: declared name = file name (DDLS, CLAS, INTF, SRVD, BDEF), XML parses. Runs the `abaplint` CLI in addition if it is installed. |
 | `commit_push` | `repo`, `message`, optional `paths` (default: starting folder and `installer/`), optional `push` (default false) | `OK <hash> committed on <branch> (not pushed ...)`, with `push: true` `OK <hash> pushed to <branch>`, or the git error. Never forces. |
@@ -256,9 +256,8 @@ would give.
   `odataV2WebApi` (Web API = `BIND_TYPE_CATEGORY` 1; V2 not checked against
   real files). `serviceVersion`: default 1 (`0001`). Service name = binding name.
 - `published`: default **true**. abapGit publishes the service group on pull only
-  if `PUBLISHED` is `true` (checked in `ZCL_ABAPGIT_OBJECT_SRVB`, method `publish`);
-  all existing SRVB files in the ABAP-PRC repos have `true`, and the benchmark
-  runs confirmed "SRVB published by the pull". Set `false` only for a binding that
+  if `PUBLISHED` is `true` (`ZCL_ABAPGIT_OBJECT_SRVB`, method `publish`). Set
+  `false` only for a binding that
   must stay unpublished (writes `ALLOWED_ACTION` `PUBLISH`, not checked against a
   real file).
 - Fallback: a new binding without `serviceDefinition` needs the complete `xml`.
@@ -313,13 +312,12 @@ checks every object of every type:
    deserialized without `xml` and re-created byte-identically. `--verbose` prints
    the generated TABL and SRVB XML.
 
-Covered repos (all `SELFTEST: OK`): abap-prc, abap-prc-demo, abap-prc-test,
-abap-prc-tools, abap-dev-benchmark.
+Run `selftest` on your own repository before relying on the tool for it.
 
 ## Lint
 
-`SAPLint` (ARC-1) checks one source at a time, so references to other objects of
-the change (table in a view, view in a BDEF, class in a BDEF) show up as "not
+A linter that checks one source file at a time reports references to other
+objects of the change (table in a view, view in a BDEF, class in a BDEF) as "not
 found". Treat those as expected, check the rest per file, and do the cross-object
 check on the whole package folder together: abaplint CLI with an `abaplint.json`
 whose `files` covers the package folder (`/src/<package folder>/**/*.*`), or simply
