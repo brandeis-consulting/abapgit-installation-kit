@@ -3625,8 +3625,12 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = `Object checks follow once packages and installation are in order (a real run does that by itself)` ).
     ENDIF.
 
+    " one row per finding - run-log details (one per file, REPO_DIFFSTAYS) share their key and all stay
+    DATA(lt_detect_details) = VALUE tt_issue( FOR ls_d IN mt_issues WHERE ( category = 'LOG_DETAIL' ) ( ls_d ) ).
+    DELETE mt_issues WHERE category = 'LOG_DETAIL'.
     SORT mt_issues BY prio kind category object obj_name.
     DELETE ADJACENT DUPLICATES FROM mt_issues COMPARING prio kind category object obj_name.
+    APPEND LINES OF lt_detect_details TO mt_issues.
   ENDMETHOD.
 
 
