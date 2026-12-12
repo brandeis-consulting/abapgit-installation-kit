@@ -161,6 +161,9 @@ what happens, whether it is critical, reversible and transported.
 6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The list starts with
    a plan (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is
    critical, reversible and transported. Read the critical rows (`GO NEEDED` in the summary) before the real run.
+   A test run is one round: its steps and the step count in its summary are what a real run starts with. A real
+   run repeats in rounds (up to 16) while it makes progress, so it can run more steps than the test run counts –
+   the first row `PLAN_WHAT` names everything the run installs or deletes.
 7. **Run it:** choose one and press F8 again. The status bar shows each step.
    - **Run all steps – including critical ones:** no popups, all steps run – except `UNINST_USED` and
      `RELEASE_OBJ`, which only the go `S_GO` releases ([without the screen](#call-without-the-screen-submit-job-ai)).
@@ -337,6 +340,24 @@ uninstalled. On the screen a real uninstall asks for confirmation first and name
 deletes; a `SUBMIT` or job does not ask. A project whose installation descriptor says `"uninstallable": false`
 (for example the kit's own tools) has no mode Uninstall.
 
+**Run it:** first the test run, then **Run all steps – including critical ones**. Every uninstall step (`UNINST_*`)
+is critical: with **Run safe steps** nothing of the project is deleted, the steps wait for a click on their row.
+
+- **The test run shows only the first round.** The real uninstall works in rounds: per repository first the
+  launchpad content, then scheduled jobs, application logs, objects and packages, one step per repository and
+  round; a repository that others use waits until they are gone (row `UNINST_WAITING`, "waits: the repositories
+  that use it are uninstalled first"). The test run lists the steps of the first round only, and the step count
+  in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content`, although the
+  objects go as well. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
+  **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
+  (`UNINST_AUTH`, `REPO_FOREIGN`). A click on a row runs that one step only – do not remove a project row by row.
+- The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall.
+- **Business catalogs that use the project's apps** (`UNINST_LP_REF`, hint): business catalogs, also ones outside
+  the project, reference apps of the project's catalog. After the uninstall they show nothing for these apps. A new
+  installation creates the apps with the same IDs, so the references work again without changes.
+
+What the uninstall removes and checks:
+
 - Removes the repositories in the reverse order of the installation, and before them what would be left behind:
   scheduled and released jobs of any user that run their code, their application logs in this client, and the
   launchpad content the kit created – the role with the assignments of all users too, unless you choose a lower
@@ -390,9 +411,11 @@ SUBMIT zaik_install_and_repair
 
 On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) with `P_USEGO` does the same.
 
-**Check that it worked:** the verdict is green, the project is gone from
-[Installed projects](#see-the-installed-projects) (or shows only the repositories that stay), and your request
-holds the deletions.
+**Check that it worked:** the summary of the real uninstall says `all fine` (green) or `done, N warning(s)`
+(yellow, e.g. `UNINST_AUTH` for authorization objects that stay, or `KIT_OUTDATED`) – no error, nothing open; the
+first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say `gone`;
+the project is gone from [Installed projects](#see-the-installed-projects) (or shows only the repositories that
+stay); and your request holds the deletions.
 
 ## Update the kit
 
