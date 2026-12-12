@@ -14,7 +14,7 @@
     {
       "name": "Deployer",
       "url": "https://github.com/brandeis-consulting/abap-fiori-deployer",
-      "package": "$ZAFD",
+      "package": "$ZFAD",
       "optional": false,
       "dependsOn": [],
       "description": "ABAP Fiori Deployer"
