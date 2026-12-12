@@ -78,6 +78,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   PLAN_WHAT") instead of single clicks
 * Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
   The project stays in **Installed projects** with the repositories that are left
++ Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
+  uninstall of the whole project also uninstalls each referenced project by its own child run after the project
+  is gone (`UNINST_REF`, critical), at the run's Fiori level – only when no other installed project names it in its
+  `repositories` or `references` (else `UNINST_REF_KEPT`; an unreadable descriptor counts as naming it). Without
+  the option the references stay, as before
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
   names the objects that break, as the where-used index lists them (`UNINST_IGNORED`)

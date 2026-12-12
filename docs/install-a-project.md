@@ -237,8 +237,8 @@ the child's test run before you give the go. The child run runs inside your run 
 `KIT_RUNNING`. It installs only the required repositories of that project, at the Fiori level **Developer**: its
 optional repositories, role and role assignment need a run of their own with its entry repository. A reference
 to a project that is already installed higher up in the same chain of runs (a reference cycle) is not run: the
-`REF_PROJECT` row is red. Uninstalling your project does not remove it: uninstall it with its own entry
-repository.
+`REF_PROJECT` row is red. Uninstalling your project removes it only with the option **Also uninstall referenced
+projects no other project uses** ([Uninstall](#uninstall)); otherwise uninstall it with its own entry repository.
 
 ### Projects on another branch
 
@@ -377,6 +377,22 @@ installed: every repository is checked, or the unchecked ones are not installed 
 their package belongs to another abapGit repository (`REPO_FOREIGN`). On the screen a real uninstall asks for
 confirmation first and names the number of objects it deletes; a `SUBMIT` or job does not ask. A project whose
 installation descriptor says `"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
+
+**Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
+**Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
+off). It works only for an uninstall of the whole project – every installed repository checked; a partial
+uninstall keeps every reference (row `UNINST_REF_KEPT`). With it, each referenced project that is installed (a
+repository package of its descriptor exists) is uninstalled after your project is gone, by its own run of the kit
+for its entry repository (critical step `UNINST_REF`, a child run in the run log with `PARENT_ID` = your run):
+without dialog, with all its uninstall steps, below the root package it is installed in, at your run's Fiori
+level, recorded in your requests ("Record changes in request", roles in the customizing request for roles); the
+child run passes the option on to that project's own references. A referenced project stays when another
+installed project names its entry repository in the `repositories` or `references` of its descriptor – a project
+in the run log whose last real run was an installation; a descriptor that cannot be read counts as naming it.
+Then a warning row `UNINST_REF_KEPT` names those projects. The test run plans the `UNINST_REF` rows (the child
+run starts only in the real run); while steps of your project are still open, the row only announces the later
+run, and the step itself comes in the round after your project is gone: **Run all steps** gives its go, with
+**Run safe steps** it waits for a click. Only a new installation brings the referenced project back.
 
 **Run it:** first the test run, then **Run all steps – including critical ones**. Every uninstall step (`UNINST_*`)
 is critical: with **Run safe steps** nothing of the project is deleted, the steps wait for a click on their row.
@@ -537,6 +553,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
 | `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed) – for a `SUBMIT` from a dialog program only with `P_NODISP` = `abap_true`: without it the kit reads the screen's empty check boxes, and an uninstall removes no repository. An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
+| `P_UNREF` | Also uninstall referenced projects no other project uses | Uninstall of the whole project only: also uninstalls each installed reference that no other installed project names, by its own child run (`UNINST_REF`, critical); see [Uninstall](#uninstall). Default off: references stay |
 | `P_TEST` | Test run | Changes nothing except the run log (default) |
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
@@ -571,7 +588,7 @@ matter when you decide who may call the kit with `SUBMIT`:
   tool.
 - `P_LANGV` (default `5` = ABAP for Cloud Development) is the language version the critical `LANG_DASH` step
   writes directly into `DD02L` and `DDDDLSRC` (see the direct table changes above).
-- `P_PARENT` (run id of a calling run) marks a child run, as for a referenced project (`REF_PROJECT`): a run of
+- `P_PARENT` (run id of a calling run) marks a child run, as for a referenced project (`REF_PROJECT`, `UNINST_REF`): a run of
   the same user whose parent run is still open in the run log (`ZAIK_RUN`) is not stopped by the
   one-run-per-system lock (`KIT_RUNNING`), so two runs of that user work on the system at once.
 
@@ -593,6 +610,7 @@ optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, defa
 - It passes no Fiori level, so the kit runs at level **Developer**, also for an uninstall: a role (with its user
   assignments) and the business catalog's references to the project's apps from an earlier installation at level
   Basis or My user stay. Remove them with a run of the kit in mode Uninstall at level **My user**.
+- It does not pass `P_UNREF`: its uninstall keeps the referenced projects.
 - It does not update the kit and installs no missing tool (it calls the kit with `P_KITUPD` = space): on a new
   system run **Update kit** or one normal run of the kit first, so that the app deployer is in `$ZFAD` –
   otherwise a project with apps gets no launchpad content and SU24 values, and the warning row `DEPLOYER` says
@@ -612,7 +630,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 
 | `ZAIK_RUN` field | Content |
 | --- | --- |
-| `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`, or the run that installed a referenced project) |
+| `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`, or the run that installed or uninstalled a referenced project) |
 | `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori level, test run |
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
 | `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow in the list |

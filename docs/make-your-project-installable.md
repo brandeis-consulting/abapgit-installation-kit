@@ -112,8 +112,12 @@ child run in the run log) before the repositories that name it in `dependsOn`.
 - A reference cycle (A references B, B references A, or a project references itself) is not rejected by the
   descriptor check; at run time the kit does not start a project that is already higher up in the chain of runs
   and shows the `REF_PROJECT` row red ("reference cycle").
-- An uninstall of your project never removes a reference; uninstall it with its own entry repository. The
-  repositories of your descriptor go with your project, also those from other GitHub repositories – except a
+- An uninstall of your project keeps its references, unless the user checks **Also uninstall referenced projects
+  no other project uses** (`P_UNREF`, default off) and uninstalls the whole project: then each installed reference
+  goes after your project by its own run of the kit (critical step `UNINST_REF`, all its uninstall steps) – only
+  when no other installed project names its entry repository in its `repositories` or `references`, else it stays
+  (`UNINST_REF_KEPT`); see [Uninstall](install-a-project.md#uninstall). Otherwise uninstall a reference with its
+  own entry repository. The repositories of your descriptor go with your project, also those from other GitHub repositories – except a
   package another abapGit repository holds (`REPO_FOREIGN`), which stays as it is.
 
 ## Installation descriptor reference
