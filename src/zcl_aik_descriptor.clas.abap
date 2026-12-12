@@ -263,6 +263,16 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     " JSON parser and of the key check (KNOWN_KEYS) knows them in lower case
     lv_json = replace( val = lv_json pcre = `"AC"(\s*):` with = `"ac"$1:` occ = 0 ).
     lv_json = replace( val = lv_json pcre = `"NAC"(\s*):` with = `"nac"$1:` occ = 0 ).
+    " #149: a year in stacks written as a JSON number (2023 instead of "2023") counts as the year
+    DO 20 TIMES.
+      DATA(lv_quoted) = replace( val  = lv_json
+                                 pcre = `("stacks"\s*:\s*\[[^\]]*?[\[,]\s*)(\d{4})(\s*[,\]])`
+                                 with = `$1"$2"$3` ).
+      IF lv_quoted = lv_json.
+        EXIT.
+      ENDIF.
+      lv_json = lv_quoted.
+    ENDDO.
     TRY.
         /ui2/cl_json=>deserialize( EXPORTING json        = lv_json
                                              pretty_name = /ui2/cl_json=>pretty_mode-camel_case
@@ -416,22 +426,23 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected AC or NAC|.
         RETURN.
       ENDIF.
-      " stacks (#149, Marcel 2026-12-12: „2023, 2025, BTP ABAP, public cloud s4“): the year of an ABAP
-      " Platform release the kit knows, BTP (BTP ABAP environment) or S4PC (S/4HANA Public Cloud).
-      " A NAC package (Standard ABAP) never goes to BTP or S4PC
+      " stacks (#149, Marcel 2026-12-12: „2023, 2025, BTP ABAP, public cloud s4“, then „2023 2025 BTP
+      " S4PUBLIC?“): the year of a release the kit knows (ABAP Platform / S/4HANA), BTP (SAP BTP, ABAP
+      " environment) or S4PUBLIC (SAP S/4HANA Cloud Public Edition); case does not matter. A NAC package
+      " (Standard ABAP) never goes to BTP or S4PUBLIC
       LOOP AT ls_package-stacks INTO DATA(lv_stack).
         DATA(lv_year) = to_upper( condense( lv_stack ) ).
-        IF lv_year = `BTP` OR lv_year = `S4PC`.
+        IF lv_year = `BTP` OR lv_year = `S4PUBLIC`.
           IF language_version( ls_package-language_version ) = `NAC`.
             r = |package { ls_package-name }: stacks '{ lv_stack }' - a NAC package (Standard ABAP) cannot | &&
-                |go to BTP ABAP or S/4HANA Public Cloud|.
+                |go to SAP BTP, ABAP environment or SAP S/4HANA Cloud Public Edition|.
             RETURN.
           ENDIF.
           CONTINUE.
         ENDIF.
         IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
-          r = |package { ls_package-name }: stacks '{ lv_stack }' - expected the year of an ABAP Platform | &&
-              |release (e.g. "2023", "2025"), "BTP" or "S4PC"|.
+          r = |package { ls_package-name }: stacks '{ lv_stack }' - valid values: the year of a release | &&
+              |("2023", "2025"), "BTP" (SAP BTP, ABAP environment), "S4PUBLIC" (SAP S/4HANA Cloud Public Edition)|.
           RETURN.
         ENDIF.
       ENDLOOP.
