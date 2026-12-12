@@ -3246,7 +3246,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
-      IF ls_repo-selected = abap_true AND lv_installed <> lv_want.
+      " a package another abapGit repository holds is left as it is: nothing to install or delete (#150 K5)
+      IF ls_repo-selected = abap_true AND lv_installed <> lv_want AND repo_foreign( ls_repo-package ) IS INITIAL.
         APPEND COND string( WHEN lv_want = abap_true THEN |repository { ls_repo-name }|
                             ELSE |{ lines( release_content( ls_repo-package ) ) } objects of { ls_repo-name }| ) TO lt_what.
       ENDIF.
@@ -7459,6 +7460,16 @@ CLASS lcl_kit IMPLEMENTATION.
     " (#92 K73 - PRC listed Tools before Core)
     LOOP AT repo_install_order( ) INTO DATA(ls_repo) WHERE selected = abap_true.
       DATA(lv_name) = CONV sobj_name( ls_repo-package ).
+      " another abapGit repository holds the package: skipped, never registered a second time (#150) -
+      " said before any waiting: it is not installed after the others either (#150 K5)
+      DATA(lv_foreign) = repo_foreign( ls_repo-package ).
+      IF lv_foreign IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: { ls_repo-package } is { lv_foreign } - skipped (not pulled, not | &&
+                      |registered again). To let the kit take it over, remove that registration in abapGit| ).
+        CONTINUE.
+      ENDIF.
       DATA(lv_waits_for) = ``.
       LOOP AT ls_repo-depends INTO DATA(lv_depends).
         IF line_exists( lt_open[ table_line = lv_depends ] ).
@@ -7473,15 +7484,6 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
-      " another abapGit repository holds the package: skipped, never registered a second time (#150)
-      DATA(lv_foreign) = repo_foreign( ls_repo-package ).
-      IF lv_foreign IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = lv_name
-             i_warn = abap_true
-             i_info = |{ ls_repo-name }: { ls_repo-package } is { lv_foreign } - skipped (not pulled, not | &&
-                      |registered again). To let the kit take it over, remove that registration in abapGit| ).
-        CONTINUE.
-      ENDIF.
       DATA(lv_found)  = abap_false.
       DATA(lv_url)    = ``.
       DATA(lv_branch) = ``.
