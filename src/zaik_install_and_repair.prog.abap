@@ -837,7 +837,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_follow  TYPE string VALUE `Follow-up`,
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
-               c_version TYPE string VALUE `0.2.0`,
+               c_version TYPE string VALUE `0.3.0`,
                c_stage   TYPE string VALUE `Beta`,      " shown after the version, empty for a final release
                c_memory  TYPE c LENGTH 30 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_restart_memory TYPE c LENGTH 30 VALUE 'ZAIK_KIT_RESTART',   " Update kit -> new report
