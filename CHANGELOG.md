@@ -4,44 +4,61 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## Unreleased (0.3.0 Beta)
 
-Tested on the SAP S/4HANA 2025 developer trial only. S/4HANA 2023 is not tested in this beta – including the stack
-value `"2023"` of `packages[].stacks`; use 0.2.0 there if you need a tested version.
+Tested on the SAP S/4HANA 2025 developer trial only. SAP S/4HANA 2023 is not tested in this beta – including the
+stack value `"2023"` of `packages[].stacks`.
 
 **Install and update**
-+ `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install a branch before it is merged – the descriptor is read from
-  it, every repository is registered and pulled on it where it exists, else on `main`. New critical step
-  `REPO_BRANCH` switches an installed repository to the branch of the run, only with a go
-! The entry repository is pulled at the commit of the branch its descriptor was read from (was: always `main`)
-+ Descriptor key `packages[].stacks` (e.g. `["2025"]`; or `CLOUD`): a package for other stacks is not created and its
-  folder is not pulled (`REPO_RELEASE`) (kit 0.2 rejects the key)
++ A real run needs `S_DEVELOP` (`OBJTYPE` `DEVC`, `ACTVT` `02`) for the root package, else it stops before any
+  change; steps that change SAP tables directly also need `S_TABU_DIS` (`DICBERCLS` `SS`, `ACTVT` `02`). A test run
+  names what is missing (`NO_AUTH_DEV`)
++ `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install the project from another branch, e.g. to test a change
+  before it is merged – the descriptor is read from it, every repository is registered and pulled on it where it
+  exists, else on its branch in the descriptor (default `main`). New critical step `REPO_BRANCH` switches an
+  installed repository to the branch of the run, only with a go
+! With `P_BRANCH` the entry repository is pulled from that branch, at the commit its descriptor was read from (was:
+  from `main`)
++ Descriptor key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases,
+  matched exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`) (kit 0.2
+  rejects the key)
 * Content of a package for another release is a warning (`RELEASE_OBJ`), deleted only with the go `S_GO = RELEASE_OBJ`
   (was: a critical step of "Run all steps")
 * Descriptor names the language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap`
   are still read with the hint `DESC_OLDNAMES` (kit 0.2 rejects the new names)
+* [BREAKING] Repository and reference names longer than 40 characters are rejected: shorten them
+! An optional repository with a name of 31 to 40 characters can be selected (was: cut to 30)
 
-+ Descriptor key `references[]`: another project with its own descriptor, installed by its own kit run (`REF_PROJECT`);
-  key `repositories[].branch`; `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`)
-+ A repository package that abapGit holds for another repository (other URL, offline ZIP) is skipped, never
-  registered twice or deleted (`REPO_FOREIGN`)
++ Descriptor key `references[]`: another project with its own descriptor, installed by its own kit run
+  (`REF_PROJECT`, critical: its go runs all steps of that project) from `references[].branch`; key
+  `repositories[].branch`; `packages[].parent` `NONE` for a top package (e.g. `/DMO/FLIGHT`). Kit 0.2 rejects
+  `references` and `branch` and reads `NONE` as a package name
++ A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
+  never registered twice or deleted (`REPO_FOREIGN`)
 
-+ The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD`); "Update kit" uninstalls the
-  old local package `$ZAFD`. The kit's tools follow the branch the kit is installed from, where they have it
+* [BREAKING] The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD_APP_DEPLOYER` in
+  `$ZAFD`). The kit's tool update (`KIT_UPDATE`, also **Update kit**) uninstalls `$ZAFD`: change your own jobs,
+  variants or `SUBMIT` calls of the deployer to `ZFAD_APP_DEPLOYER`
 
 **Checks and uninstall**
 * Unit tests run for every installed repository of the project, ATC for the selected ones
-* ATC left out for a missing default check variant is `ATC NOT VERIFIED` – the run is yellow, not green
-* Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`)
+* ATC left out for a missing default check variant: the `VERIFY_ATC` row says `ATC NOT VERIFIED` – the run is
+  yellow, not green
+* The object count in the summary covers the project's packages, not everything below the root package
+* Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
+  The project stays in **Installed projects** with the repositories that are left
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
-  names every object that breaks (`UNINST_IGNORED`)
+  names the objects that break, as the where-used index lists them (`UNINST_IGNORED`)
 ! A test run without root package no longer dumps (`DBSQL_STMNT_TOO_LARGE`)
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
+! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
+  entry belongs to the project
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit registers the repository first and creates subpackages that CTS wants with
   recording after it (`PKG_RECORD`)
 ! A pull of objects locked in another open request stops with a red row that names the request (was: a dump in
   abapGit)
-+ `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear it
++ `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear
+  it (SM12: table `RSTABLE`, argument `ZAIK_INSTALL_AND_REPAIR`)
 + "Installed projects" shows the branch and commit next to the installed version; the run log keeps them
 
 ## v0.2.0 (Beta) – 2026-12-10
