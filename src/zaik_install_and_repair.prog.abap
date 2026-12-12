@@ -3884,7 +3884,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `the uninstall they could not be activated, and a new installation of the project ` &&
                                  `would fail on them. Uninstall the product they belong to first, then this project; ` &&
                                  `install them again in the reverse order. Deliberate go (SUBMIT, job): S_GO = ` &&
-                                 `UNINST_USED - "Run all steps" is no go for it. Changes nothing.`
+                                 `UNINST_USED - "Run all steps" is no go for it. Changes nothing. The list comes from ` &&
+                                 `the where-used index: users the index does not hold (not indexed yet, dynamic calls) ` &&
+                                 `are missing - SAPRSEQB rebuilds the index.`
       WHEN 'ACT_FOREIGN'    THEN `Warning: an object outside the project could not be activated during the pull. It uses ` &&
                                  `an object of the project that is not there (yet) - typically another product built on ` &&
                                  `this one, while the repository with the used object is not installed yet. Its ` &&
