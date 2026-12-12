@@ -6409,6 +6409,16 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_record_pkgs INTO DATA(lv_entry).
       SPLIT lv_entry AT '|' INTO DATA(lv_pack) DATA(lv_repo).
       CHECK package_exists( CONV #( lv_pack ) ) = abap_false.
+      " a tree without recording (local root): a recording package in it makes abapGit refuse the
+      " repository ("Mix of transportable and non-transportable packages", #150 K14) - no step
+      IF tree_recording( ) IS INITIAL.
+        add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
+             i_devclass = CONV #( lv_repo ) i_error = abap_true
+             i_info = |Subpackage of { lv_repo }: CTS demands change recording, but the tree below { p_all } | &&
+                      |records no changes - created with recording, abapGit would refuse the repository. Usually | &&
+                      |the name is still recorded as deleted in an open request: take it out (SE01), run again| ).
+        CONTINUE.
+      ENDIF.
       add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
            i_devclass = CONV #( lv_repo )
            i_info = |Subpackage of { lv_repo }: abapGit cannot create it without change recording| &&
@@ -7762,6 +7772,17 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_branch) = branch_for( ls_repo-url ).
     PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
                                                       CHANGING lv_error.
+    " abapGit refuses a package tree that mixes packages with and without change recording: name them
+    " (#150 K14, 2025: two subpackages CTS created with recording below a local root)
+    IF lv_error CS 'Mix of transportable'.
+      DATA lr_tree TYPE RANGE OF devclass.
+      lr_tree = VALUE #( FOR lv_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_sub ) ).
+      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @DATA(lt_recording).
+      lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
+                 |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
+                 |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
+                 |take the names out of that request (SE01) and run again|.
+    ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
                 ELSE fail( |ERROR: { lv_error }| ) ).
   ENDMETHOD.
