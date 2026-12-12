@@ -5943,8 +5943,9 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_root_repo) WHERE package IS NOT INITIAL.
       CHECK repo_foreign( ls_root_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
       DATA(lv_repo_pack) = CONV devclass( to_upper( condense( ls_root_repo-package ) ) ).
-      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_repo_pack INTO @DATA(lv_repo_parent).
-      IF sy-subrc = 0 AND lv_repo_parent IS NOT INITIAL AND lv_repo_parent <> p_all.
+      " below a package of packages[] is fine: the root is the first package above the project's own
+      DATA(lv_repo_parent) = above_project( i_package = lv_repo_pack is_desc = zcl_aik_descriptor=>gs ).
+      IF lv_repo_parent IS NOT INITIAL AND lv_repo_parent <> p_all.
         APPEND |{ lv_repo_pack } below { lv_repo_parent }| TO lt_elsewhere.
       ENDIF.
     ENDLOOP.
@@ -8281,12 +8282,6 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover
                                            CHANGING lt_messages lv_status lv_error.
-    IF lv_error IS INITIAL.
-      READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pulled>) WITH TABLE KEY package = ls_repo-package.
-      IF sy-subrc = 0.
-        <ls_pulled>-pulled = abap_true.
-      ENDIF.
-    ENDIF.
     IF lv_pin = abap_true.
       " back to the branch head: abapGit and the next run follow the branch again
       DATA(lv_unpin_error) = ``.
@@ -8363,6 +8358,20 @@ CLASS lcl_kit IMPLEMENTATION.
     " interfaces and programs of the repository - every error is its own REPO_SYNTAX row
     IF lv_error IS INITIAL.
       repo_syntax( ls_repo-package ).
+    ENDIF.
+    " a complete pull only (no error, nothing skipped for data loss, no package without recording):
+    " the same files differing after it are abapGit's serialization (REPO_DIFFSTAYS), not a failed import
+    IF lv_error IS INITIAL AND lv_errors = 0 AND lt_rec IS INITIAL.
+      DATA(lv_complete) = abap_true.
+      LOOP AT lt_messages INTO DATA(lv_skip_msg) WHERE table_line CS 'skipped: data loss'
+                                                    OR table_line CS 'not deleted: table has data'.
+        lv_complete = abap_false.
+        EXIT.
+      ENDLOOP.
+      READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pulled>) WITH TABLE KEY package = ls_repo-package.
+      IF sy-subrc = 0 AND lv_complete = abap_true.
+        <ls_pulled>-pulled = abap_true.
+      ENDIF.
     ENDIF.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lv_status = 'E' AND lv_errors > 0
@@ -9494,18 +9503,25 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     INSERT CONV devclass( to_upper( is_desc-fiori_auth_content-abap_cloud ) ) INTO TABLE lt_own.
     INSERT CONV devclass( to_upper( is_desc-fiori_auth_content-standard_abap ) ) INTO TABLE lt_own.
+    " the whole chain up: the root is the parent of the topmost own package (an unlisted package between
+    " two own ones, e.g. a subpackage of another repository, is part of the project too)
+    DATA lt_chain TYPE STANDARD TABLE OF devclass WITH EMPTY KEY.
     DATA(lv_package) = i_package.
-    DO 20 TIMES.
+    DATA(lv_top) = 0.
+    DO 30 TIMES.
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_parent).
-      IF sy-subrc <> 0 OR lv_parent IS INITIAL.
-        RETURN.
+      IF sy-subrc <> 0 OR lv_parent IS INITIAL OR line_exists( lt_chain[ table_line = lv_parent ] ).
+        EXIT.
       ENDIF.
-      IF NOT line_exists( lt_own[ table_line = lv_parent ] ).
-        r = lv_parent.
-        RETURN.
+      APPEND lv_parent TO lt_chain.
+      IF line_exists( lt_own[ table_line = lv_parent ] ).
+        lv_top = lines( lt_chain ).
       ENDIF.
       lv_package = lv_parent.
     ENDDO.
+    IF lines( lt_chain ) > lv_top.
+      r = lt_chain[ lv_top + 1 ].
+    ENDIF.
   ENDMETHOD.
 
 
