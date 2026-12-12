@@ -6783,6 +6783,8 @@ CLASS lcl_kit IMPLEMENTATION.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK repo_registered( ls_repo-package ) = abap_true.
+      " another abapGit repository's objects are not the project's: no checks, no steps (#150 K12)
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.
       PERFORM repo_object_names IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
                                                     CHANGING lt_names mt_repo_keys.
     ENDLOOP.
@@ -6813,6 +6815,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " (0.3 list, 2025: Extra was left out)
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       CHECK package_exists( ls_repo-package ) = abap_true.
+      CHECK repo_foreign( ls_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
       CHECK ls_repo-selected = abap_true OR repo_registered( ls_repo-package ) = abap_true.
       " a repository that waits for another one or whose pull failed has nothing complete to check -
       " its own row (REPO_WAITING, REPO_PULL) is the finding, not an empty or broken ATC object set
