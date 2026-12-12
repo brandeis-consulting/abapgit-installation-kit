@@ -533,7 +533,7 @@ function abapDocShorttext(source, name) {
   if (at < 0) return undefined;
   for (let i = at - 1; i >= 0 && /^\s*"!/.test(lines[i]); i--) {
     const m = /<p\s+class="shorttext synchronized"[^>]*>(.*?)<\/p>/i.exec(lines[i]);
-    if (m) return m[1].trim();
+    if (m) return m[1].trim().replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   }
   return undefined;
 }
@@ -548,8 +548,7 @@ function classLike(type, mainTag, descrBlock) {
     lvOf: (v) => v[mainTag]?.UNICODE,
     build(v, o, c) {
       if (!v) {
-        const short = abapDocShorttext(o.source, c.name);
-        const m = { CLSNAME: c.name, LANGU: c.lang1, DESCRIPT: short ?? needDescription(o, c) };
+        const m = { CLSNAME: c.name, LANGU: c.lang1, DESCRIPT: needDescription(o, c) };
         if (type === 'INTF') m.EXPOSURE = '2';
         m.STATE = '1';
         if (type === 'CLAS') {
@@ -573,9 +572,7 @@ function classLike(type, mainTag, descrBlock) {
       }
       v = clone(v);
       const m = v[mainTag] || fail(`${type} ${c.name}: <${mainTag}> missing in XML`);
-      const short = abapDocShorttext(o.source, c.name);
-      if (short !== undefined) put(type, mainTag, m, 'DESCRIPT', short);
-      else if (o.description !== undefined) put(type, mainTag, m, 'DESCRIPT', o.description);
+      if (o.description !== undefined) put(type, mainTag, m, 'DESCRIPT', o.description);
       if (o.abapLanguageVersion !== undefined) put(type, mainTag, m, 'UNICODE', lvValue(o.abapLanguageVersion, '5', 'X'));
       if (type === 'CLAS' && o.testclasses !== undefined) put(type, mainTag, m, 'WITH_UNIT_TESTS', o.testclasses ? 'X' : null);
       if (o.descriptionDe !== undefined) {
@@ -1636,6 +1633,15 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
   }
   const cur = existing ? repo.values(existing) : null;
   if (!cur && h.generic && o.xml === undefined && o.files === undefined) fail(`${type} ${name}: type ${type} is handled generically; a new object needs "xml" and/or "files"`);
+  // CLAS/INTF: an ABAP Doc "shorttext synchronized" is the description the system keeps - it is the
+  // effective "description" (XML and .po translation entry); a different explicit one is a warning
+  if ((type === 'CLAS' || type === 'INTF') && typeof o.source === 'string') {
+    const short = abapDocShorttext(o.source, name);
+    if (short !== undefined) {
+      if (o.description !== undefined && o.description !== short) res.warnings.push(`description "${o.description}" replaced by the ABAP Doc shorttext "${short}" (the system keeps them equal)`);
+      o = { ...o, description: short };
+    }
+  }
   let values = h.build(cur ? cur.values : null, o, ctx);
   if (o.xml !== undefined && !h.generic) {
     if (!isObj(o.xml)) fail(`${type} ${name}: "xml" must be an object`);
