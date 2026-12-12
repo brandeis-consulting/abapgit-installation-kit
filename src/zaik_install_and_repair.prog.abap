@@ -7130,7 +7130,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD repo_install_order.
     " stable: the descriptor order, except that a repository comes after the ones it depends on;
-    " the descriptor check rejects cycles - what is left anyway goes last
+    " a dependsOn cycle is not rejected by the descriptor check: its repositories go last, in order
     DATA(lt_rest) = repo_catalog( ).
     WHILE lt_rest IS NOT INITIAL.
       DATA(lv_found) = abap_false.
@@ -9174,6 +9174,22 @@ CLASS lcl_kit IMPLEMENTATION.
     " else main (as its descriptor was read) - the child run alone would not know references[].branch
     DATA(lv_branch) = CONV string( branch_for( lv_url ) ).
     lv_branch = COND #( WHEN lv_branch = `main` THEN `` ELSE lv_branch ).
+    " reference cycle (A references B references A, or a project itself): the projects of the parent
+    " runs travel in ABAP memory (shared by SUBMIT AND RETURN); a URL already in the chain would start
+    " the same chain again, without end
+    DATA lt_chain TYPE string_table.
+    IMPORT chain = lt_chain FROM MEMORY ID 'ZAIK_REF_CHAIN'.
+    IF lt_chain IS INITIAL.
+      lt_chain = VALUE #( ( to_lower( condense( CONV string( p_url ) ) ) ) ).
+    ENDIF.
+    IF line_exists( lt_chain[ table_line = to_lower( condense( lv_url ) ) ] ).
+      r = |{ c_red }\|not run - { lv_url } is already installed higher up in this chain of references | &&
+          |(reference cycle); remove the reference from one of the descriptors|.
+      RETURN.
+    ENDIF.
+    DATA(lt_parent_chain) = lt_chain.
+    APPEND to_lower( condense( lv_url ) ) TO lt_chain.
+    EXPORT chain = lt_chain TO MEMORY ID 'ZAIK_REF_CHAIN'.
     FREE MEMORY ID c_memory.
     SUBMIT (c_kit) WITH p_url    = lv_url
                    WITH p_all    = i_root
@@ -9190,6 +9206,12 @@ CLASS lcl_kit IMPLEMENTATION.
                    WITH p_kitchk = abap_false
                    WITH p_kitupd = abap_false
                    AND RETURN.
+    " the chain as before this child: the next reference of this run starts from it
+    IF lines( lt_parent_chain ) = 1.
+      FREE MEMORY ID 'ZAIK_REF_CHAIN'.
+    ELSE.
+      EXPORT chain = lt_parent_chain TO MEMORY ID 'ZAIK_REF_CHAIN'.
+    ENDIF.
     IMPORT issues = lt_issues FROM MEMORY ID c_memory.
     FREE MEMORY ID c_memory.
     DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
