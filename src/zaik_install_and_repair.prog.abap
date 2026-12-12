@@ -9572,6 +9572,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHERE otype = 'TY' AND name = @lt_xkeys-table_line
       INTO TABLE @DATA(lt_xref).
     DATA lt_mains TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    DATA lt_next  TYPE STANDARD TABLE OF eu_lname WITH EMPTY KEY.
     LOOP AT lt_xref INTO DATA(ls_xref).
       SPLIT ls_xref-include AT '=' INTO DATA(lv_main) DATA(lv_rest).
       CHECK lv_main IS NOT INITIAL AND NOT line_exists( lt_mains[ table_line = lv_main ] ).
@@ -9582,7 +9583,35 @@ CLASS lcl_kit IMPLEMENTATION.
         INTO @DATA(ls_user).
       CHECK sy-subrc = 0.
       INSERT |2{ ls_user-object } { ls_user-obj_name } ({ ls_user-devclass })| INTO TABLE lt_used.
+      IF ls_user-object = 'CLAS' OR ls_user-object = 'INTF'.
+        APPEND CONV eu_lname( ls_user-obj_name ) TO lt_next.
+      ENDIF.
     ENDLOOP.
+    " objects that use those users break with them (#150 K13: test classes using a class that uses
+    " PRC) - followed up to three steps, named as indirect
+    DO 3 TIMES.
+      CHECK lt_next IS NOT INITIAL.
+      lt_xkeys = lt_next.
+      CLEAR lt_next.
+      SELECT name, include FROM wbcrossgt
+        FOR ALL ENTRIES IN @lt_xkeys
+        WHERE otype = 'TY' AND name = @lt_xkeys-table_line
+        INTO TABLE @DATA(lt_xref_next).
+      LOOP AT lt_xref_next INTO DATA(ls_xref_next).
+        SPLIT ls_xref_next-include AT '=' INTO DATA(lv_main_next) DATA(lv_rest_next).
+        CHECK lv_main_next IS NOT INITIAL AND NOT line_exists( lt_mains[ table_line = lv_main_next ] ).
+        INSERT lv_main_next INTO TABLE lt_mains.
+        SELECT SINGLE object, obj_name, devclass FROM tadir
+          WHERE pgmid = 'R3TR' AND obj_name = @lv_main_next AND object IN ('CLAS','INTF','PROG','BDEF','DDLS')
+            AND delflag = @space AND devclass NOT IN @lr_root
+          INTO @DATA(ls_user_next).
+        CHECK sy-subrc = 0.
+        INSERT |3{ ls_user_next-object } { ls_user_next-obj_name } ({ ls_user_next-devclass }, indirect)| INTO TABLE lt_used.
+        IF ls_user_next-object = 'CLAS' OR ls_user_next-object = 'INTF'.
+          APPEND CONV eu_lname( ls_user_next-obj_name ) TO lt_next.
+        ENDIF.
+      ENDLOOP.
+    ENDDO.
 
     CHECK lt_used IS NOT INITIAL.
     " the error row has room for two names; I_ALL (ignored usages, warning row and run log) names all
@@ -9591,7 +9620,7 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_used = substring( val = lv_used off = 1 ).
       r = COND #( WHEN r IS INITIAL THEN lv_used ELSE |{ r }, { lv_used }| ).
     ENDLOOP.
-    r = |{ lines( lt_used ) } object(s) outside the project use it: { r }| &&
+    r = |{ lines( lt_used ) } object(s) outside the project use it (directly or through each other): { r }| &&
         |{ COND string( WHEN lines( lt_used ) > lv_names THEN | and { lines( lt_used ) - lv_names } more| ) }|.
   ENDMETHOD.
 
