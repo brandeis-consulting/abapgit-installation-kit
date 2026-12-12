@@ -2361,7 +2361,9 @@ CLASS lcl_kit IMPLEMENTATION.
                   `boxes above (after Load); a real run executes the SAFE steps.`.
         lv_critical = `The mode itself no. CRITICAL steps (column RISK) run only with "Run all steps" (P_FULL) or a click on the row.`.
         lv_reversible = `Per step - column EXPLAIN of the result list.`.
-        lv_transport = `Every change is recorded in the request (field "Record changes in request").`.
+        lv_transport = `Changes to the project's objects and packages are recorded in the request (field "Record ` &&
+                       `changes in request"); some are not (local kit tools, abapGit registration, business catalog, ` &&
+                       `gateway cache) - column EXPLAIN per step.`.
       WHEN 'P_UNINST'.
         lv_what = `Removes the selected repositories in reverse order: launchpad content first, then all ` &&
                   `objects including table data (abapGit purge), the empty packages and the abapGit ` &&
@@ -2370,7 +2372,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
                   `shows per repository whether it is installed (objects in its package tree); the installed ones ` &&
                   `are selected. A real uninstall in the dialog asks for confirmation once.`.
-        lv_critical = `Yes: every uninstall step is CRITICAL and runs only with "Run all steps" (P_FULL) or a click on the row.`.
+        lv_critical = `Yes: every uninstall step is CRITICAL and runs only with "Run all steps" (P_FULL) or a click on ` &&
+                      `the row; objects other repositories still use (UNINST_USED) only with S_GO naming it.`.
         lv_reversible = `Only by a new installation (table data is lost).`.
         lv_transport = `The deletions are recorded in the request - a transport deletes them in the follow-on ` &&
                        `systems as well. The abapGit registration is local.`.
@@ -2384,9 +2387,10 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Root package of the installation: the packages of the repositories hang below it. You choose ` &&
                   `it for a new installation (F4); a re-run, repair or uninstall proposes the parent of the ` &&
                   `installed repositories. The descriptor names none. The kit never creates or changes it; it ` &&
-                  `must exist, may not be local ($) when a request is set, and an installed project below another ` &&
-                  `root is moved below the chosen one (warning ROOT_PARENTS). The packages of ` &&
-                  `the descriptor are created below it, all checks look at this tree only. Create it beforehand ` &&
+                  `must exist and may not be local ($) when a request is set. An installed project below another ` &&
+                  `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
+                  `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
+                  `objects with the project's names elsewhere (S_ROOT, S_PREF). Create it beforehand ` &&
                   `with the ABAP language version the descriptor names (rootLanguageVersion, default ABAP for Cloud ` &&
                   `Development). Template packages (P_TPLAC, P_TPLNAC) are optional: empty, the packages take ` &&
                   `software component and transport layer from the root package.`.
@@ -2406,11 +2410,11 @@ CLASS lcl_kit IMPLEMENTATION.
                   `the named ones plus every repository that depends on one of them. In dialog ` &&
                   `the check boxes instead.`.
       WHEN 'P_SAFE'.
-        lv_what = `Real run of the SAFE steps (official APIs, recorded in the request) in rounds until nothing ` &&
+        lv_what = `Real run of the SAFE steps (official APIs; recorded in the request where SAP records them) in rounds until nothing ` &&
                   `is left - one run installs everything. CRITICAL steps (column RISK) stay open with GO NEEDED ` &&
                   `and run with a click on the row (dialog) or S_GO (without dialog).`.
         lv_reversible = `Per step - column EXPLAIN.`.
-        lv_transport = `Yes, in the request.`.
+        lv_transport = `Changes to the project's objects and packages, in the request; what is not recorded: column EXPLAIN.`.
       WHEN 'S_GO'.
         lv_what = `Runs without dialog: CRITICAL categories (column RISK, e.g. UNINST_OBJ, LANG_DASH; patterns ` &&
                   `like UNINST_* allowed) that may run. Critical steps change tables directly where SAP has no ` &&
@@ -2510,18 +2514,19 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_transport = `Not transported: the exit is local ($TMP), destinations are maintained per system.`.
       WHEN 'P_FULL'.
         lv_what = `Run all steps in one run, without questions: the SAFE steps and every CRITICAL ` &&
-                  `category of the chosen mode (a go for all, like S_GO = *). Uninstall: deletes the selected ` &&
+                  `category of the chosen mode, except UNINST_USED and RELEASE_OBJ (they need S_GO naming them). Uninstall: deletes the selected ` &&
                   `repositories with their data in one go. Start a test run first to see what will happen.`.
-        lv_critical = `Yes - this is the explicit go for all CRITICAL steps (column RISK, EXPLAIN).`.
+        lv_critical = `Yes - this is the explicit go for the CRITICAL steps (column RISK, EXPLAIN), except UNINST_USED ` &&
+                      `and RELEASE_OBJ.`.
         lv_reversible = `Per step, see EXPLAIN; an uninstall only by a new installation.`.
-        lv_transport = `Every change in P_TRKORR.`.
+        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: column EXPLAIN.`.
       WHEN 'P_REPOS'.
         lv_what = `Repositories of the installation descriptor (read when the entry repository is entered). ` &&
                   `Install: the required ones always, optional ones by choice, plus what they depend on. ` &&
                   `Uninstall: the checked ones (the installed ones by default) plus what depends on them. ` &&
                   `Without dialog: S_REPO.`.
         lv_reversible = `Install: uninstall; uninstall: new installation.`.
-        lv_transport = `Every change in P_TRKORR.`.
+        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: column EXPLAIN.`.
       WHEN 'P_VERIFY'.
         lv_what = `After a real installation: ABAP Unit tests (risk level harmless) and ATC with the system ` &&
                   `default check variant (VERIFY_UNIT for every installed repository, VERIFY_ATC for the ` &&
@@ -2718,7 +2723,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF p_uninst = abap_true AND p_test = abap_false AND direct_tables_allowed( ) = abap_false.
       add( i_prio = 0 i_kind = c_install i_category = 'NO_AUTH_DEV' i_object = 'DEVC' i_name = CONV #( p_all )
            i_error = abap_true
-           i_info = |An uninstall needs S_TABU_DIS (activity 02, groups STRW and &NC&) for its last steps - | &&
+           i_info = |An uninstall needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT) for its last steps - | &&
                     |nothing checked or changed. Ask your role administration for it| ).
       add_summary( ).
       save( ).
@@ -3855,7 +3860,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(activity 02, object type DEVC) for the root package; steps that change SAP tables ` &&
                                  `directly where SAP has no API (TADIR deletion flags and ghost entries, DD02L/DDDDLSRC ` &&
                                  `language version, object tables of drafts) additionally need S_TABU_DIS (activity 02, ` &&
-                                 `the tables' authorization groups: STRW for TADIR, &NC& for tables without group). A ` &&
+                                 `the tables' authorization groups: as TDDAT gives them, e.g. STRW for TADIR, &NC& for tables without group). A ` &&
                                  `test run names the missing authorization. Nothing is changed without it; ask your ` &&
                                  `role administration. Not checked: the kit update (local package $ZAIK) and the abapGit ` &&
                                  `user exit for private repositories (local class in $TMP).`
@@ -7922,7 +7927,7 @@ CLASS lcl_kit IMPLEMENTATION.
         " deleting packages removes TADIR entries directly: authorization gate
         IF direct_tables_allowed( ) = abap_false.
           lv_error = |{ lv_error } - NO_AUTH_DEV: deleting the empty recording package { ls_recording-devclass } | &&
-                     |needs S_TABU_DIS (activity 02, groups STRW and &NC&)|.
+                     |needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT)|.
           EXIT.
         ENDIF.
         DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
@@ -8621,7 +8626,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " gate); after the selection, so an unselected step stays NOT SELECTED; the test run names it too
     IF direct_table_step( cs_issue-category ) = abap_true AND direct_tables_allowed( ) = abap_false.
       cs_issue-result = |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02, | &&
-                        |table authorization groups STRW for TADIR and &NC& for DD02L/DDDDLSRC and object tables) - | &&
+                        |groups of TADIR, DD02L, DDDDLSRC in TDDAT and &NC& for tables without group) - | &&
                         |{ COND string( WHEN i_test = abap_true THEN `a real run would not run it` ELSE `not run` ) }. | &&
                         |Ask your role administration for it|.
       cs_issue-status = c_failed.
@@ -11266,7 +11271,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " start without S_TABU_DIS (jobs, role or launchpad content would be gone, the objects not)
     IF ( direct_table_step( <issue>-category ) = abap_true OR <issue>-category CP 'UNINST_*' )
        AND direct_tables_allowed( ) = abap_false.
-      MESSAGE |NO_AUTH_DEV: this step needs S_TABU_DIS (activity 02, groups STRW and &NC&) - step not run|
+      MESSAGE |NO_AUTH_DEV: this step needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT) - step not run|
               TYPE 'I'.
       RETURN.
     ENDIF.
