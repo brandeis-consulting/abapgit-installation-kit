@@ -2710,6 +2710,20 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDIF.
+    " an uninstall deletes objects and packages through direct TADIR changes at its end: without
+    " S_TABU_DIS it would stop half done (jobs, role, launchpad content gone) - so it stops before
+    IF p_uninst = abap_true AND p_test = abap_false AND direct_tables_allowed( ) = abap_false.
+      add( i_prio = 0 i_kind = c_install i_category = 'NO_AUTH_DEV' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_error = abap_true
+           i_info = |An uninstall needs S_TABU_DIS (activity 02, groups STRW and &NC&) for its last steps - | &&
+                    |nothing checked or changed. Ask your role administration for it| ).
+      add_summary( ).
+      save( ).
+      IF p_nodisp = abap_false.
+        display( ).
+      ENDIF.
+      RETURN.
+    ENDIF.
     " root package only now known (from the descriptor): count again - nothing has changed yet
     IF mv_obj_start = 0.
       mv_obj_start = count_objects( ).
@@ -11182,6 +11196,17 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    " authorization gate also for a click in the list of a test run (grilling r2)
+    IF developer_allowed( ) = abap_false.
+      MESSAGE |NO_AUTH_DEV: no authorization S_DEVELOP (activity 02, object type DEVC) for the root package { p_all } - | &&
+              |step not run| TYPE 'I'.
+      RETURN.
+    ENDIF.
+    IF direct_table_step( <issue>-category ) = abap_true AND direct_tables_allowed( ) = abap_false.
+      MESSAGE |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02) - step not run|
+              TYPE 'I'.
+      RETURN.
+    ENDIF.
     " another run started while the list was open: it would disturb this step
     DATA(lv_holder) = lock_run( ).
     IF lv_holder IS NOT INITIAL.
