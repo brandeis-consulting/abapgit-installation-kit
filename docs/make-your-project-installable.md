@@ -29,8 +29,9 @@ Example: the descriptor of the
    from it), or pass the descriptor as JSON: `SUBMIT zaik_install_and_repair WITH p_desc = <json> ...`.
 5. **Test it** with a test run, then a real installation and an uninstall in a sandbox system; the
    [run log](install-a-project.md#read-the-run-log) shows every step. A correct test run shows your repositories in
-   the plan, a `REF_PROJECT` row and a child run for each reference it installs, and a `REPO_RELEASE` row for each
-   package of another release.
+   the plan and a `REF_PROJECT` row and a child run for each reference it installs. A package of another release
+   shows as a `REPO_RELEASE` row only once its repository is registered; on a first installation the registration
+   (`REPO_MISSING`) excludes its folder, and its result after the real run says "Excluded before the first pull: …".
 6. **Tell your users:** link to [Install a project](install-a-project.md), name your entry repository and the
    language version of the root package. Private repositories need a one-time setup per system:
    [Private repositories](private-repositories.md).
@@ -70,7 +71,8 @@ Example: the descriptor of the
   `packages` with its `parent` (the repository package or a package below it) and `stacks`, e.g.
   `"stacks": ["2025"]`. Each value is one release, matched exactly: `["2025"]` leaves the package out on 2023
   **and on the release after 2025** – list every release the package is for. On other releases the kit does not
-  create the package and does not pull its folder (`REPO_RELEASE`); the repository needs folder logic FULL (step
+  create the package and does not pull its folder (on a first installation in the registration `REPO_MISSING`,
+  later `REPO_RELEASE`); the repository needs folder logic FULL (step
   1), otherwise the folder is not found and the package is pulled on every release.
   The kit knows the releases by their `SAP_BASIS` version: 7.55 (2020), 7.56 (2021), 7.57 (2022), 7.58 (2023),
   8.16 (2025) and 8.17 (the release after 2025, taken as `"2026"`). On a system with another `SAP_BASIS` version
@@ -78,8 +80,12 @@ Example: the descriptor of the
   matches a known release.
 - **Package names that end with `_` and four digits** mean "this release or newer" for every package of every
   repository, listed or not: `_2020` to `_2023`, `_2025` and later years. On an older release the kit leaves such a
-  package out like a `stacks` package (this works with every folder logic). `_2024` and years before 2020 mean any
-  release. Do not end other package names like that. With `stacks` as well, both rules apply.
+  package out like a `stacks` package. This works with folder logic FULL, and with PREFIX unless the package's
+  name is its parent's name plus the year (e.g. `Z_MY_DEMO_2025` below `Z_MY_DEMO`): its folder is then only the
+  year, the kit does not find it before the first pull, and a first installation on an older release pulls the
+  package (later runs only warn, `RELEASE_OBJ`). Use FULL, or a word before the year (e.g. `Z_MY_DEMO_NEW_2025`,
+  folder `new_2025`). `_2024` and years before 2020 mean any release. Do not end other package names like that.
+  With `stacks` as well, both rules apply.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
   delete them (`PKG_OBSOLETE`, critical).
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
@@ -144,7 +150,7 @@ Avoid it.
 | `repositories[].optional` | boolean | `false` | Optional repositories are a check box on the screen; required ones are always installed. |
 | `repositories[].dependsOn` | array of names | empty | Repositories or references this one needs, names exactly as in `name` (case counts). The pull order is the descriptor order, except that a repository waits for those it depends on; an uninstall goes the reverse way. Installing a repository also installs the repositories it depends on, optional ones included. An uninstall that removes a repository also removes the ones that depend on it. |
 | `repositories[].description` | string | empty | Text next to the check box, after the name, "(required)" or "(optional)" and the state; the line holds 75 characters, a longer description is cut. |
-| `repositories[].branch` | string | `main` | Branch the repository is installed from, e.g. `release-2025`. `P_BRANCH` of a run wins where the repository has that branch. Kit 0.3 or later. |
+| `repositories[].branch` | string | `main` | Branch the repository is installed from, e.g. `release-2025`. `P_BRANCH` of a run wins where the repository has that branch. When you change it in a new release, a repository your users installed before is switched only with the go for `REPO_BRANCH` (critical; **Run all steps** gives it) – without it the pull stays on the old branch. Tell your users. Kit 0.3 or later. |
 | `references` | array | empty | Other projects with their own installation descriptor, see [Use another project](#use-another-project-references). Kit 0.3 or later. |
 | `references[].name`, `.url` | string | required | Name, at most 40 characters (`dependsOn` of a repository may name it), and the entry repository `https://github.com/<owner>/<repository>` of the other project. |
 | `references[].branch` | string | `main` | Branch the other project's descriptor is read from and the project is installed from; `P_BRANCH` wins where it has that branch. |
@@ -155,7 +161,7 @@ Avoid it.
 | `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. Not inherited from the parent: a listed package in a Standard ABAP tree needs `"NAC"`. |
 | `packages[].description` | string | empty | Package short text. |
-| `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system of a release the kit knows (below), a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`) – the repository needs folder logic FULL. The kit applies `stacks` only on the releases it knows (`SAP_BASIS` 7.55 to 7.58, 8.16 and 8.17, see [How the kit treats your packages](#how-the-kit-treats-your-packages)); on any other release it installs every package. Content found in such a package from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)) deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |
+| `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system of a release the kit knows (below), a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`; on a first installation by the registration `REPO_MISSING`) – the repository needs folder logic FULL. The kit applies `stacks` only on the releases it knows (`SAP_BASIS` 7.55 to 7.58, 8.16 and 8.17, see [How the kit treats your packages](#how-the-kit-treats-your-packages)); on any other release it installs every package. Content found in such a package from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)) deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |
 | `fioriAuthContent.AC`, `.NAC` | string | empty | Packages for Fiori and authorization content per language version. The earlier key `manualContent` is still read, but only when `fioriAuthContent` is missing. |
 | `templates.AC`, `.NAC` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
 | `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |
