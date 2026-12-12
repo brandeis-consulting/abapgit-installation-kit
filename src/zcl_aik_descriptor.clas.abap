@@ -427,22 +427,24 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         RETURN.
       ENDIF.
       " stacks (#149, Marcel 2026-12-12: „2023, 2025, BTP ABAP, public cloud s4“, then „2023 2025 BTP
-      " S4PUBLIC?“): the year of a release the kit knows (ABAP Platform / S/4HANA), BTP (SAP BTP, ABAP
-      " environment) or S4PUBLIC (SAP S/4HANA Cloud Public Edition); case does not matter. A NAC package
-      " (Standard ABAP) never goes to BTP or S4PUBLIC
+      " S4PUBLIC?“, final: „Oder 2023, 2025, Cloud – BTP und public cloud sind ja der gleiche Stack“): the
+      " year of the ABAP release of an on-premise or private cloud system (S/4HANA incl. Private Cloud
+      " Edition, BW/4HANA, ABAP Platform) or CLOUD (SAP BTP, ABAP environment and SAP S/4HANA Cloud Public
+      " Edition); case does not matter. A NAC package (Standard ABAP) never goes to CLOUD
       LOOP AT ls_package-stacks INTO DATA(lv_stack).
         DATA(lv_year) = to_upper( condense( lv_stack ) ).
-        IF lv_year = `BTP` OR lv_year = `S4PUBLIC`.
+        IF lv_year = `CLOUD`.
           IF language_version( ls_package-language_version ) = `NAC`.
             r = |package { ls_package-name }: stacks '{ lv_stack }' - a NAC package (Standard ABAP) cannot | &&
-                |go to SAP BTP, ABAP environment or SAP S/4HANA Cloud Public Edition|.
+                |go to CLOUD (SAP BTP, ABAP environment; SAP S/4HANA Cloud Public Edition)|.
             RETURN.
           ENDIF.
           CONTINUE.
         ENDIF.
         IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
           r = |package { ls_package-name }: stacks '{ lv_stack }' - valid values: the year of a release | &&
-              |("2023", "2025"), "BTP" (SAP BTP, ABAP environment), "S4PUBLIC" (SAP S/4HANA Cloud Public Edition)|.
+              |("2023", "2025": on-premise and private cloud) or "CLOUD" (SAP BTP, ABAP environment; SAP S/4HANA | &&
+              |Cloud Public Edition)|.
           RETURN.
         ENDIF.
       ENDLOOP.
