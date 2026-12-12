@@ -224,9 +224,11 @@
 *&                into P_TRKORR first (otherwise: "not locked in a
 *&                transport request")
 *&  RELEASE_OBJ objects (any type, active or only a draft) in packages
-*&                of a newer release: they cannot work on this release -
-*&                deleted via the abapGit API (dependency order), the
-*&                empty package stays; the folder is excluded (REPO_RELEASE)
+*&                of another release: a warning (hint), never deleted by
+*&                a run - only with the go S_GO = RELEASE_OBJ (SUBMIT,
+*&                job) they are deleted via the abapGit API (dependency
+*&                order), the empty package stays; the folder is
+*&                excluded (REPO_RELEASE)
 *& Prio 3 - objects: all checks below.
 *&
 *& Check after a real installation (P_VERIFY, changes nothing), per
@@ -3872,9 +3874,11 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `releases of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
-      WHEN 'RELEASE_OBJ'    THEN `CRITICAL: deletes objects that are for another release (a newer one, or not listed ` &&
-                                 `in key releases of the installation descriptor) via the abapGit API (they cannot ` &&
-                                 `work here); the deletion is recorded in P_TRKORR. Directory entries left behind in the ` &&
+      WHEN 'RELEASE_OBJ'    THEN `Warning: objects in a package for another release (a newer one, or not listed in key ` &&
+                                 `releases of the installation descriptor) - they may not work here, but something may ` &&
+                                 `still use them, so a run never deletes them. Delete them yourself if unused. Deliberate ` &&
+                                 `go (SUBMIT, job): S_GO = RELEASE_OBJ - then CRITICAL: deleted via the abapGit API; ` &&
+                                 `the deletion is recorded in P_TRKORR. Directory entries left behind in the ` &&
                                  `open request get the deletion flag directly (no API). A new installation does not need ` &&
                                  `this: the folders are excluded before the first pull. Reversible on a newer release by a pull.`
       WHEN 'REPO_PULL'      THEN `Pulls the repository via the abapGit API: data loss no; all changes are recorded in ` &&
@@ -7469,8 +7473,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD find_inactive.
-    " content of packages for a newer release (pulled before the exclusion, or by hand): one row
-    " per release package, deleted together so that abapGit can sort the dependencies
+    " content of packages for another release (pulled before the exclusion, or by hand): one row
+    " per release package. A hint only - the objects may still be used (quality tc-aik-kit-03 4.6,
+    " "when in doubt: a hint, not an intervention"); deleted together (abapGit sorts the
+    " dependencies) only with the deliberate go S_GO = RELEASE_OBJ
+    DATA(lv_release_go) = abap_false.
+    LOOP AT s_go TRANSPORTING NO FIELDS WHERE low = 'RELEASE_OBJ'.
+      lv_release_go = abap_true.
+    ENDLOOP.
     LOOP AT release_packages( p_all ) INTO DATA(lv_release).
       DATA(lt_content) = release_content( CONV #( lv_release ) ).
       CHECK lt_content IS NOT INITIAL.
@@ -7481,9 +7491,12 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       add( i_prio = 2 i_kind = c_install i_category = 'RELEASE_OBJ' i_object = 'DEVC'
            i_name = CONV #( lv_release ) i_devclass = CONV #( lv_release )
+           i_warn = xsdbool( lv_release_go = abap_false )
            i_info = |{ lines( lt_content ) } object(s) { release_reason( CONV #( lv_release ) ) }:{ lv_names }| &&
-                    COND string( WHEN lines( lt_content ) > 6 THEN ` ...` )
-           i_action = 'Delete content (abapGit)' ).
+                    COND string( WHEN lines( lt_content ) > 6 THEN ` ...` ) &&
+                    COND string( WHEN lv_release_go = abap_false
+                                 THEN ` - not deleted: delete the content yourself if nothing uses it` )
+           i_action = COND #( WHEN lv_release_go = abap_true THEN 'Delete content (abapGit)' ) ).
     ENDLOOP.
 
     " stale worklist entries first: they are no inactive objects, but every activation stops on them
