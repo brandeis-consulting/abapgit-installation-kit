@@ -489,6 +489,12 @@ SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE t_b01.
     PARAMETERS p_uninst RADIOBUTTON GROUP mode.
     SELECTION-SCREEN COMMENT 3(60) t_uninst FOR FIELD p_uninst.
   SELECTION-SCREEN END OF LINE.
+  " uninstall: also the referenced projects (references[]) that no other installed project uses
+  SELECTION-SCREEN BEGIN OF LINE.
+    SELECTION-SCREEN POSITION 3.
+    PARAMETERS p_unref AS CHECKBOX MODIF ID unr.
+    SELECTION-SCREEN COMMENT 5(70) t_unref FOR FIELD p_unref MODIF ID unr.
+  SELECTION-SCREEN END OF LINE.
 SELECTION-SCREEN END OF BLOCK b1.
 
 SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE t_b02.
@@ -1252,9 +1258,15 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS reference_root IMPORTING is_ref TYPE zcl_aik_descriptor=>ty_reference RETURNING VALUE(r) TYPE devclass.
     "! One run of the kit for a referenced project without dialog: <status>|<summary text>
     METHODS reference_run IMPORTING is_ref TYPE zcl_aik_descriptor=>ty_reference i_root TYPE devclass
-                                    i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
-    "! Step REF_PROJECT: installs or updates the referenced project I_NAME
-    METHODS install_reference IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
+                                    i_test TYPE abap_bool i_uninst TYPE abap_bool DEFAULT abap_false
+                          RETURNING VALUE(r) TYPE string.
+    "! Step REF_PROJECT: installs or updates the referenced project I_NAME; UNINST_REF (I_UNINST): uninstalls it
+    METHODS install_reference IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
+                                        i_uninst TYPE abap_bool DEFAULT abap_false RETURNING VALUE(r) TYPE string.
+    "! Option P_UNREF: the references of the descriptor go after the project (UNINST_REF), unless used elsewhere
+    METHODS find_reference_uninstall.
+    "! Installed projects other than this one and I_URL whose descriptor names I_URL (empty: none)
+    METHODS reference_users IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS find_inactive.
     METHODS inactive_objects IMPORTING i_stale TYPE abap_bool DEFAULT abap_false
                              RETURNING VALUE(rt) TYPE tt_inactive.
@@ -1374,6 +1386,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_b01    = 'Mode'.
     t_inst   = 'Install, update or repair'.
     t_uninst = 'Uninstall (deletes objects and data)'.
+    t_unref  = 'Also uninstall referenced projects no other project uses'.
     t_b02    = 'Execution'.
     t_trkorr = 'Record changes in request'.
     t_rltrk  = 'Customizing request for roles'.
@@ -1681,6 +1694,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       " customizing request for roles: only for the steps Basis and My user
       " - and only when the client records customizing changes (T000)
+      " option for the references: only in uninstall mode
+      IF ls_screen-group1 = 'UNR' AND p_uninst = abap_false.
+        ls_screen-active = 0.
+        MODIFY SCREEN FROM ls_screen.
+      ENDIF.
       IF ls_screen-group1 = 'RLT' AND ( p_lpdev = abap_true OR lv_cust_rec = abap_false ).
         ls_screen-active = 0.
         MODIFY SCREEN FROM ls_screen.
@@ -2512,6 +2530,15 @@ CLASS lcl_kit IMPLEMENTATION.
                       `a destination; for everybody else abapGit works as without it.`.
         lv_reversible = `Yes: delete the class ZCL_ABAPGIT_USER_EXIT (SE24) and the destination (SM59).`.
         lv_transport = `Not transported: the exit is local ($TMP), destinations are maintained per system.`.
+      WHEN 'P_UNREF'.
+        lv_what = `Uninstall only, whole project: also uninstalls the projects the installation descriptor ` &&
+                  `references (references[]), each by its own run of the kit after this project is gone - only when ` &&
+                  `no other installed project (run log: last real run an installation) names its entry repository in ` &&
+                  `its repositories or references. A reference used elsewhere stays (row UNINST_REF_KEPT). The test ` &&
+                  `run plans it (row UNINST_REF). Default off: references stay installed.`.
+        lv_critical = `Yes - UNINST_REF is CRITICAL: the go runs every uninstall step of the other project.`.
+        lv_reversible = `Only by a new installation of the referenced project.`.
+        lv_transport = `Its deletions are recorded in P_TRKORR, like this project's.`.
       WHEN 'P_FULL'.
         lv_what = `Run all steps in one run, without questions: the SAFE steps and every CRITICAL ` &&
                   `category of the chosen mode, except UNINST_USED and RELEASE_OBJ (they need S_GO naming them). Uninstall: deletes the selected ` &&
@@ -2794,6 +2821,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
       IF p_uninst = abap_true.
         detect_uninstall( ).
+        find_reference_uninstall( ).
       ELSE.
         detect( ).
       ENDIF.
@@ -3902,7 +3930,14 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `without dialog, all its steps (its critical ones too), below the root package it is ` &&
                                  `installed in, else below this root; request P_TRKORR. The child run is in the run log ` &&
                                  `(parent = this run). Its test run decides whether anything is to do. An uninstall of ` &&
-                                 `this project never removes it - uninstall it with its own entry repository.`
+                                 `this project removes it only with the option P_UNREF (UNINST_REF).`
+      WHEN 'UNINST_REF'     THEN `CRITICAL: uninstalls a referenced project (references[], option P_UNREF) after this ` &&
+                                 `project is gone, by a run of the kit for its entry repository: without dialog, all its ` &&
+                                 `uninstall steps, at this run's Fiori level, request P_TRKORR (roles P_RLTRK); a child ` &&
+                                 `run in the run log. Only when no other installed project names it. Reversible only by ` &&
+                                 `a new installation.`
+      WHEN 'UNINST_REF_KEPT' THEN `Information: the referenced project stays installed - another installed project ` &&
+                                 `names its entry repository (repositories or references of its descriptor).`
       WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
@@ -8700,6 +8735,9 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = switch_branch( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REF_PROJECT'.
         lv_result = install_reference( i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'UNINST_REF'.
+        lv_result = install_reference( i_name = cs_issue-obj_name i_test = i_test i_uninst = abap_true ).
+        mv_gw_cache = xsdbool( mv_gw_cache = abap_true OR i_test = abap_false ).
       WHEN 'REPO_PULL' OR 'REPO_TAKEOVER'.
         lv_result = pull_repo( i_name     = cs_issue-obj_name
                                i_test     = i_test
@@ -9188,6 +9226,94 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD find_reference_uninstall.
+    " option P_UNREF: the projects the descriptor references go with this one - after it, each by its own
+    " run of the kit (UNINST_REF), and only when no other installed project names it
+    CHECK p_unref = abap_true AND zcl_aik_descriptor=>gs-references IS NOT INITIAL.
+    CHECK NOT line_exists( mt_issues[ prio = 0 ] ).
+    IF all_selected( ) = abap_false.
+      add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = `References stay: they are uninstalled only with the whole project (all repositories selected)` ).
+      RETURN.
+    ENDIF.
+    " this project first: while one of its steps is open or stopped, the references are only planned
+    DATA(lv_project_open) = abap_false.
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE kind = c_uninst AND category <> 'UNINST_REF' AND category <> 'UNINST_REF_KEPT'
+           AND ( action IS NOT INITIAL OR category = 'UNINST_WAITING' OR category = 'UNINST_LOCKED'
+              OR category = 'UNINST_ROUTE' OR category = 'UNINST_JOB_RUN' OR category = 'UNINST_USED' ).
+      lv_project_open = abap_true.
+      EXIT.
+    ENDLOOP.
+    LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_ref).
+      DATA(lv_name) = CONV sobj_name( to_upper( condense( ls_ref-name ) ) ).
+      " installed: a repository package of its descriptor exists and no other abapGit repository holds it
+      zcl_aik_descriptor=>read( EXPORTING i_url = ls_ref-url i_json = `` i_branch = branch_for( ls_ref-url )
+                                IMPORTING es = DATA(ls_desc) ).
+      DATA(lv_installed) = abap_false.
+      LOOP AT ls_desc-repositories INTO DATA(ls_ref_repo) WHERE package IS NOT INITIAL.
+        DATA(lv_ref_pkg) = CONV devclass( to_upper( condense( ls_ref_repo-package ) ) ).
+        IF package_exists( lv_ref_pkg ) = abap_true.
+          lv_installed = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      CHECK lv_installed = abap_true.
+      DATA(lv_users) = reference_users( ls_ref-url ).
+      IF lv_users IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF_KEPT' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_ref-name } ({ ls_ref-url }) stays installed: used by { lv_users }| ).
+      ELSEIF lv_project_open = abap_true.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF' i_object = 'DEVC' i_name = lv_name
+             i_info = |{ ls_ref-name } ({ ls_ref-url }, root { reference_root( ls_ref ) }): uninstalled by its own | &&
+                      |run after this project is gone (no other installed project uses it)| ).
+      ELSE.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_REF' i_object = 'DEVC' i_name = lv_name
+             i_info = |{ ls_ref-name } ({ ls_ref-url }, root { reference_root( ls_ref ) }): no other installed | &&
+                      |project uses it - uninstalled by its own run|
+             i_action = 'Uninstall it (own run of the kit)' ).
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD reference_users.
+    " the installed projects (run log: last real run an installation) other than this one and I_URL whose
+    " descriptor names I_URL in its repositories or references
+    DATA(lv_key)  = replace( val = to_lower( condense( CONV string( i_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
+    DATA(lv_self) = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
+    DATA lt_users TYPE string_table.
+    LOOP AT zcl_aik_run_log=>installed_projects( ) INTO DATA(ls_project) WHERE last_mode = 'INSTALL'.
+      DATA(lv_project) = replace( val = to_lower( condense( CONV string( ls_project-repo_url ) ) )
+                                  pcre = `(\.git)?/?$` with = `` ).
+      CHECK lv_project <> lv_key AND lv_project <> lv_self.
+      zcl_aik_descriptor=>read( EXPORTING i_url    = ls_project-repo_url i_json = ``
+                                          i_branch = COND #( WHEN ls_project-branch IS INITIAL THEN `main`
+                                                             ELSE CONV string( ls_project-branch ) )
+                                IMPORTING es = DATA(ls_desc) e_error = DATA(lv_error) ).
+      " a descriptor that cannot be read may name it: the reference stays (never removed on a guess)
+      DATA(lv_named) = xsdbool( lv_error IS NOT INITIAL ).
+      LOOP AT ls_desc-repositories INTO DATA(ls_repo).
+        IF replace( val = to_lower( condense( ls_repo-url ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+          lv_named = abap_true.
+        ENDIF.
+      ENDLOOP.
+      LOOP AT ls_desc-references INTO DATA(ls_ref).
+        IF replace( val = to_lower( condense( ls_ref-url ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
+          lv_named = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_named = abap_true.
+        APPEND |{ condense( CONV string( ls_project-repo_url ) ) }{ COND string( WHEN lv_error IS NOT INITIAL
+                 THEN ` (its descriptor could not be read)` ) }| TO lt_users.
+      ENDIF.
+      CLEAR: ls_desc, lv_error.
+    ENDLOOP.
+    r = concat_lines_of( table = lt_users sep = `, ` ).
+  ENDMETHOD.
+
+
   METHOD reference_root.
     " where the referenced project is installed: the parent of its first installed repository
     " package (its descriptor, read without changing this run's); not installed: P_ALL
@@ -9234,13 +9360,26 @@ CLASS lcl_kit IMPLEMENTATION.
     APPEND to_lower( condense( lv_url ) ) TO lt_chain.
     EXPORT chain = lt_chain TO MEMORY ID 'ZAIK_REF_CHAIN'.
     FREE MEMORY ID c_memory.
+    " an installation runs at the Fiori level Developer; an uninstall (UNINST_REF) at this run's level,
+    " so the referenced project's role goes as well, and with this run's option for its own references
+    DATA(lv_inst)  = xsdbool( i_uninst = abap_false ).
+    DATA(lv_lpdev) = COND abap_bool( WHEN i_uninst = abap_true THEN p_lpdev ELSE abap_true ).
+    DATA(lv_lpbas) = COND abap_bool( WHEN i_uninst = abap_true THEN p_lpbas ELSE abap_false ).
+    DATA(lv_lpusr) = COND abap_bool( WHEN i_uninst = abap_true THEN p_lpusr ELSE abap_false ).
+    DATA(lv_rltrk) = COND trkorr( WHEN i_uninst = abap_true THEN p_rltrk ).
+    DATA(lv_unref) = COND abap_bool( WHEN i_uninst = abap_true THEN p_unref ).
     SUBMIT (c_kit) WITH p_url    = lv_url
                    WITH p_all    = i_root
                    WITH p_trkorr = p_trkorr
                    WITH p_gitdst = p_gitdst
                    WITH p_branch = lv_branch
-                   WITH p_inst   = abap_true
-                   WITH p_uninst = abap_false
+                   WITH p_inst   = lv_inst
+                   WITH p_uninst = i_uninst
+                   WITH p_unref  = lv_unref
+                   WITH p_lpdev  = lv_lpdev
+                   WITH p_lpbas  = lv_lpbas
+                   WITH p_lpusr  = lv_lpusr
+                   WITH p_rltrk  = lv_rltrk
                    WITH p_test   = lv_test
                    WITH p_safe   = abap_false
                    WITH p_full   = lv_full
@@ -9279,10 +9418,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_root) = reference_root( ls_ref ).
     IF i_test = abap_true.
-      r = |Run of the kit for { ls_ref-url } below { lv_root }, all steps (a child run in the run log)|.
+      r = |Run of the kit for { ls_ref-url } below { lv_root }, all { COND string( WHEN i_uninst = abap_true
+                                                                  THEN `uninstall ` ) }steps (a child run in the run log)|.
       RETURN.
     ENDIF.
-    DATA(lv_result) = reference_run( is_ref = ls_ref i_root = lv_root i_test = abap_false ).
+    DATA(lv_result) = reference_run( is_ref = ls_ref i_root = lv_root i_test = abap_false i_uninst = i_uninst ).
     SPLIT lv_result AT '|' INTO DATA(lv_status) DATA(lv_text).
     DATA(lv_upper) = to_upper( condense( ls_ref-name ) ).
     DELETE mt_ref WHERE table_line CP |{ lv_upper }\|*|.
