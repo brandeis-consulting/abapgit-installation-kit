@@ -26,15 +26,23 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 ### Authorizations of the installing user
 
-The kit runs every step under your user and has no authorization check of its own: it does not check in advance
-whether you may do a step, and the report has no authorization group. Your authorizations are checked by SAP's
-APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log APIs) when the step runs. Only the app
-deployer checks its steps in advance (launchpad content, role, role assignment – see below).
+The kit runs every step under your user and has no authorization object of its own. It checks two SAP
+authorizations itself (row `NO_AUTH_DEV`, red):
 
-**Direct table changes.** Where SAP has no API, some critical steps change tables directly. No authorization object
-covers these changes: any user who may start `ZAIK_INSTALL_AND_REPAIR` and gives the go can run them. Control who
-may start the report in your development system (for example with an authorization group of `S_PROGRAM`, or a
-transaction checked by `S_TCODE`).
+- **Every real run:** `S_DEVELOP` with `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package,
+  `ACTVT` = `02`. Without it a real run stops before any change; a test run shows the row and goes on. A `SUBMIT`
+  or job without `P_ALL` (the kit finds the root itself) is not checked by this gate.
+- **Steps that change SAP tables directly** (where SAP has no API, list below): also `S_TABU_DIS` with
+  `DICBERCLS` = `SS`, `ACTVT` = `02`. Without it such a step is not run and fails with `NO_AUTH_DEV`; the other
+  steps run.
+
+Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
+APIs) when the step runs; a missing authorization shows as a red row of that step with SAP's message. The app
+deployer checks its steps in advance (launchpad content, role, role assignment – see below). The report has no
+authorization group: who may start `ZAIK_INSTALL_AND_REPAIR` can also be limited in your development system (for
+example with an authorization group of `S_PROGRAM`, or a transaction checked by `S_TCODE`).
+
+**Direct table changes** (critical, need `S_TABU_DIS` as above):
 
 - `LANG_DASH` – sets the ABAP language version in tables `DD02L` and `DDDDLSRC`.
 - `DRAFT_NOTADIR`, `G4BA_NOHASH` – delete the rows of a source without directory entry, or of a service group
@@ -43,11 +51,13 @@ transaction checked by `S_TCODE`).
 - The uninstall (`UNINST_OBJ`, `UNINST_PKG`), `PKG_OBSOLETE` and the go `S_GO = RELEASE_OBJ` – when CTS refuses
   `TR_TADIR_INTERFACE` for an entry in an open request, they set or delete the `TADIR` entry directly.
 
-**What you need, per Fiori level.** The values of SAP's own checks are what SAP's tools check; the kit does not
-check them in advance – a missing one shows as a red row of that step with SAP's message.
+**What you need, per Fiori level.** Besides the two checks above, the values are what SAP's tools check; the kit
+does not check them in advance.
 
 | Level | Object | Fields and values | For |
 | --- | --- | --- | --- |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02` | Every real run – checked by the kit (`NO_AUTH_DEV`) |
+| Always (Developer) | `S_TABU_DIS` | `DICBERCLS` = `SS`, `ACTVT` = `02` | Direct table changes – checked by the kit (`NO_AUTH_DEV`) |
 | Always (Developer) | `S_DEVELOP` | `DEVCLASS` = the project's packages, `OBJTYPE` = the object types of the project (`DEVC` for its packages), `ACTVT` = `01`, `02`, `06`, `07` | Packages, pulls, activation, deletions (SAP's checks) |
 | Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks) |
 | Always (Developer) | developer key | – | Changing repository objects |
@@ -170,8 +180,8 @@ restore it.
   yours in it, or its owner.
 - **Not complete** (`NOT_FINISHED`, red): the row says why – for a pull, the files that differ from GitHub and the
   likely cause. Fix the cause and run again.
-- **Missing authorization:** an app deployer step shows `NO_AUTH`; any other step ends red with SAP's message. Get
-  the authorization and run again.
+- **Missing authorization:** `NO_AUTH_DEV` names the missing `S_DEVELOP` or `S_TABU_DIS`; an app deployer step
+  shows `NO_AUTH`; any other step ends red with SAP's message. Get the authorization and run again.
 
 The line **Last run** in the kit block shows the newest run of the kit in this client and its verdict (Enter
 refreshes it); **Show result** opens its result list from the [run log](#read-the-run-log), also for a run in a
