@@ -47,7 +47,7 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   root package is the one that project is installed in (not installed yet: yours). The child run makes the same
   `S_DEVELOP` check there, so you need it for that root package as well. Without it a `REF_PROJECT` child run stops
   before any change to that project and its row is red; for `UNINST_REF` the kit checks it before anything is
-  deleted and keeps the reference (warning row `UNINST_REF_KEPT` naming the root package), your project's uninstall
+  deleted and keeps the reference (warning row `UNINST_REFKEPT` naming the root package), your project's uninstall
   goes on.
 - **Every real uninstall, and the steps that change SAP tables directly** (list below): also `S_TABU_DIS` with
   `ACTVT` = `02` and `DICBERCLS` = the authorization groups of the tables changed. The kit reads the groups of
@@ -105,13 +105,13 @@ does not check them in advance.
 
 | Level | Object | Fields and values | For |
 | --- | --- | --- | --- |
-| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, and the root package of each referenced project the run installs or uninstalls, `ACTVT` = `02` | Every real run – checked by the kit (`NO_AUTH_DEV`; for a reference: its child run, `UNINST_REF_KEPT` with `P_UNREF`) |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, and the root package of each referenced project the run installs or uninstalls, `ACTVT` = `02` | Every real run – checked by the kit (`NO_AUTH_DEV`; for a reference: its child run, `UNINST_REFKEPT` with `P_UNREF`) |
 | Always (Developer) | `S_TABU_DIS` | `DICBERCLS` = the groups from `TDDAT` (standard system: `STRW`) and `&NC&`, `ACTVT` = `02` | Every real uninstall, the direct table steps and `REPO_MISSING` when it deletes empty subpackages – checked by the kit (`NO_AUTH_DEV`) |
 | Always (Developer) | `S_DEVELOP` | `DEVCLASS` = the project's packages, `OBJTYPE` = the object types of the project (`DEVC` for its packages), `ACTVT` = `01`, `02`, `06`, `07` | Packages, pulls, activation, deletions (SAP's checks) |
 | Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks). Merging a request (`UNINST_COLLECT`, function `TR_MERGE_REQUESTS`) is checked by SAP when the step runs; its activities are not listed here |
 | Always (Developer) | developer key | – | Changing repository objects: the key of your user, registered in SSCR (asked at your first change in SE38 or ADT) |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `UIAC`, `UIAD` (launchpad catalog and app); `DEVCLASS` = the Standard ABAP package for launchpad content (named in the descriptor, shown in the test run); `ACTVT` = `01` (uninstall: `06`, any package) | Launchpad content – checked in advance by the app deployer |
-| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | SU24 values, when the project has apps or job catalogs – checked in advance; none for an app on a service binding outside the project |
+| Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `SUSK` (SU24 values); `DEVCLASS` = any; `ACTVT` = `02` (uninstall `06`) | Launchpad content and SU24 values, whenever the project has launchpad catalogs, apps or job catalogs – also for apps on a service binding outside the project (no SU24 values are written for those). Checked in advance by the app deployer; without it the deployer skips its whole Developer step (`NO_AUTH`): no launchpad catalog, no launchpad app and no SU24 values are created |
 | Always (Developer), when the kit installs or updates its tools | `S_DEVELOP` | `DEVCLASS` = the kit's local packages `$ZAIK` and `$ZFAD`, on a system with kit 0.2 also `$ZAFD`; `OBJTYPE` = `DEVC` and the object types of the kit and the app deployer; `ACTVT` = `01`, `02`, `06`, `07` | The kit's tools (`KIT_UPDATE`, **Update kit**): create the local package, register and pull it with abapGit, uninstall the old `$ZAFD` – SAP's checks when the step runs, not the kit's |
 | Private repositories only | `S_DEVELOP` | `DEVCLASS` = `$TMP`, `OBJTYPE` = `CLAS`, `ACTVT` = `01`, `02`, `07` | The abapGit user exit `ZCL_ABAPGIT_USER_EXIT` (`GIT_EXIT`), created once – SAP's checks when the step runs, not the kit's |
 | Basis | `S_USER_AGR` | `ACT_GROUP` = the role (descriptor key `launchpad.role`); `ACTVT` = `02`, `64`; `01` when the role is new; `21` with a customizing request for roles; uninstall `06` | Role – checked in advance |
@@ -136,8 +136,9 @@ does not check them in advance.
 - **Lock left behind** ([If a run stops or fails](#if-a-run-stops-or-fails)): deleting it in SM12 is checked by
   SAP (`S_ENQUE`) when you delete it.
 
-When the app deployer finds one of its authorizations missing, it skips that step and says which authorization is
-missing (row `NO_AUTH`); everything else still runs. Ask your role administration for it, or let them run the step.
+When the app deployer finds one of its authorizations missing, it skips that whole step (Developer, Basis or My
+user) and says which authorization is missing (row `NO_AUTH`); the other steps still run. Ask your role
+administration for it, or let them run the step.
 
 ## Install, update or repair
 
@@ -160,7 +161,7 @@ what happens, whether it is critical, reversible and transported.
    field empty, the run then finds that root itself. The run stops before anything is changed when the
    root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), is local (`$...`)
    while a request is set (`ROOT_LOCAL`), or is itself a package of the project's descriptor – an entry of
-   `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_PROJECT`; the root is the package
+   `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package
    above them). Repository packages installed below another root are named with a
    warning (`ROOT_PARENTS`): a real run with a go moves them below the chosen root (`PKG_REPARENT`, critical).
 3. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
@@ -393,7 +394,7 @@ its end can be cut off. A `SUBMIT` or job does not ask. A project whose installa
 **Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
 **Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
 off). It works only for an uninstall of the whole project – every installed repository checked; a partial
-uninstall keeps every reference (row `UNINST_REF_KEPT`). With it, each referenced project that is installed (a
+uninstall keeps every reference (row `UNINST_REFKEPT`). With it, each referenced project that is installed (a
 repository package of its descriptor exists) is uninstalled after your project is gone, by its own run of the kit
 for its entry repository (critical step `UNINST_REF`, a child run in the run log with `PARENT_ID` = your run):
 without dialog, with all its uninstall steps, below the root package it is installed in, at your run's Fiori
@@ -409,11 +410,11 @@ A referenced project stays when another installed project names its entry reposi
 `references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
 its descriptor exists – also a project an uninstall removed only in part. A project whose descriptor cannot be
 read counts as naming it while its last real run was an installation, no longer after an uninstall. Then a
-warning row `UNINST_REF_KEPT` names those projects. An unreadable descriptor is always the case for another installed
+warning row `UNINST_REFKEPT` names those projects. An unreadable descriptor is always the case for another installed
 project from a private repository: an SM59 destination routes only the private repositories of its own
 run, so the kit cannot read that project's descriptor here – while the last real run of such a project is an
 installation, `P_UNREF` uninstalls no reference at all. A referenced project also stays, with a warning row
-`UNINST_REF_KEPT` that names the reason, when its own descriptor says `"uninstallable": false`, or when you have no
+`UNINST_REFKEPT` that names the reason, when its own descriptor says `"uninstallable": false`, or when you have no
 `S_DEVELOP` for the root package it is installed in (its child run would need it – see
 [authorizations](#authorizations-of-the-installing-user)); both are checked before anything is deleted. A reference that is not installed (no repository package of
 its descriptor exists) or whose own descriptor cannot be read gets no row and stays. The test run plans the
@@ -579,7 +580,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | --- | --- | --- |
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
-| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none; never one of the project's own packages (`ROOT_IN_PROJECT`). On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
+| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none; never one of the project's own packages (`ROOT_IN_DESC`). On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
 | `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed) – for a `SUBMIT` from a dialog program only with `P_NODISP` = `abap_true`: without it the kit reads the screen's empty check boxes, and an uninstall removes no repository. An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_UNREF` | Also uninstall referenced projects no other project uses | Uninstall of the whole project only: also uninstalls each installed reference that no other installed project names, whose descriptor allows an uninstall and for whose root package you have `S_DEVELOP`, by its own child run (`UNINST_REF`, critical); see [Uninstall](#uninstall). Default off: references stay |

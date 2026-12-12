@@ -20,7 +20,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   has been checked by code review only
 * A referenced project's child run (`REF_PROJECT`, `UNINST_REF`) needs `S_DEVELOP` for the root package that
   project is installed in (not installed yet: yours) as well: without it a `REF_PROJECT` child run stops before any
-  change to that project (red row), and `P_UNREF` keeps the reference with a warning (`UNINST_REF_KEPT`), checked
+  change to that project (red row), and `P_UNREF` keeps the reference with a warning (`UNINST_REFKEPT`), checked
   before anything is deleted
 
 **Install and update**
@@ -40,7 +40,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
   registered yet: register it first (`REPO_MISSING`), then run again
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
-  `fioriAuthContent` package) stops every run, the test run too, before anything is changed (`ROOT_IN_PROJECT`);
+  `fioriAuthContent` package) stops every run, the test run too, before anything is changed (`ROOT_IN_DESC`);
   was: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
@@ -94,7 +94,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
   too) – only when no other installed project names it in its `repositories` or `references`, its descriptor does
-  not say `"uninstallable": false` and you have `S_DEVELOP` for its root package (else `UNINST_REF_KEPT`; a project
+  not say `"uninstallable": false` and you have `S_DEVELOP` for its root package (else `UNINST_REFKEPT`; a project
   an uninstall removed only in part counts as installed, an unreadable descriptor counts as naming it while that
   project's last real run was an installation). The child run gets no `S_GO`: usages outside stop it
   (`UNINST_USED`). The test run's `PLAN_WHAT` names the referenced projects that go; the confirmation adds "if the
