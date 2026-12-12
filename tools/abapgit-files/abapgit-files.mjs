@@ -1353,13 +1353,21 @@ function bdefLinks(name, src, lv) {
 // File content normalisation (as abapGit writes it)
 // ---------------------------------------------------------------------------
 
-function normaliseSource(type, suffix, text) {
+function normaliseSource(type, suffix, text, existing) {
   if (suffix.endsWith('.abap') || suffix === 'abap') {
     let t = text.replace(/\r\n/g, '\n');
     if (t && !t.endsWith('\n')) t += '\n';
     return t;
   }
   if (type === 'DDLS' && suffix === 'asddls' && text && !/[\r\n]$/.test(text)) return text + '\r\n'; // abapGit appends CR LF
+  // DCLS, DDLX, SRVD, BDEF: abapGit writes the source as the system keeps it - a new one has no final line
+  // break (one written here would differ from every pull: REPO_TAKEOVER "file(s) differ"); an existing
+  // file keeps the ending it has (the system may keep one)
+  if (['asdcls', 'asddlxs', 'srvdsrv', 'asbdef'].includes(suffix)) {
+    const body = text.replace(/(\r?\n)+$/, '');
+    const tail = existing ? (/(\r?\n)+$/.exec(existing) || [''])[0] : '';
+    return body + tail;
+  }
   return text;
 }
 
@@ -1627,7 +1635,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     const f = fileOf(suffix);
     if (o[key] === null || o[key] === '') deleteFile(f, dryRun, res.deleted);
     else if (typeof o[key] !== 'string') fail(`${type} ${name}: "${key}" must be a string`);
-    else writeFileIfChanged(f, normaliseSource(type, suffix, o[key]), dryRun, res.written);
+    else writeFileIfChanged(f, normaliseSource(type, suffix, o[key], fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null), dryRun, res.written);
   }
 
   // DDLS baseinfo
