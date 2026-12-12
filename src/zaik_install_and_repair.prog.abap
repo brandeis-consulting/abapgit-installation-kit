@@ -3166,7 +3166,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                      |({ lv_steps } step(s)| &&
                                      COND string( WHEN lv_crit > 0
                                                   THEN |, { lv_crit } CRITICAL: { concat_lines_of( table = lt_crit sep = `, ` ) }| ) &&
-                                     |) or click single rows (column ACTION)|
+                                     COND string( WHEN p_uninst = abap_true
+                                                  THEN |; further rounds remove the rest listed in PLAN_WHAT)|
+                                                  ELSE |) or click single rows (column ACTION)| )
                               WHEN lv_go > 0
                                 THEN |{ lv_go } CRITICAL step(s) wait for your go - click the row (column ACTION) | &&
                                      |or run again with "Run all steps"| &&
@@ -4615,9 +4617,10 @@ CLASS lcl_kit IMPLEMENTATION.
         WHERE pgmid = 'R3TR' AND object = 'SRVB' AND obj_name = @ls_foreign_app-service_binding AND delflag = @space
         INTO @DATA(lv_binding_exists).
       CHECK sy-subrc = 0 AND lv_binding_exists = abap_true.
+      " launchpad content only: the SU24 values of the binding belong to its owner (an uninstall
+      " would delete them, also values that were there before) - su24 of such an app is ignored
       CLEAR ls_result.
       MOVE-CORRESPONDING ls_foreign_app-launchpad_app TO ls_result-launchpad_app EXPANDING NESTED TABLES.
-      MOVE-CORRESPONDING ls_foreign_app-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
       APPEND VALUE #( object     = 'SRVB'
                       obj_name   = CONV #( ls_foreign_app-service_binding )
                       devclass   = lv_bsp_package
