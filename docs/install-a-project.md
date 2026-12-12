@@ -20,6 +20,24 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 - A root package with the ABAP language version the project needs (its descriptor key `rootLanguageVersion`,
   default ABAP for Cloud Development). You create it and enter it on the screen; the kit never creates or changes it.
 - Private repositories only: [one-time setup](private-repositories.md).
+- Your user's authorizations – see [Authorizations of the installing user](#authorizations-of-the-installing-user).
+
+### Authorizations of the installing user
+
+The kit uses your user for every step; it gives you no authorization of its own.
+
+- **Always (Fiori level Developer):** a developer key and what a developer needs to pull with abapGit into the
+  project's packages – create, change and delete repository objects (`S_DEVELOP`) and record them in your
+  workbench request (`S_TRANSPRT`). For the launchpad content the app deployer checks before its step: `S_DEVELOP`
+  for object types `UIAD` and `UIAC` (activity `01` in the Standard ABAP package of `fioriAuthContent`, `06` for an
+  uninstall) and, when the project has apps or job catalogs, `SUSK` (SU24 values, activity `02`, uninstall `06`).
+- **Fiori level Basis** (role and business catalog): `S_USER_AGR` for the role – activities `02` and `64`, `01`
+  when the role is new, `21` when a customizing request for roles is given; `06` for an uninstall.
+- **Fiori level My user** (role assignment): `S_USER_AGR` activity `22` for the role and `S_USER_GRP` activity
+  `22` or `02` for the user group of the user.
+
+When the app deployer finds one of these missing, it skips that step and says which authorization is missing
+(row `NO_AUTH`); everything else still runs. Ask your role administration for it, or let them run the step.
 
 ## Install, update or repair
 
@@ -108,9 +126,11 @@ job.
   (`objects in ZROOT: 0 at start, 25 at end (+25)`). The run details at the end of the list name the descriptor
   source, the requests that were used – or why none was needed (test run, packages that record no changes, a
   client that records no customizing changes) –, the repositories and the row counts.
-- **Checks:** after a real installation the kit runs the unit tests and ATC of the repositories selected for the
-  run. ATC uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC
-  API cannot run at all: the kit leaves ATC out with a row that says how to fix the setting.
+- **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
+  a pull of one can break the tests of another that uses it – and ATC of the repositories selected for the run. ATC
+  uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot
+  run at all: the kit leaves ATC out with the row `ATC NOT VERIFIED`, which says how to fix the setting, and the
+  run is yellow, not green.
 
 ## Installed projects
 
@@ -143,10 +163,9 @@ and these values.
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
-ones are checked. The required repositories are the project: they are always removed (checked, read-only);
-optional ones can be left out, and a repository that depends on a removed one goes as well (row `UNINST_ADDED`).
-To remove only optional parts (e.g. the demos), uninstall them with their own repository URL, if they have an
-installation descriptor. A real uninstall asks for confirmation first and names the number of objects it deletes.
+ones are checked. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
+A repository that depends on a removed one goes as well (row `UNINST_ADDED`). The Fiori and authorization content
+of the project goes only with all its repositories. A real uninstall asks for confirmation first and names the number of objects it deletes.
 A project whose installation descriptor says `"uninstallable": false` (for example the kit's own tools) has no
 mode Uninstall.
 
@@ -250,12 +269,14 @@ last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see [Update an inst
 | `P_NODISP` | – | No list: for callers without GUI |
 | `P_DESC` | – | The descriptor as JSON instead of reading it from GitHub |
 | `P_VERIFY` | – | Unit tests and ATC after a real installation (default on) |
+| `P_BRANCH` | – | A branch to test before it is merged: the descriptor is read from it, and every repository is registered and pulled on it where GitHub has it, else on `main`. An installed repository on another branch is switched only with a go (`REPO_BRANCH`, critical). Empty = `main`, which also brings a repository back from a branch |
 
 ## Regression run
 
 `ZAIK_REGRESSION` installs, uninstalls or reinstalls (uninstall, then install) a whole project without dialog, as a
 background job by default – for a sandbox check of your installation set, run by hand or scheduled. Parameters:
-entry repository, request, SM59 destination, root package (`P_ALL`, required to install or reinstall), mode, go
+entry repository, request, SM59 destination, root package (`P_ALL`, required to install or reinstall), branch
+(`P_BRANCH`, optional), mode, go
 (`P_GO`), job.
 
 - Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included.

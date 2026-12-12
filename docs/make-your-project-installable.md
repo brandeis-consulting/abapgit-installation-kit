@@ -54,6 +54,9 @@ Example: the descriptor of the
   delivers itself (in its files) stay where abapGit puts them.
 - **Without `fioriAuthContent`,** the kit stops when such content lies in a repository package (`FAC_MISSING`) and
   warns when the repositories contain service bindings.
+- **Packages for one release only** (e.g. code that needs ABAP Platform 2025): list them in `packages` with
+  `releases`, e.g. `"releases": ["2025"]`. On other releases the kit leaves them out – no package, no pull of their
+  folder. A package whose name ends with `_YYYY` (e.g. `_2025`) is treated as "this release or newer" without the key.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
   delete them (`PKG_OBSOLETE`, critical).
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
@@ -83,6 +86,7 @@ or a package without name and parent or that is its own parent stops the run wit
 | `packages[].parent` | string | required | `ROOT` for the root package the user chooses, or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `abapCloud` | `abapCloud` or `standardAbap`. |
 | `packages[].description` | string | empty | Package short text. |
+| `packages[].releases` | array of years | empty = every release | The ABAP Platform releases the package is for, as years: `["2025"]`, `["2023", "2025"]`. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`); content it finds there from earlier is removed as a critical step (`RELEASE_OBJ`). Kit 0.3 or later. |
 | `fioriAuthContent.abapCloud`, `.standardAbap` | string | empty | Packages for Fiori and authorization content per language version (the earlier key `manualContent` is still read). |
 | `templates.abapCloud`, `.standardAbap` | string | empty | Template packages: new packages of that language version take software component and transport layer from them. |
 | `launchpad.catalogs[].id` | string | – | Technical catalog of the launchpad apps. |

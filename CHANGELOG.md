@@ -2,6 +2,22 @@
 
 Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must act.
 
+## Unreleased (0.3.0 Beta)
+
+**Install and update**
++ `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install a branch before it is merged – the descriptor is read from
+  it, every repository is registered and pulled on it where it exists, else on `main`. New critical step
+  `REPO_BRANCH` switches an installed repository to the branch of the run, only with a go
+! The entry repository is pulled at the commit of the branch its descriptor was read from (was: always `main`)
++ Descriptor key `packages[].releases` (e.g. `["2025"]`): a package for other releases is not created and its
+  folder is not pulled (`REPO_RELEASE`) (kit 0.2 rejects the key)
+
+**Checks and uninstall**
+* Unit tests run for every installed repository of the project, ATC for the selected ones
+* ATC left out for a missing default check variant is `ATC NOT VERIFIED` – the run is yellow, not green
+* Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`)
+! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
+
 ## v0.2.0 (Beta) – 2026-12-10
 
 **Install and update**
