@@ -194,10 +194,21 @@ project's) and recalculates the UI5 app index of the project's apps (`/UI5/APP_I
 No objects change and nothing is transported; the first service calls of other applications afterwards are
 slower.
 
-**Check that it worked:** the verdict is green (or yellow only for `VERIFY_ATC`, see
-[Read the result](#read-the-result)), the project shows in [Installed projects](#see-the-installed-projects) with
-the version on GitHub, and the project's launchpad app opens with the role. After a real run the screen offers a
-test run again: every real run is chosen on purpose. Update or repair later: the same run again.
+**Check that it worked:**
+
+- The summary of the real run says `all fine` (green) or `done, N warning(s)` (yellow) – no error and nothing open.
+  Read each yellow warning row: some leave the project complete, e.g. `KIT_OUTDATED` (the kit differs from its
+  version on GitHub – [Update the kit](#update-the-kit) before the next run) or `VERIFY_ATC` with
+  `ATC NOT VERIFIED` (see [Read the result](#read-the-result)).
+- The project shows in [Installed projects](#see-the-installed-projects) with state `up to date`, or
+  `installed (no version)` when its descriptor has no `version`, or `GitHub not checked (private repository)` for a
+  private repository.
+- At level **My user**: the project's launchpad app opens for you with the role. At level **Basis** the role
+  exists – assign it to a user first. At level **Developer** the kit creates no role: the catalog and the app
+  exist (plan rows), a role is up to your role administration.
+
+After a real run the screen offers a test run again: every real run is chosen on purpose. Update or repair later:
+the same run again.
 
 ### Projects that reference another project
 
@@ -259,7 +270,10 @@ background job.
 - **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
   step waiting for your go, or "start it again" when another run was active), the run is done with warnings, or
-  ATC was not verified, **green** = nothing open, no warning. Title and summary start with
+  ATC was not verified, **green** = nothing open, no warning. A run done with warnings shows yellow in the list,
+  while its verdict in the run log stays `G`. A test run with steps to do is yellow: its next action names the
+  real run to choose; a test run is green only when nothing is to do and nothing warns
+  (`all fine, nothing to do`). Title and summary start with
   **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
   `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad content (api))`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
@@ -272,7 +286,10 @@ background job.
   or to read always show on their own.
 - **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
   stay neutral; yellow and red are findings.
-- **Rows:** status, topic, object, finding, action, result. The technical category is in the layout and in the run
+- **Rows:** status, topic, object, finding, action, result. The status is an icon; its tooltip says what it means
+  (e.g. "Test run - this step would run"). In the run log it is a word: `TESTED` (a test run: a real run would run
+  this step), `OPEN` (click the action to run it), `DONE`, `OK`, `ERROR`, `WARNING`, `HINT` (information, nothing
+  to do). The technical category is in the layout and in the run
   log; Action and Result are hidden when no row has one, and the object is left out when it is only the root
   package. A click on a row shows all details below: the step and its risk, the result, what the step does, the
   object and the abapGit messages.
@@ -306,7 +323,9 @@ only some repositories stays in the list with the rest. Columns: project (the en
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
 `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version`, read once when the screen opens, about 5
 seconds at most for all projects) and the last real run. A private repository (SM59 destination) is not read for
-the list.
+the list. The state compares the two: `up to date`, `update available`, `installed (no version)` (the descriptor
+has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
+`descriptor not readable`), or `last run had errors`.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
   state; the state names it as "last … blocked". A run still running is not counted until it ends.
@@ -556,7 +575,8 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 `SUMMARY` keeps 255 characters; the details (requests, repositories, descriptor source) are in the `ZAIK_RUN_ITEM`
 row with `CATEGORY = 'SUMMARY_MORE'`.
 
-`ZAIK_RUN_ITEM` holds the rows of the result list (`LINE_NO`, `PRIO`, `STATUS`, `KIND`, `CATEGORY`, `OBJECT`,
+`ZAIK_RUN_ITEM` holds the rows of the result list (`LINE_NO`, `PRIO`, `STATUS` = `TESTED`, `OPEN`, `DONE`, `OK`,
+`ERROR`, `WARNING`, `HINT` or `SUMMARY`, `KIND`, `CATEGORY`, `OBJECT`,
 `OBJ_NAME`, `DEVCLASS`, `INFO`, `ACTION`, `RESULT_TEXT`, `RISK`, `DURATION_MS` = run time of an executed step); the
 single abapGit messages of a pull or purge are saved there as rows `LOG_DETAIL`.
 
