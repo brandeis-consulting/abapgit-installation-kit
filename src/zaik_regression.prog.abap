@@ -36,6 +36,8 @@ PARAMETERS p_gitdst TYPE rfcdest.
 " root package of the installation (the kit's P_ALL): needed to install, the descriptor names none
 " (#92 K57); empty: the kit finds where the project is installed
 PARAMETERS p_all TYPE devclass.
+" feature branch of the project's repositories (the kit's P_BRANCH, Kit 0.3); empty = main
+PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE.
 PARAMETERS p_test RADIOBUTTON GROUP mode DEFAULT 'X'.
 PARAMETERS p_inst RADIOBUTTON GROUP mode.
 PARAMETERS p_uninst RADIOBUTTON GROUP mode.
@@ -124,6 +126,7 @@ CLASS lcl_regression IMPLEMENTATION.
                   WITH p_trkorr = p_trkorr
                   WITH p_gitdst = p_gitdst
                   WITH p_all    = p_all
+                  WITH p_branch = p_branch
                   WITH p_test   = p_test
                   WITH p_inst   = p_inst
                   WITH p_uninst = p_uninst
@@ -187,6 +190,7 @@ CLASS lcl_regression IMPLEMENTATION.
                    WITH p_trkorr = p_trkorr
                    WITH p_gitdst = p_gitdst
                    WITH p_all    = p_all
+                   WITH p_branch = p_branch
                    WITH p_inst   = lv_install
                    WITH p_uninst = i_uninstall
                    WITH p_test   = i_test
