@@ -375,11 +375,12 @@ launchpad apps and job catalogs (SU24 values) of the removed repositories; the c
 role and the packages for Fiori and authorization content go only when no repository of the project stays
 installed: every repository is checked, or the unchecked ones are not installed (their package does not exist) or
 their package belongs to another abapGit repository (`REPO_FOREIGN`). On the screen a real uninstall asks for
-confirmation first and names the number of objects it deletes – with `P_UNREF` checked and references in the
-descriptor also that the referenced projects no other installed project uses go afterwards, each by its own run
-with all its repositories (without their names: the test run's `PLAN_WHAT` names them); a `SUBMIT` or job does
-not ask. A project whose installation descriptor says `"uninstallable": false` (for example the kit's own tools)
-has no mode Uninstall.
+confirmation first: it names the checked repositories, the number of objects it deletes, the request (when given)
+and "Not reversible." – for an uninstall of the whole project with `P_UNREF` checked and references in the
+descriptor also that referenced projects no other project uses go afterwards (without their names: the test run's
+`PLAN_WHAT` names them). SAP's popup shows at most 400 characters of this text: with many long repository names
+its end can be cut off. A `SUBMIT` or job does not ask. A project whose installation descriptor says
+`"uninstallable": false` (for example the kit's own tools) has no mode Uninstall.
 
 **Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
 **Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
@@ -400,7 +401,10 @@ A referenced project stays when another installed project names its entry reposi
 `references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
 its descriptor exists – also a project an uninstall removed only in part. A project whose descriptor cannot be
 read counts as naming it while its last real run was an installation, no longer after an uninstall. Then a
-warning row `UNINST_REF_KEPT` names those projects. A reference that is not installed (no repository package of
+warning row `UNINST_REF_KEPT` names those projects. An unreadable descriptor is always the case for another installed
+project from a private repository: an SM59 destination routes only the private repositories of its own
+run, so the kit cannot read that project's descriptor here – while the last real run of such a project is an
+installation, `P_UNREF` uninstalls no reference at all. A reference that is not installed (no repository package of
 its descriptor exists) or whose own descriptor cannot be read gets no row and stays. The test run plans the
 `UNINST_REF` rows and names the referenced projects in `PLAN_WHAT` ("referenced project <NAME>"); the child run
 starts only in the real run. While steps of your project are still open, the row only announces the later run, and

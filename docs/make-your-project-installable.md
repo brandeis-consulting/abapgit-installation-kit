@@ -246,7 +246,8 @@ one `apps` entry per app:
 A service binding with several apps (e.g. a list report and a custom page on one service) has one `apps` entry per
 app, each with the same `serviceBinding`; every entry gets its launchpad content. The SU24 values of the binding
 are read from the first `apps` entry of that binding only – put `su24` there; the kit ignores `su24` in later
-entries of the same binding without a warning.
+entries of the same binding without a warning. In the result list the plan row of a later app of the binding says
+"SU24 values with the first app of the binding".
 
 `su24` has `object` (`G4BA` or `SAJC`), `name` and `authorizations` – per authorization object `object`, `okflag`
 and optional `fields` (`field`, `values`). `launchpadApp` is optional (an app with SU24 values only). The catalog of
