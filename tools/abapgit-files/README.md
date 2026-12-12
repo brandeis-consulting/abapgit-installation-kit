@@ -137,13 +137,14 @@ A bare array or a single object is accepted as well. Rules:
   repository without `src/package.devc.xml`: there the package becomes the top
   package. `abapLanguageVersion` (`cloud`/`standard`) of a `DEVC` object sets its
   ABAP language version (`PACKKIND`); in `write_objects` `packages` also as
-  `languageVersion` (`abapCloud`/`standardAbap`).
+  `languageVersion` (`AC`/`NAC`; the older `abapCloud`/`standardAbap` are still
+  read).
 - A key that is **omitted** keeps the existing value; for a new object the default
   is used. `null` or `""` on a source key deletes that file (e.g.
   `"testclasses": null`).
 - `"delete": true` removes all files of the object.
-- `abapLanguageVersion`: `"cloud"`, `"standard"` (aliases `"abapCloud"`,
-  `"standardAbap"`) or a raw value (`"5"`, `"X"`, ...). Normally **omit it**: new
+- `abapLanguageVersion`: `"cloud"`, `"standard"` (aliases `"AC"`, `"NAC"`;
+  older `"abapCloud"`, `"standardAbap"`) or a raw value (`"5"`, `"X"`, ...). Normally **omit it**: new
   objects get the package's language version (next section). Can also be set once
   at the top level of the input (`{ "abapLanguageVersion": "cloud", "objects": [...] }`).
   A value that contradicts the package gives a warning.
@@ -173,7 +174,7 @@ A bare array or a single object is accepted as well. Rules:
 | DTEL | - | `description`, `domain` or `dataType` + `length` [+ `decimals`], `labels` (`short`, `medium`, `long`, `heading`) | label lengths 10/20/40/55 |
 | DOMA | - | `description`, `dataType`, `length`, `decimals`, `outputLength`, `lowercase`, `values` (`[["ST","Started"], ...]`) | |
 | MSAG | - | `description`, `messages` (`{"001": "Text &1"}`) | |
-| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives ABAP Cloud for the package or its nearest listed ancestor (the root package: `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
+| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives `AC` (or the older `abapCloud`) for the package or its nearest listed ancestor; the root package counts only in a descriptor with the old key `rootPackage` (its `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
 | TABL | - | `description`, `fields`, `tableCategory`, `deliveryClass`, `dataMaintenance`, `enhancementCategory`, `dataClass`, `authorizationGroup` | see [TABL](#tabl) |
 | SRVB | - | `description`, `serviceDefinition`, `bindingType`, `serviceVersion`, `published` | see [SRVB](#srvb) |
 | any other | - | `xml`, `files`; `description` for SUSO | nothing - give the full `xml` |
@@ -192,8 +193,11 @@ input sets `abapLanguageVersion`, a new object gets, in this order:
 1. the language version in the package's own `package.devc.xml`, if it has one;
 2. the installation descriptor (`installer/installation-descriptor.json`, or
    `--descriptor`): `packages[].languageVersion` of the package or of its nearest
-   listed ancestor (`abapCloud` = cloud, anything else = standard). The descriptor
-   lists only packages that differ from their parent, so a sub-package inherits;
+   listed ancestor (`AC` or the older `abapCloud` = cloud, anything else =
+   standard). The descriptor lists only packages that differ from their parent,
+   so a sub-package inherits. The root package (parent `ROOT`) gives a value only
+   in a descriptor with the old key `rootPackage`; without it a package with no
+   listed ancestor gets nothing from the descriptor;
 3. the existing objects in the same package folder (majority; a tie is an error);
 4. otherwise the tool stops with an error asking for an explicit value.
 
@@ -300,7 +304,7 @@ checks every object of every type:
 5. Creates a new CLAS (with test class and German description) and a new DDLS
    and prints the files.
 6. Language version and new types (`ok` / `FAIL` per check): test packages in the
-   copy with descriptor entries `abapCloud` / `standardAbap`, a `package.devc.xml`
+   copy with descriptor entries `AC` / `NAC`, a `package.devc.xml`
    with a language version, a package without any information (must fail, then
    derive from an object in the folder), top-level value and contradiction warning,
    DEVC parent from the descriptor or error; TABL (client, data element, char,
