@@ -43,7 +43,7 @@ const TOOLS = [
   {
     name: 'write_objects',
     description: 'Create/update ABAP objects as abapGit files. Complete format, no need to read examples. '
-      + 'All: type,name,package (default: see "package"),description (default for sources: @EndUserText.label); source for DDLS,DCLS,BDEF,SRVD,DDLX,CLAS,INTF,PROG,FUGR. '
+      + 'All: type,name,package (default: see "package"),description (default for sources: @EndUserText.label); source for DDLS,DCLS,BDEF,SRVD,DDLX,CLAS,INTF,PROG. '
       + 'CLAS +testclasses,localsImp,localsDef. '
       + 'TABL: source = table DDL as in ADT (@EndUserText.label, @AbapCatalog.enhancement.category/deliveryClass/dataMaintenance, '
       + 'define table x { key client : abap.clnt not null; f : abap.char(10); ... }) - or fields[{name,key?,notNull?,type,reference}]. '
