@@ -2383,7 +2383,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_URL'.
         lv_what = `Entry repository on GitHub. The kit reads installer/installation-descriptor.json on branch main via HTTPS ` &&
                   `(raw.githubusercontent.com, SSL setup as for abapGit; otherwise through abapGit). The descriptor ` &&
-                  `names root package, package structure with language versions, repositories, ` &&
+                  `names the package structure with language versions, repositories, references, ` &&
                   `launchpad catalogs, apps and job catalogs - the kit contains no project-specific values. ` &&
                   `Reading changes nothing. A single app without Git: report ZFAD_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
@@ -2426,7 +2426,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_reversible = `Per category - column EXPLAIN.`.
         lv_transport = `Per category - column EXPLAIN.`.
       WHEN 'P_NODISP'.
-        lv_what = `No result list and no popups (for SUBMIT from tests): the findings go to memory ID ` &&
+        lv_what = `No result list and no popups (for a SUBMIT from another program): the findings go to memory ID ` &&
                   `ZAIK_INSTALL_AND_REPAIR and to the run log ZAIK_RUN / ZAIK_RUN_ITEM (if it exists).`.
       WHEN 'P_TPLAC' OR 'P_TPLNAC'.
         lv_what = `Optional: package whose software component and transport layer the packages of this ` &&
@@ -2449,7 +2449,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Names of the project's objects, to find them outside the package tree (objects without ` &&
                   `package, sources without TADIR entry, locks in other requests). Empty (usual): the names of ` &&
                   `all objects in the registered repositories (abapGit file list), read again every round. ` &&
-                  `Patterns (e.g. ZPRC*) only to override.`.
+                  `Patterns (e.g. ZMYPROJ*) only to override.`.
       WHEN 'P_LPDEV'.
         lv_what = `Fiori apps of the installation descriptor, step Developer of the app deployer only: technical ` &&
                   `catalog, launchpad app and SU24 values (P_FACNAC, P_TRKORR). Role, business catalog and user ` &&
@@ -2485,9 +2485,6 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_BCAT'.
         lv_what = `Business catalog of the Basis steps (proposal of the installation descriptor), customizing of ` &&
                   `this client: no package, no request. Empty = no business catalog step.`.
-      WHEN 'P_RLTRK'.
-        lv_what = `Customizing request in which the role of the Basis steps is recorded (roles have no package); ` &&
-                  `empty = not recorded.`.
       WHEN 'P_TARGET'.
         lv_what = `Package for objects without valid package (NO_PACKAGE); empty = no repair offered.`.
         lv_reversible = `Assign the objects back.`.
@@ -2512,8 +2509,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `ABAP memory (ID ZAIK_GIT_LOGIN), so other users and programs are not affected. An own exit: ` &&
                   `IMPORT destination = lv_dest repos = lt_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN' in ` &&
                   `CREATE_HTTP_CLIENT. Public repositories need no destination.`.
-        lv_critical = `No. The token stays in the SAP secure store of the destination: nobody can read it back, ` &&
-                      `it is neither on the screen nor in a variant. The exit routes only runs of the kit that pass ` &&
+        lv_critical = `No. The token stays in the SAP secure store of the destination (SM59), as for any ` &&
+                      `destination - the kit does not read it back, show it or put it into a variant. The exit routes only runs of the kit that pass ` &&
                       `a destination; for everybody else abapGit works as without it.`.
         lv_reversible = `Yes: delete the class ZCL_ABAPGIT_USER_EXIT (SE24) and the destination (SM59).`.
         lv_transport = `Not transported: the exit is local ($TMP), destinations are maintained per system.`.
@@ -4049,8 +4046,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `steps run in it.`
       WHEN 'KIT_OUTDATED'   THEN `Warning: this report differs from src/zaik_install_and_repair.prog.abap on GitHub ` &&
                                  `(branch main, or P_KITSRC). The selection screen checks this when it opens and offers the button ` &&
-                                 `"Update kit": it pulls the kit's repository ($ZAIK) and its tools and starts the kit again ` &&
-                                 `(#92 K40). A run on the old version goes on as it is - no step of the project. Switch off: ` &&
+                                 `"Update kit": it pulls the kit's repository ($ZAIK) and its tools and starts the kit again` &&
+                                 `. A run on the old version goes on as it is - no step of the project. Switch off: ` &&
                                  `P_KITCHK = space.`
       WHEN 'KIT_CHECK'      THEN `Warning: the version of the kit on GitHub could not be read - this report was not ` &&
                                  `compared and runs as it is.`
@@ -4060,7 +4057,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `report and the run log tables ZAIK_RUN and ZAIK_RUN_ITEM; a pasted copy of the report in ` &&
                                  `$TMP is moved there), the app deployer ZFAD_APP_DEPLOYER in $ZFAD. A project run creates ` &&
                                  `a missing tool first (P_KITUPD); an outdated one is only a warning - "Update kit" on the ` &&
-                                 `selection screen pulls it (#92 K40). Local objects: not transported, nothing of the installed ` &&
+                                 `selection screen pulls it. Local objects: not transported, nothing of the installed ` &&
                                  `projects depends on them; an uninstall of a project does not touch them. Reversible: ` &&
                                  `abapGit uninstall of the package (for $ZAIK it deletes the run log).`
       WHEN 'KIT_DESCRIPTOR' THEN `Warning: the kit's own descriptor could not be read, or a tool in it has no URL or no ` &&
