@@ -6411,12 +6411,14 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK package_exists( CONV #( lv_pack ) ) = abap_false.
       " a tree without recording (local root): a recording package in it makes abapGit refuse the
       " repository ("Mix of transportable and non-transportable packages", #150 K14) - no step
-      IF tree_recording( ) IS INITIAL.
+      " once the repository is registered abapGit no longer checks the tree (as before #150 on 2025:
+      " Core registered, two recording subpackages below it) - only before the registration
+      IF tree_recording( ) IS INITIAL AND repo_registered( CONV #( lv_repo ) ) = abap_false.
         add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
              i_devclass = CONV #( lv_repo ) i_error = abap_true
              i_info = |Subpackage of { lv_repo }: CTS demands change recording, but the tree below { p_all } | &&
-                      |records no changes - created with recording, abapGit would refuse the repository. Usually | &&
-                      |the name is still recorded as deleted in an open request: take it out (SE01), run again| ).
+                      |records no changes, and { lv_repo } is not registered yet - created now, abapGit would | &&
+                      |refuse to register the repository. Register it first (REPO_MISSING), then run again| ).
         CONTINUE.
       ENDIF.
       add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
