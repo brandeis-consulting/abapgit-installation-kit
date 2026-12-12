@@ -900,7 +900,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS system_release RETURNING VALUE(r) TYPE i.
     " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
     METHODS system_year RETURNING VALUE(r) TYPE string.
-    " packages of the descriptor that name other releases (key releases, #149)
+    " packages of the descriptor that name other releases (key stacks, #149)
     METHODS other_release_packages RETURNING VALUE(rt) TYPE string_table.
     " 'for SAP_BASIS 816 or higher' / 'for release 2025 only' - why a package does not fit this system
     METHODS release_reason IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -3900,10 +3900,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `excludes packages for newer releases. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay).`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
-                                 `releases of the installation descriptor) in the local abapGit settings (not transported, ` &&
+                                 `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
       WHEN 'RELEASE_OBJ'    THEN `Warning: objects in a package for another release (a newer one, or not listed in key ` &&
-                                 `releases of the installation descriptor) - they may not work here, but something may ` &&
+                                 `stacks of the installation descriptor) - they may not work here, but something may ` &&
                                  `still use them, so a run never deletes them. Delete them yourself if unused. Deliberate ` &&
                                  `go (SUBMIT, job): S_GO = RELEASE_OBJ - then CRITICAL: deleted via the abapGit API; ` &&
                                  `the deletion is recorded in P_TRKORR. Directory entries left behind in the ` &&
@@ -5731,11 +5731,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD other_release_packages.
-    " key releases of the descriptor (#149, Marcel: „pro Paket spezifiziert für welches Release es
+    " key stacks of the descriptor (#149, Marcel: „pro Paket spezifiziert für welches Release es
     " relevant ist. default alle. ansonsten pro release eine klare aussage“)
     DATA(lv_year) = system_year( ).
     CHECK lv_year IS NOT INITIAL.
-    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE releases IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE stacks IS NOT INITIAL.
       IF zcl_aik_descriptor=>relevant( i_package = ls_package-name i_year = lv_year ) = abap_false.
         APPEND to_upper( condense( ls_package-name ) ) TO rt.
       ENDIF.
@@ -5745,9 +5745,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD release_reason.
     READ TABLE zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( i_devclass ).
-    IF sy-subrc = 0 AND ls_package-releases IS NOT INITIAL.
-      r = |for release { concat_lines_of( table = ls_package-releases sep = `, ` ) } only (installation | &&
-          |descriptor, releases), this system is { system_year( ) }|.
+    IF sy-subrc = 0 AND ls_package-stacks IS NOT INITIAL.
+      r = |for { concat_lines_of( table = ls_package-stacks sep = `, ` ) } only (installation | &&
+          |descriptor, stacks), this system is { system_year( ) }|.
     ELSE.
       r = |for SAP_BASIS { required_release( i_devclass ) } or higher, this system has { system_release( ) }|.
     ENDIF.
