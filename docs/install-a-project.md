@@ -145,7 +145,7 @@ job.
 At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this client:
 the last real installation per entry repository in the [run log](#run-log), without the ones a later uninstall
 removed and the ones whose root package is gone. Columns: project (the entry repository's name), state, entry
-repository, root package, the installed version, the version on GitHub (descriptor key `version`, read once when
+repository, root package, the installed version with the branch and commit it was installed from (e.g. `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version`, read once when
 the screen opens, about 5 seconds at most for all projects) and the last real run. A private repository (SM59
 destination) is not read for the list.
 

@@ -42,6 +42,7 @@ value `"2023"` of `packages[].stacks`; use 0.2.0 there if you need a tested vers
 ! A pull of objects locked in another open request stops with a red row that names the request (was: a dump in
   abapGit)
 + `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear it
++ "Installed projects" shows the branch and commit next to the installed version; the run log keeps them
 
 ## v0.2.0 (Beta) – 2026-12-10
 
