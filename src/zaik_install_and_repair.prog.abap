@@ -700,6 +700,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS run.
     " one run per system: lock E_TABLE on the report name (empty = locked, else the holder)
     METHODS lock_run RETURNING VALUE(r) TYPE string.
+    METHODS stale_holder RETURNING VALUE(r) TYPE string.
     METHODS unlock_run.
 
   PRIVATE SECTION.
@@ -2546,9 +2547,15 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     IF lv_holder IS NOT INITIAL.
+      " a job that died without releasing the lock (system restart, #150 K16): named, nothing removed
+      DATA(lv_dead_holder) = stale_holder( ).
       add( i_prio = 0 i_kind = c_install i_category = 'KIT_RUNNING' i_object = 'PROG' i_name = CONV #( c_kit )
-           i_info = |Another run of { c_kit } is active ({ lv_holder }): two runs at once disturb each other - | &&
-                    |nothing checked or changed; start again when it has ended (SM37 job, SM12 lock E_TABLE)| ).
+           i_info = COND #( WHEN lv_dead_holder IS NOT INITIAL
+                            THEN |The lock of { c_kit } is held ({ lv_holder }), but { lv_dead_holder } - | &&
+                                 |probably ended by a system restart. Nothing checked or changed. Check the job in | &&
+                                 |SM37 ("Check status"), delete the lock E_TABLE { c_kit } in SM12, start again|
+                            ELSE |Another run of { c_kit } is active ({ lv_holder }): two runs at once disturb each other - | &&
+                                 |nothing checked or changed; start again when it has ended (SM37 job, SM12 lock E_TABLE)| ) ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
@@ -11037,6 +11044,54 @@ CLASS lcl_kit IMPLEMENTATION.
     r = SWITCH #( sy-subrc WHEN 0 THEN ``
                            WHEN 1 THEN |user { sy-msgv1 }|
                            ELSE |lock server not reached, rc { sy-subrc }| ).
+  ENDMETHOD.
+
+
+  METHOD stale_holder.
+    " the lock is held: is the run behind it still alive? Only judged when every open run log head
+    " (no end time, not this run) belongs to a background job and none of these jobs runs: status not
+    " R in TBTCO, or R without its work process on its server (a restart leaves R, #150 K16).
+    " Dialog runs cannot be judged - then empty (the lock counts as active)
+    SELECT run_id, job_name, job_count FROM zaik_run
+      WHERE finished_at IS INITIAL AND run_id <> @mv_run_id
+      INTO TABLE @DATA(lt_open).
+    CHECK lt_open IS NOT INITIAL.
+    DATA lt_dead TYPE string_table.
+    DATA lt_wp   TYPE STANDARD TABLE OF wpinfo WITH EMPTY KEY.
+    LOOP AT lt_open INTO DATA(ls_open).
+      IF ls_open-job_name IS INITIAL OR ls_open-job_count IS INITIAL.
+        CLEAR r.
+        RETURN.
+      ENDIF.
+      SELECT SINGLE status, wpprocid, btcsysreax FROM tbtco
+        WHERE jobname = @ls_open-job_name AND jobcount = @ls_open-job_count
+        INTO @DATA(ls_job).
+      IF sy-subrc = 0 AND ls_job-status = 'R'.
+        CLEAR lt_wp.
+        CALL FUNCTION 'TH_WPINFO'
+          EXPORTING
+            srvname = CONV msxxlist-name( ls_job-btcsysreax )
+          TABLES
+            wplist  = lt_wp
+          EXCEPTIONS
+            OTHERS  = 1.
+        IF sy-subrc <> 0 OR lt_wp IS INITIAL.
+          " server not reached: cannot judge
+          CLEAR r.
+          RETURN.
+        ENDIF.
+        IF line_exists( lt_wp[ wp_pid = condense( CONV string( ls_job-wpprocid ) ) ] ).
+          CLEAR r.
+          RETURN.      " alive
+        ENDIF.
+        APPEND |job { ls_open-job_name } ({ ls_open-job_count }) shows "active" without a work process| TO lt_dead.
+      ELSE.
+        APPEND |job { ls_open-job_name } ({ ls_open-job_count }) is not running| &&
+               |{ COND string( WHEN sy-subrc = 0 THEN | (status { ls_job-status })| ) }| TO lt_dead.
+      ENDIF.
+      CLEAR ls_job.
+    ENDLOOP.
+    r = concat_lines_of( table = lt_dead sep = `, ` ).
   ENDMETHOD.
 
 
