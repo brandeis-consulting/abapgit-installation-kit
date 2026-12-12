@@ -1650,9 +1650,8 @@ CLASS lcl_kit IMPLEMENTATION.
         p_exclude = lt_exclude.
     SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_cccoractiv).
     DATA(lv_cust_rec) = xsdbool( lv_cccoractiv = '1' ).
-    IF lv_cust_rec = abap_false.
-      CLEAR p_rltrk.    " a value kept from another client or session would be recorded for nothing
-    ENDIF.
+    " no automatic recording: an entered request is still used (role_request_problem) - never cleared
+    " here, this event also runs for a SUBMIT or a job
     LOOP AT SCREEN INTO DATA(ls_screen).
       IF lv_ready = abap_false AND ls_screen-input = 1 AND ls_screen-name <> 'P_URL' AND ls_screen-name <> 'B_LOAD'
          AND ls_screen-name <> 'B_KITUPD' AND ls_screen-name <> 'B_KITRES' AND ls_screen-group1 <> 'GIT'.
