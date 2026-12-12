@@ -216,7 +216,7 @@ function writeObjects(args) {
     const o = { type: 'DEVC', name: p.name };
     if (p.description !== undefined) o.description = p.description;
     if (p.parent !== undefined) o.package = p.parent;
-    // abapCloud / standardAbap as in the descriptor - it was ignored before (#92 K73)
+    // AC / NAC (or the older abapCloud / standardAbap) as in the descriptor
     if (p.languageVersion !== undefined) o.abapLanguageVersion = p.languageVersion;
     if (p.abapLanguageVersion !== undefined) o.abapLanguageVersion = p.abapLanguageVersion;
     return o;

@@ -288,7 +288,7 @@ class Repo {
   }
 
   // installer/installation-descriptor.json (abapGit Installation Kit): packages[] with
-  // name, parent and languageVersion ("abapCloud" / "standardAbap"). Optional.
+  // name, parent and languageVersion ("AC" / "NAC", older "abapCloud" / "standardAbap"). Optional.
   loadDescriptor(file) {
     this.descriptorPackages = new Map();
     this.descriptorFile = null;
@@ -402,7 +402,7 @@ class Repo {
       seen.add(p);
       const dlv = this.descriptorLanguageVersion(p);
       if (dlv) {
-        return { lv: dlv === 'abapCloud' ? 'cloud' : 'standard', source: `installation descriptor, package ${p}${p === pkg ? '' : ` (parent of ${pkg})`}` };
+        return { lv: ['abapCloud', 'AC', 'ac'].includes(dlv) ? 'cloud' : 'standard', source: `installation descriptor, package ${p}${p === pkg ? '' : ` (parent of ${pkg})`}` };
       }
     }
     let cloud = 0; let standard = 0;
@@ -460,7 +460,7 @@ function ddlsSourceType(src) {
   return 'W';
 }
 
-// "cloud" / "standard" (aliases: descriptor wording "abapCloud" / "standardAbap")
+// "cloud" / "standard" (aliases: descriptor wording "AC" / "NAC", older "abapCloud" / "standardAbap")
 // or a raw value; returns the type-specific XML value.
 function lvValue(lv, cloudVal, standardVal) {
   if (lv === undefined || lv === null) return undefined;
@@ -472,8 +472,8 @@ function lvValue(lv, cloudVal, standardVal) {
 // Normalised kind of a JSON or raw value: 'cloud' | 'standard' | null (other raw value).
 function lvKind(lv) {
   const s = String(lv ?? '');
-  if (['cloud', 'abapCloud', '5'].includes(s)) return 'cloud';
-  if (['standard', 'standardAbap', 'X'].includes(s)) return 'standard';
+  if (['cloud', 'abapCloud', 'AC', 'ac', '5'].includes(s)) return 'cloud';
+  if (['standard', 'standardAbap', 'NAC', 'nac', 'X'].includes(s)) return 'standard';
   return null;
 }
 
@@ -1544,7 +1544,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       o = { ...o, description: descText };
     }
     // the top package of a new repository: no parent given or listed and no package.devc.xml in the
-    // starting folder yet - it becomes the starting folder's package (#92 K73, aik-ux-test-base)
+    // starting folder yet - it becomes the starting folder's package
     const topFree = !existing && !o.parentPackage && !o.package && !repo.descriptorPackages.get(name)?.parent
       && !fs.existsSync(path.join(repo.srcRoot, 'package.devc.xml'));
     if (existing) dir = existing.dir;
@@ -1581,7 +1581,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
         lv = repo.descriptorLanguageVersion(p);
         if (lv) break;
       }
-      if (lv === 'abapCloud') o = { ...o, xml: { ...(o.xml || {}), DEVC: { ...(o.xml?.DEVC || {}), PACKKIND: '5' } } };
+      if (['abapCloud', 'AC', 'ac'].includes(lv)) o = { ...o, xml: { ...(o.xml || {}), DEVC: { ...(o.xml?.DEVC || {}), PACKKIND: '5' } } };
     }
   } else {
     if (existing) {
@@ -1748,7 +1748,7 @@ function selftestNewTypes(tmp, repo, log, verbose) {
   const descrFile = path.join(tmp, 'installer', 'installation-descriptor.json');
   const descr = fs.existsSync(descrFile) ? JSON.parse(fs.readFileSync(descrFile, 'utf8').replace(/^﻿/, '')) : { schemaVersion: 1 };
   descr.packages = [...(descr.packages || []),
-    { name: C, parent: root, languageVersion: 'abapCloud' }, { name: S, parent: root, languageVersion: 'standardAbap' }, { name: D, parent: root }];
+    { name: C, parent: root, languageVersion: 'AC' }, { name: S, parent: root, languageVersion: 'NAC' }, { name: D, parent: root }];
   fs.mkdirSync(path.dirname(descrFile), { recursive: true });
   fs.writeFileSync(descrFile, JSON.stringify(descr, null, 1));
   repo.loadDescriptor();
@@ -1768,7 +1768,7 @@ function selftestNewTypes(tmp, repo, log, verbose) {
   // b) descriptor: ABAP Cloud / standard
   run([{ ...clas('ZCL_AGF_ST_C'), package: C }, { ...tabl('ZAGF_ST_TC'), package: C }, { ...srvb('ZUI_AGF_ST_C_O4'), package: C },
     { ...srvb('ZAPI_AGF_ST_C_O4', { bindingType: 'odataV4WebApi', published: false }), package: C }]);
-  check('descriptor abapCloud -> CLAS UNICODE 5', xmlOf('CLAS', 'ZCL_AGF_ST_C')?.VSEOCLASS?.UNICODE === '5');
+  check('descriptor AC -> CLAS UNICODE 5', xmlOf('CLAS', 'ZCL_AGF_ST_C')?.VSEOCLASS?.UNICODE === '5');
   check('descriptor abapCloud -> TABL DD02V + TABL_EXTRAS 5', xmlOf('TABL', 'ZAGF_ST_TC')?.DD02V?.ABAP_LANGUAGE_VERSION === '5' && xmlOf('TABL', 'ZAGF_ST_TC')?.TABL_EXTRAS?.ABAP_LANGUAGE_VERSION === '5');
   check('descriptor abapCloud -> SRVB METADATA 5', xmlOf('SRVB', 'ZUI_AGF_ST_C_O4')?.SRVB?.METADATA?.ABAP_LANGU_VERSION === '5');
   run([{ ...clas('ZCL_AGF_ST_S'), package: S }, { ...tabl('ZAGF_ST_TS'), package: S }, { ...srvb('ZUI_AGF_ST_S_O4'), package: S }]);
