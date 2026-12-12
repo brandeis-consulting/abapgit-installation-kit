@@ -10,7 +10,9 @@ now: empty, half installed, an older version, or broken by an earlier attempt.
 
 - An on-premise or private cloud ABAP system (0.3.0 Beta is tested on the SAP S/4HANA 2025 developer trial only;
   SAP S/4HANA 2023 is not tested in this beta).
-- The [abapGit developer version](abapgit-developer-version.md), once per system.
+- The [abapGit developer version](abapgit-developer-version.md), once per system. The standalone report
+  `ZABAPGIT_STANDALONE` alone is not enough: the kit then stops with "abapGit developer version missing" (row
+  `ABAPGIT_ABSENT`).
 - The kit: the abapGit repository `https://github.com/brandeis-consulting/abapgit-installation-kit` in the local
   package `$ZAIK` – see the [quickstart](../README.md#quickstart-install-a-project). It brings the reports
   `ZAIK_INSTALL_AND_REPAIR` and `ZAIK_REGRESSION`, the classes `ZCL_AIK_ABAPGIT`, `ZCL_AIK_DESCRIPTOR` and
@@ -138,9 +140,11 @@ what happens, whether it is critical, reversible and transported.
    repository with its state (installed with N objects / not installed). Required ones are always installed;
    installed optional ones are checked (an unchecked one stays as it is and is not updated); check the other
    optional ones you want (e.g. demos). For a private repository the field **Private repo: SM59 destination**
-   appears below the URL when the descriptor cannot be read without it ([one-time setup](private-repositories.md)).
+   appears below the URL when the descriptor cannot be read without it ([one-time setup](private-repositories.md)):
+   enter the destination and press **Load** again.
 2. **Project – Root package (all below):** for a new installation, the root package you created. For an installed
-   project the kit proposes the root it is installed below. The run stops before anything is changed when the
+   project (update, repair, uninstall) the kit proposes the root it is installed below; you can also leave the
+   field empty, the run then finds that root itself. The run stops before anything is changed when the
    root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), or is local (`$...`)
    while a request is set (`ROOT_LOCAL`). Repository packages installed below another root are named with a
    warning (`ROOT_PARENTS`): a real run with a go moves them below the chosen root (`PKG_REPARENT`, critical).
@@ -151,7 +155,10 @@ what happens, whether it is critical, reversible and transported.
    state. Not in a request: the direct table changes (see
    [Authorizations](#authorizations-of-the-installing-user)), deleted jobs and logs, the business catalog, the user
    assignment and the cleanup of the whole system's gateway cache (below, after the critical steps). A real run
-   without a request stops when the project's packages record changes (`NO_REQUEST`).
+   without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
+   packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
+   a local `$` package records none), and a test run without a request warns with `NO_REQUEST` and names the
+   package.
 5. **Fiori apps – deploy up to level:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
    Basis or My user, the field **Customizing request for roles** appears in a client that records customizing
@@ -499,7 +506,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | --- | --- | --- |
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
-| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. Empty on a re-run or uninstall: the kit finds the root the project is installed below |
+| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none. On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
 | `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed). An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_TEST` | Test run | Changes nothing except the run log (default) |

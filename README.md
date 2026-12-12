@@ -11,8 +11,8 @@ endorsed by SAP SE or the abapGit project.
 ## Quickstart: install a project
 
 Requirements: an on-premise or private cloud ABAP system with the
-[abapGit developer version](docs/abapgit-developer-version.md) (`ZABAPGIT`, not only `ZABAPGIT_STANDALONE`), and a
-project that ships an installation descriptor, e.g. the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc).
+[abapGit developer version](docs/abapgit-developer-version.md) (`ZABAPGIT`, not only `ZABAPGIT_STANDALONE`: with
+the standalone version alone the kit stops with "abapGit developer version missing"), and a project that ships an installation descriptor, e.g. the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc).
 
 1. **Install the kit:** `ZABAPGIT` → *New Online* → URL `https://github.com/brandeis-consulting/abapgit-installation-kit`,
    new local package `$ZAIK`, branch `main` → *Clone online repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR`

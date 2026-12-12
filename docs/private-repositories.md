@@ -22,7 +22,8 @@ Set up once per system:
    - The connection test should answer HTTP 200 (or 301).
 3. **Run the kit** with the destination in **Private repo: SM59 destination** (`P_GITDST`), in dialog or as a job.
    The field sits right below the URL; it appears when the descriptor of the entry repository cannot be read
-   without it (or when it is filled).
+   without it (or when it is filled). Enter the destination and press **Load** again: until then the other fields
+   stay read-only.
 
 What the kit does with it:
 
