@@ -32,6 +32,13 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
   names every object that breaks (`UNINST_IGNORED`)
 ! A test run without root package no longer dumps (`DBSQL_STMNT_TOO_LARGE`)
+* `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
+! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
+  non-transportable packages": the kit registers the repository first and creates subpackages that CTS wants with
+  recording after it (`PKG_RECORD`)
+! A pull of objects locked in another open request stops with a red row that names the request (was: a dump in
+  abapGit)
++ `KIT_RUNNING` names a background run that died without releasing the kit's lock (system restart) and how to clear it
 
 ## v0.2.0 (Beta) – 2026-12-10
 

@@ -87,6 +87,14 @@ the same run again.
 A dialog step has a time limit (often 10 minutes). If a long run hits it, start the kit again with the same
 entries: the next run completes what the stopped one left (inactive objects, a repository not fully pulled) and
 says so (`RUN_STALE`). Only one run of the kit is active per system: a second one stops at once (`KIT_RUNNING`).
+A project with `references[]` runs the referenced project's kit run inside its own; that run is part of it and does
+not stop. After a system restart the lock of a background run can outlive its job: when no open run's job is still
+running, `KIT_RUNNING` says so – check the job in SM37 (**Check status**), delete the lock `E_TABLE`
+`ZAIK_INSTALL_AND_REPAIR` in SM12 and start again. The kit never deletes the lock itself.
+
+A pull stops before it starts, with a red row, when objects of the repository are locked in another open request
+than yours (also objects deleted there, e.g. by an earlier uninstall): enter that request as `P_TRKORR`, or release
+it in SE09.
 
 The line **Last run** in the kit block shows the newest run of the kit in this client and its verdict (Enter
 refreshes it); **Show result** opens its result list from the [run log](#run-log), also for a run in a background
@@ -185,7 +193,9 @@ mode Uninstall.
     compress a request with duplicate entries first.
   - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
   - **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
-    types): uninstall the other project first, then this one; install them again in the reverse order. A
+    types; also users of those users, up to three steps): uninstall the other project first, then this one; install
+    them again in the reverse order. The list comes from SAP's where-used index: an object the index does not know
+    is missing from it (rebuild the index with report `SAPRSEQB`). A
     deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job). With that go the uninstall goes on and a warning row `UNINST_IGNORED` names every object
     outside the project that uses it: those objects break (they cannot be activated until the project is installed
     again). Use it only when you may not change them and will reinstall the project.
