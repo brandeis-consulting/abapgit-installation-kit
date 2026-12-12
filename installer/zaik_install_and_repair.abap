@@ -229,6 +229,9 @@
 *&                job) they are deleted via the abapGit API (dependency
 *&                order), the empty package stays; the folder is
 *&                excluded (REPO_RELEASE)
+*&  NO_AUTH_DEV   real run without S_DEVELOP 02 for the root package:
+*&                stops before any change (test run: names it); direct
+*&                table steps need S_TABU_DIS 02, group SS, as well
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted (Kit 0.3)
@@ -1085,6 +1088,12 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the entry repository is at the state the descriptor was read from: no open registration,
     "! branch switch or pull of it in this run (#111)
     METHODS entry_current RETURNING VALUE(r) TYPE abap_bool.
+    "! NO_AUTH_DEV: the user may change the root package (S_DEVELOP 02) - checked before a real run
+    METHODS developer_allowed RETURNING VALUE(r) TYPE abap_bool.
+    "! NO_AUTH_DEV: direct changes of SAP tables (TADIR, DD02L, DDDDLSRC, object tables) need
+    "! S_TABU_DIS 02 for table class SS
+    METHODS direct_tables_allowed RETURNING VALUE(r) TYPE abap_bool.
+    METHODS direct_table_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
     METHODS tool_old_package IMPORTING is_tool TYPE zcl_aik_descriptor=>ty_repository RETURNING VALUE(r) TYPE devclass.
@@ -2589,6 +2598,25 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
+    " authorization gate (Marcel, 2026-12-12: „Prüftor bauen“): the kit has no authorization object of
+    " its own - a real run needs the developer authorization for the root package; a test run says so
+    IF p_all IS NOT INITIAL AND developer_allowed( ) = abap_false.
+      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
+           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
+           i_info = |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package { p_all }: | &&
+                    |{ COND string( WHEN p_test = abap_true THEN `a real run would stop here` ELSE `nothing checked or changed` ) }. | &&
+                    |Ask your role administration for it|
+           ).
+      IF p_test = abap_false.
+        add_summary( ).
+        save( ).
+        unlock_run( ).
+        IF p_nodisp = abap_false.
+          display( ).
+        ENDIF.
+        RETURN.
+      ENDIF.
+    ENDIF.
     " the lock is ours, so no other run is active: a run log head without end time belongs to a run
     " a dump or a cancel ended - marked as stopped, with a row that says so (#92 K33)
     DATA(lv_stale) = zcl_aik_run_log=>close_stale( i_keep = mv_run_id i_parent = p_parent ).
@@ -3793,6 +3821,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `what it left like any repair: inactive objects are activated, a repository whose files ` &&
                                  `still differ from GitHub is pulled again, missing steps run (#92 K66: no background ` &&
                                  `job from the screen - a stopped run is repaired by the next one).`
+      WHEN 'NO_AUTH_DEV'    THEN `Stop: the kit has no authorization object of its own. A real run needs S_DEVELOP ` &&
+                                 `(activity 02, object type DEVC) for the root package; steps that change SAP tables ` &&
+                                 `directly where SAP has no API (TADIR deletion flags and ghost entries, DD02L/DDDDLSRC ` &&
+                                 `language version, object tables of drafts) additionally need S_TABU_DIS (activity 02, ` &&
+                                 `table authorization group SS). A test run names the missing authorization. Nothing ` &&
+                                 `is changed without it; ask your role administration.`
       WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock on ZAIK_INSTALL_AND_REPAIR ` &&
                                  `(SM12: table RSTABLE) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
@@ -7830,6 +7864,8 @@ CLASS lcl_kit IMPLEMENTATION.
           WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
           INTO @DATA(lv_content).
         CHECK lv_content = 0.
+        " deleting packages removes TADIR entries directly: authorization gate
+        CHECK direct_tables_allowed( ) = abap_true.
         DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
         CHECK package_exists( ls_recording-devclass ) = abap_false.
         lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
@@ -7878,6 +7914,33 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING ls_repo-package lv_branch CHANGING lv_error.
     r = COND #( WHEN lv_error IS INITIAL THEN |Switched to branch { lv_branch }|
                 ELSE fail( |ERROR: { lv_error }| ) ).
+  ENDMETHOD.
+
+
+  METHOD developer_allowed.
+    AUTHORITY-CHECK OBJECT 'S_DEVELOP'
+      ID 'DEVCLASS' FIELD p_all
+      ID 'OBJTYPE'  FIELD 'DEVC'
+      ID 'OBJNAME'  FIELD p_all
+      ID 'P_GROUP'  DUMMY
+      ID 'ACTVT'    FIELD '02'.
+    r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD direct_tables_allowed.
+    AUTHORITY-CHECK OBJECT 'S_TABU_DIS'
+      ID 'ACTVT'     FIELD '02'
+      ID 'DICBERCLS' FIELD 'SS'.
+    r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD direct_table_step.
+    " steps that change SAP tables directly where SAP has no API (TADIR, DD02L, DDDDLSRC, object tables)
+    r = xsdbool( i_category = 'TADIR_DELFLAG' OR i_category = 'RELEASE_OBJ' OR i_category = 'UNINST_OBJ'
+              OR i_category = 'UNINST_PKG' OR i_category = 'PKG_OBSOLETE' OR i_category = 'DRAFT_NOTADIR'
+              OR i_category = 'G4BA_NOHASH' OR i_category = 'LANG_DASH' ).
   ENDMETHOD.
 
 
@@ -8472,6 +8535,14 @@ CLASS lcl_kit IMPLEMENTATION.
     " only chosen steps run: critical ones with an explicit go (P_FULL, click, S_GO), safe ones with
     " P_SAFE or P_FULL. The test run still shows what they would do, so the go can be given on
     " the basis of the test run and EXPLAIN
+    " direct table changes only with S_TABU_DIS (authorization gate, Marcel 2026-12-12)
+    IF i_test = abap_false AND direct_table_step( cs_issue-category ) = abap_true
+       AND direct_tables_allowed( ) = abap_false.
+      cs_issue-result = |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02, | &&
+                        |table authorization group SS) - not run. Ask your role administration for it|.
+      cs_issue-status = c_failed.
+      RETURN.
+    ENDIF.
     IF i_test = abap_false AND may_execute( cs_issue-category ) = abap_false.
       cs_issue-result = COND #( WHEN is_critical( cs_issue-category ) = abap_true
                                 THEN |GO NEEDED: critical - read EXPLAIN, then click the row, choose "Run all steps" (P_FULL) or set S_GO { cs_issue-category }|
