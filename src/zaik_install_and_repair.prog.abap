@@ -231,7 +231,8 @@
 *&                excluded (REPO_RELEASE)
 *&  NO_AUTH_DEV   real run without S_DEVELOP 02 for the root package:
 *&                stops before any change (test run: names it); direct
-*&                table steps need S_TABU_DIS 02, group SS, as well
+*&                table steps need S_TABU_DIS 02 for the tables' groups
+*&                (TADIR STRW, others &NC&) as well
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted (Kit 0.3)
@@ -2598,25 +2599,6 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
-    " authorization gate (Marcel, 2026-12-12: „Prüftor bauen“): the kit has no authorization object of
-    " its own - a real run needs the developer authorization for the root package; a test run says so
-    IF p_all IS NOT INITIAL AND developer_allowed( ) = abap_false.
-      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
-           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
-           i_info = |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package { p_all }: | &&
-                    |{ COND string( WHEN p_test = abap_true THEN `a real run would stop here` ELSE `nothing checked or changed` ) }. | &&
-                    |Ask your role administration for it|
-           ).
-      IF p_test = abap_false.
-        add_summary( ).
-        save( ).
-        unlock_run( ).
-        IF p_nodisp = abap_false.
-          display( ).
-        ENDIF.
-        RETURN.
-      ENDIF.
-    ENDIF.
     " the lock is ours, so no other run is active: a run log head without end time belongs to a run
     " a dump or a cancel ended - marked as stopped, with a row that says so (#92 K33)
     DATA(lv_stale) = zcl_aik_run_log=>close_stale( i_keep = mv_run_id i_parent = p_parent ).
@@ -2707,6 +2689,30 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " role and business catalog are proposed here only when no screen proposed them
     apply_defaults( xsdbool( gv_desc_url IS INITIAL ) ).
+    " authorization gate (owner's decision 2026-12-12): the kit has no authorization object of its own -
+    " a real run needs the developer authorization for the root package; a test run names it. Checked
+    " here, where P_ALL is known also for a SUBMIT or job without it (installed root, quality G1); before
+    " this line only kit-owned or $TMP objects change (kit update, abapGit user exit)
+    IF p_all IS INITIAL OR developer_allowed( ) = abap_false.
+      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
+           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
+           i_info = COND #( WHEN p_all IS INITIAL
+                            THEN |No root package: the authorization for it cannot be checked - | &&
+                                 |{ COND string( WHEN p_test = abap_true THEN `a real run would stop here`
+                                                 ELSE `nothing checked or changed` ) }. Enter the root package|
+                            ELSE |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package | &&
+                                 |{ p_all }: { COND string( WHEN p_test = abap_true THEN `a real run would stop here`
+                                                         ELSE `nothing checked or changed` ) }. | &&
+                                 |Ask your role administration for it| ) ).
+      IF p_test = abap_false.
+        add_summary( ).
+        save( ).
+        IF p_nodisp = abap_false.
+          display( ).
+        ENDIF.
+        RETURN.
+      ENDIF.
+    ENDIF.
     " root package only now known (from the descriptor): count again - nothing has changed yet
     IF mv_obj_start = 0.
       mv_obj_start = count_objects( ).
@@ -3819,14 +3825,16 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `dialog step (TIME_OUT), a short dump (ST22) or a cancel. This run holds the kit's lock, ` &&
                                  `so that run no longer runs: its row in ZAIK_RUN is marked as stopped. This run completes ` &&
                                  `what it left like any repair: inactive objects are activated, a repository whose files ` &&
-                                 `still differ from GitHub is pulled again, missing steps run (#92 K66: no background ` &&
-                                 `job from the screen - a stopped run is repaired by the next one).`
+                                 `still differ from GitHub is pulled again, missing steps run (no background job from ` &&
+                                 `the screen - a stopped run is repaired by the next one).`
       WHEN 'NO_AUTH_DEV'    THEN `Stop: the kit has no authorization object of its own. A real run needs S_DEVELOP ` &&
                                  `(activity 02, object type DEVC) for the root package; steps that change SAP tables ` &&
                                  `directly where SAP has no API (TADIR deletion flags and ghost entries, DD02L/DDDDLSRC ` &&
                                  `language version, object tables of drafts) additionally need S_TABU_DIS (activity 02, ` &&
-                                 `table authorization group SS). A test run names the missing authorization. Nothing ` &&
-                                 `is changed without it; ask your role administration.`
+                                 `the tables' authorization groups: STRW for TADIR, &NC& for tables without group). A ` &&
+                                 `test run names the missing authorization. Nothing is changed without it; ask your ` &&
+                                 `role administration. Not checked: the kit update (local package $ZAIK) and the abapGit ` &&
+                                 `user exit for private repositories (local class in $TMP).`
       WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock on ZAIK_INSTALL_AND_REPAIR ` &&
                                  `(SM12: table RSTABLE) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
                                  `stopped before any check. Start it again when the other run has ended; a lock left by an ` &&
@@ -7865,7 +7873,11 @@ CLASS lcl_kit IMPLEMENTATION.
           INTO @DATA(lv_content).
         CHECK lv_content = 0.
         " deleting packages removes TADIR entries directly: authorization gate
-        CHECK direct_tables_allowed( ) = abap_true.
+        IF direct_tables_allowed( ) = abap_false.
+          lv_error = |{ lv_error } - NO_AUTH_DEV: deleting the empty recording package { ls_recording-devclass } | &&
+                     |needs S_TABU_DIS (activity 02, groups STRW and &NC&)|.
+          EXIT.
+        ENDIF.
         DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
         CHECK package_exists( ls_recording-devclass ) = abap_false.
         lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
@@ -7929,10 +7941,26 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD direct_tables_allowed.
-    AUTHORITY-CHECK OBJECT 'S_TABU_DIS'
-      ID 'ACTVT'     FIELD '02'
-      ID 'DICBERCLS' FIELD 'SS'.
-    r = xsdbool( sy-subrc = 0 ).
+    " the groups of the tables the kit writes (TDDAT): TADIR STRW; DD02L, DDDDLSRC and object tables
+    " have none (&NC&). Checked on 2025; read again for the customer's system
+    DATA lr_groups TYPE RANGE OF tddat-cclass.
+    SELECT 'I' AS sign, 'EQ' AS option, cclass AS low FROM tddat
+      WHERE tabname IN ('TADIR', 'DD02L', 'DDDDLSRC') AND cclass <> @space
+      INTO CORRESPONDING FIELDS OF TABLE @lr_groups.
+    DATA lt_groups TYPE SORTED TABLE OF tddat-cclass WITH UNIQUE KEY table_line.
+    lt_groups = VALUE #( FOR ls_g IN lr_groups ( ls_g-low ) ).
+    " a table without group counts as &NC& - DD02L and DDDDLSRC have none
+    INSERT CONV tddat-cclass( '&NC&' ) INTO TABLE lt_groups.
+    r = abap_true.
+    LOOP AT lt_groups INTO DATA(lv_group).
+      AUTHORITY-CHECK OBJECT 'S_TABU_DIS'
+        ID 'ACTVT'     FIELD '02'
+        ID 'DICBERCLS' FIELD lv_group.
+      IF sy-subrc <> 0.
+        r = abap_false.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -8535,19 +8563,21 @@ CLASS lcl_kit IMPLEMENTATION.
     " only chosen steps run: critical ones with an explicit go (P_FULL, click, S_GO), safe ones with
     " P_SAFE or P_FULL. The test run still shows what they would do, so the go can be given on
     " the basis of the test run and EXPLAIN
-    " direct table changes only with S_TABU_DIS (authorization gate, Marcel 2026-12-12)
-    IF i_test = abap_false AND direct_table_step( cs_issue-category ) = abap_true
-       AND direct_tables_allowed( ) = abap_false.
-      cs_issue-result = |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02, | &&
-                        |table authorization group SS) - not run. Ask your role administration for it|.
-      cs_issue-status = c_failed.
-      RETURN.
-    ENDIF.
     IF i_test = abap_false AND may_execute( cs_issue-category ) = abap_false.
       cs_issue-result = COND #( WHEN is_critical( cs_issue-category ) = abap_true
                                 THEN |GO NEEDED: critical - read EXPLAIN, then click the row, choose "Run all steps" (P_FULL) or set S_GO { cs_issue-category }|
                                 ELSE |NOT SELECTED: choose "Run safe steps" or "Run all steps", or click the row| ).
       cs_issue-status = c_open.
+      RETURN.
+    ENDIF.
+    " direct table changes only with S_TABU_DIS for the tables' authorization groups (authorization
+    " gate); after the selection, so an unselected step stays NOT SELECTED; the test run names it too
+    IF direct_table_step( cs_issue-category ) = abap_true AND direct_tables_allowed( ) = abap_false.
+      cs_issue-result = |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02, | &&
+                        |table authorization groups STRW for TADIR and &NC& for DD02L/DDDDLSRC and object tables) - | &&
+                        |{ COND string( WHEN i_test = abap_true THEN `a real run would not run it` ELSE `not run` ) }. | &&
+                        |Ask your role administration for it|.
+      cs_issue-status = c_failed.
       RETURN.
     ENDIF.
     " a progress message per step in a dialog run: shows what runs and, as a GUI roundtrip, resets

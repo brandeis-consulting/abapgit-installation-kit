@@ -426,9 +426,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         r = |package { ls_package-name }: languageVersion '{ ls_package-language_version }' - expected AC or NAC|.
         RETURN.
       ENDIF.
-      " stacks (#149, Marcel 2026-12-12: „2023, 2025, BTP ABAP, public cloud s4“, then „2023 2025 BTP
-      " S4PUBLIC?“, final: „Oder 2023, 2025, Cloud – BTP und public cloud sind ja der gleiche Stack“): the
-      " year of the ABAP release of an on-premise or private cloud system (S/4HANA incl. Private Cloud
+      " stacks: the year of the ABAP release of an on-premise or private cloud system (S/4HANA incl. Private Cloud
       " Edition, BW/4HANA, ABAP Platform) or CLOUD (SAP BTP, ABAP environment and SAP S/4HANA Cloud Public
       " Edition); case does not matter. A NAC package (Standard ABAP) never goes to CLOUD
       LOOP AT ls_package-stacks INTO DATA(lv_stack).
