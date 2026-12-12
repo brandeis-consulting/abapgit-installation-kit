@@ -4601,6 +4601,28 @@ CLASS lcl_kit IMPLEMENTATION.
                       devclass   = ls_object-devclass
                       descriptor = ls_result ) TO mt_descriptors.
     ENDLOOP.
+    " an app on a service binding outside the project (e.g. an SAP demo service in a foreign package)
+    " whose UI the project delivers: it belongs to the package of its BSP application
+    LOOP AT zcl_aik_descriptor=>gs-apps INTO DATA(ls_foreign_app)
+         WHERE launchpad_app-bsp IS NOT INITIAL.
+      CHECK NOT line_exists( mt_descriptors[ object = 'SRVB' obj_name = CONV #( ls_foreign_app-service_binding ) ] ).
+      SELECT SINGLE devclass FROM tadir
+        WHERE pgmid = 'R3TR' AND object = 'WAPA' AND obj_name = @ls_foreign_app-launchpad_app-bsp
+          AND devclass IN @lr_tree AND delflag = @space
+        INTO @DATA(lv_bsp_package).
+      CHECK sy-subrc = 0.
+      SELECT SINGLE @abap_true FROM tadir
+        WHERE pgmid = 'R3TR' AND object = 'SRVB' AND obj_name = @ls_foreign_app-service_binding AND delflag = @space
+        INTO @DATA(lv_binding_exists).
+      CHECK sy-subrc = 0 AND lv_binding_exists = abap_true.
+      CLEAR ls_result.
+      MOVE-CORRESPONDING ls_foreign_app-launchpad_app TO ls_result-launchpad_app EXPANDING NESTED TABLES.
+      MOVE-CORRESPONDING ls_foreign_app-su24 TO ls_result-su24 EXPANDING NESTED TABLES.
+      APPEND VALUE #( object     = 'SRVB'
+                      obj_name   = CONV #( ls_foreign_app-service_binding )
+                      devclass   = lv_bsp_package
+                      descriptor = ls_result ) TO mt_descriptors.
+    ENDLOOP.
   ENDMETHOD.
 
 
