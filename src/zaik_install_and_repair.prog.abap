@@ -5839,7 +5839,10 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
       APPEND VALUE #( devclass = ls_package-name
                       " ROOT = the chosen root; the descriptor rejects the default root's name (#92 K54)
-                      parentcl = COND #( WHEN ls_package-parent = `ROOT` THEN p_all ELSE CONV devclass( ls_package-parent ) )
+                      " NONE = a top package without parent, e.g. a namespace package /DMO/FLIGHT (#150)
+                      parentcl = COND #( WHEN ls_package-parent = `ROOT` THEN p_all
+                                         WHEN to_upper( ls_package-parent ) = `NONE` THEN space
+                                         ELSE CONV devclass( ls_package-parent ) )
                       text_en  = condense( ls_package-description ) ) TO rt.
     ENDLOOP.
   ENDMETHOD.
@@ -7113,13 +7116,20 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD branch_for.
     " P_BRANCH (Kit 0.3): one branch name across the repositories of a change (#66) - a repository
-    " without that branch stays on main. Asked once per repository and run (one git call each)
-    r = `main`.
+    " without that branch stays on its own branch: the descriptor's repositories[].branch (e.g.
+    " ABAP-platform-2025 of an SAP sample, #150), else main. Asked once per repository and run
+    DATA(lv_url) = git_url( i_url ).
+    DATA(lv_base) = `main`.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_desc_repo) WHERE branch IS NOT INITIAL.
+      IF git_url( ls_desc_repo-url ) = lv_url.
+        lv_base = condense( ls_desc_repo-branch ).
+      ENDIF.
+    ENDLOOP.
+    r = lv_base.
     DATA(lv_want) = condense( CONV string( p_branch ) ).
-    IF lv_want IS INITIAL OR lv_want = `main`.
+    IF lv_want IS INITIAL OR lv_want = lv_base.
       RETURN.
     ENDIF.
-    DATA(lv_url) = git_url( i_url ).
     LOOP AT mt_branch INTO DATA(lv_cached).
       SPLIT lv_cached AT `|` INTO DATA(lv_cached_url) DATA(lv_cached_branch).
       IF lv_cached_url = lv_url.
@@ -7138,7 +7148,7 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_want CHANGING lv_sha lv_error.
     " GitHub not reachable: keep the wanted branch, the read or pull then fails visibly instead of
     " silently taking main
-    r = COND #( WHEN lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL THEN lv_want ELSE `main` ).
+    r = COND #( WHEN lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL THEN lv_want ELSE lv_base ).
     APPEND |{ lv_url }\|{ r }| TO mt_branch.
   ENDMETHOD.
 

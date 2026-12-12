@@ -13,7 +13,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
            END OF ty_pair,
            BEGIN OF ty_package,
              name             TYPE string,
-             parent           TYPE string,    " ROOT = root package
+             parent           TYPE string,    " ROOT = root package, NONE = top package without parent (#150)
              language_version TYPE string,    " AC / NAC (old: abapCloud / standardAbap)
              description      TYPE string,
              " years of the ABAP Platform releases the package is for, e.g. 2025; empty = every
@@ -27,6 +27,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              optional    TYPE abap_bool,
              depends_on  TYPE string_table,
              description TYPE string,
+             " branch of the repository, e.g. ABAP-platform-2025 for SAP samples (#150); empty = main.
+             " P_BRANCH still wins where the repository has that branch
+             branch      TYPE string,
            END OF ty_repository,
            BEGIN OF ty_title,
              langu    TYPE string,
