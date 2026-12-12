@@ -186,7 +186,9 @@ mode Uninstall.
   - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
   - **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
     types): uninstall the other project first, then this one; install them again in the reverse order. A
-    deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job).
+    deliberate go is only `S_GO = UNINST_USED` (SUBMIT or job). With that go the uninstall goes on and a warning row `UNINST_IGNORED` names every object
+    outside the project that uses it: those objects break (they cannot be activated until the project is installed
+    again). Use it only when you may not change them and will reinstall the project.
 - **Objects locked in another request of your own** (`UNINST_COLLECT`, critical): the kit merges that request into
   your request (`P_TRKORR`) like SE09 Request/Task > Merge – only when it holds nothing outside the project.
 - **A job of the project is running** (`UNINST_JOB_RUN`): the repository waits; start again when SM37 shows the
@@ -277,7 +279,7 @@ last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see [Update an inst
 background job by default – for a sandbox check of your installation set, run by hand or scheduled. Parameters:
 entry repository, request, SM59 destination, root package (`P_ALL`, required to install or reinstall), branch
 (`P_BRANCH`, optional), mode, go
-(`P_GO`), job.
+(`P_GO`), go for usages outside the project (`P_USEGO`, default off: passes `S_GO = UNINST_USED` to the kit), job.
 
 - Test run is the default; a real mode needs the go `P_GO` and runs all steps, the critical ones included.
 - Before a real mode it checks that no other run of the kit or of the regression run is active.
