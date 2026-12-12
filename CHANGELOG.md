@@ -10,7 +10,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 **Authorizations**
 * [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
   `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (not
-  covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit). A real uninstall,
+  covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit when a real run creates it). A real uninstall,
   every step that changes SAP tables directly, a click on an uninstall row (`UNINST_*`) and `REPO_MISSING` before
   it deletes empty subpackages also need
   `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from `TDDAT` – on a standard system

@@ -417,8 +417,12 @@ What the uninstall removes and checks:
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
     changes in request" – the uninstall records the deletion of the project's objects and packages, like an
     installation.
-  - **Objects locked in another user's request** (`UNINST_LOCKED`): release the request in SE09. Sort and
-    compress a request with duplicate entries first.
+  - **Objects locked in another user's request** (`UNINST_LOCKED`): release that request in SE09 (its owner or
+    your transport administration) – only if everything in it may go to the follow-on systems: the release exports
+    all its objects and deletions, also changes that have nothing to do with the project. Sort and compress a
+    request with duplicate entries first. If the lock is in one of your own requests and "Record changes in
+    request" is empty, enter a request there instead (your own requests are then merged into it,
+    `UNINST_COLLECT`).
   - **Packages on another transport route** (`UNINST_ROUTE`): use a request with the right target.
   - **Objects outside the project use it** (`UNINST_USED`: CDS select from, association or value help, ABAP
     types; also users of those users, up to three steps): uninstall the other project first, then this one; install

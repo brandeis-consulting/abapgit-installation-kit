@@ -15,7 +15,7 @@ Requirements: an on-premise or private cloud ABAP system with the
 the standalone version alone the kit stops with "abapGit developer version missing"), and a project that ships an installation descriptor, e.g. the [ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc).
 
 1. **Install the kit:** `ZABAPGIT` → *New Online* → URL `https://github.com/brandeis-consulting/abapgit-installation-kit`,
-   new local package `$ZAIK`, branch `main` → *Clone online repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR`
+   new local package `$ZAIK`, branch `main` → *Create Online Repo*, *Pull*. Result: report `ZAIK_INSTALL_AND_REPAIR`
    with its helper classes, the report `ZAIK_REGRESSION` and the run log tables, all local objects, never
    transported.
 2. **Create the root package** in ADT (*New → ABAP Package*) or SE21: any name, e.g.
