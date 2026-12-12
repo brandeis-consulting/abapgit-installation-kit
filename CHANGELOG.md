@@ -9,7 +9,8 @@ stack value `"2023"` of `packages[].stacks`.
 
 **Install and update**
 + A real run needs `S_DEVELOP` (`OBJTYPE` `DEVC`, `ACTVT` `02`) for the root package, else it stops before any
-  change; steps that change SAP tables directly also need `S_TABU_DIS` (`DICBERCLS` `SS`, `ACTVT` `02`). A test run
+  change; steps that change SAP tables directly also need `S_TABU_DIS` (`ACTVT` `02` for the groups
+  of the tables, `STRW` and `&NC&`). A test run
   names what is missing (`NO_AUTH_DEV`)
 + `P_BRANCH` (`SUBMIT`, job, `ZAIK_REGRESSION`): install the project from another branch, e.g. to test a change
   before it is merged – the descriptor is read from it, every repository is registered and pulled on it where it

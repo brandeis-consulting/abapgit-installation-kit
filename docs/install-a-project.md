@@ -30,10 +30,13 @@ The kit runs every step under your user and has no authorization object of its o
 authorizations itself (row `NO_AUTH_DEV`, red):
 
 - **Every real run:** `S_DEVELOP` with `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package,
-  `ACTVT` = `02`. Without it a real run stops before any change; a test run shows the row and goes on. A `SUBMIT`
-  or job without `P_ALL` (the kit finds the root itself) is not checked by this gate.
+  `ACTVT` = `02`. Without it a real run stops before any change; a test run shows the row and goes on. The check runs once
+  the root package is known, also for a `SUBMIT` or job without `P_ALL` (the kit derives the installed root); a real
+  run without any root stops. Not checked: the kit's own update (local package `$ZAIK`) and the abapGit user exit
+  for private repositories (a local class in `$TMP`).
 - **Steps that change SAP tables directly** (where SAP has no API, list below): also `S_TABU_DIS` with
-  `DICBERCLS` = `SS`, `ACTVT` = `02`. Without it such a step is not run and fails with `NO_AUTH_DEV`; the other
+  `ACTVT` = `02` for the authorization groups of the tables changed: `DICBERCLS` = `STRW` (`TADIR`) and `&NC&`
+  (tables without group: `DD02L`, `DDDDLSRC`, object tables); the kit reads the groups from `TDDAT`. Without it such a step is not run and fails with `NO_AUTH_DEV`; the other
   steps run.
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
@@ -57,7 +60,7 @@ does not check them in advance.
 | Level | Object | Fields and values | For |
 | --- | --- | --- | --- |
 | Always (Developer) | `S_DEVELOP` | `OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02` | Every real run – checked by the kit (`NO_AUTH_DEV`) |
-| Always (Developer) | `S_TABU_DIS` | `DICBERCLS` = `SS`, `ACTVT` = `02` | Direct table changes – checked by the kit (`NO_AUTH_DEV`) |
+| Always (Developer) | `S_TABU_DIS` | `DICBERCLS` = `STRW` and `&NC&`, `ACTVT` = `02` | Direct table changes – checked by the kit (`NO_AUTH_DEV`) |
 | Always (Developer) | `S_DEVELOP` | `DEVCLASS` = the project's packages, `OBJTYPE` = the object types of the project (`DEVC` for its packages), `ACTVT` = `01`, `02`, `06`, `07` | Packages, pulls, activation, deletions (SAP's checks) |
 | Always (Developer) | `S_TRANSPRT` | `TTYPE` = `DTRA`, `TASK`; `ACTVT` = `01`, `02` | Recording in your workbench request (SAP's checks) |
 | Always (Developer) | developer key | – | Changing repository objects |
