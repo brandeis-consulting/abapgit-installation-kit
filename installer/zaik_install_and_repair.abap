@@ -242,9 +242,9 @@
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted. An error that
-*&                stops the run before any change: the root P_ALL (any run)
-*&                or P_FAC / P_FACNAC (an installation) is not the
-*&                project's (held, received namespace, below such a
+*&                stops the run before any change: an installation whose
+*&                root P_ALL is held so, or whose P_FAC / P_FACNAC is not
+*&                the project's (held, received namespace, below such a
 *&                package); an uninstall when abapGit cannot say who holds
 *&                a selected repository's package or, in a whole-project
 *&                uninstall, a P_FAC / P_FACNAC / packages entry or a
@@ -992,7 +992,7 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
-    "! Root package held by another abapGit repository, in a received namespace or below such a package
+    "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
@@ -2478,8 +2478,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Root package of the installation: the packages of the repositories hang below it. You choose ` &&
                   `it for a new installation (F4); a re-run, repair or uninstall proposes the first package above the ` &&
                   `project's own packages (those the descriptor names). The descriptor names no root. The kit never creates or changes it; it ` &&
-                  `must exist and may not be local ($) when a request is set; it may not be held by another abapGit ` &&
-                  `repository, lie in a namespace the system only receives or below such a package (REPO_FOREIGN). ` &&
+                  `must exist and may not be local ($) when a request is set; for an installation it may not be held ` &&
+                  `in abapGit for another repository (REPO_FOREIGN). ` &&
                   `An installed project below another ` &&
                   `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
                   `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
@@ -4079,8 +4079,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `say who holds a package (an error), the package is treated as not the project's for that ` &&
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
-                                 `Also an error, stopping the run before any change: any run whose root package (P_ALL), or ` &&
-                                 `an installation whose package for ` &&
+                                 `Also an error, stopping the run before any change: an installation whose root package (P_ALL) ` &&
+                                 `abapGit holds for another repository, or whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
                                  `received namespace or below such a package - choose another package or move it (SE21) - ` &&
                                  `or that abapGit could not answer for - run again; ` &&
@@ -9142,7 +9142,6 @@ CLASS lcl_kit IMPLEMENTATION.
     find_kit( ).
     " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
     find_role_request( ).
-    check_root_foreign( ).
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
     ENDIF.
@@ -9925,26 +9924,18 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD check_root_foreign.
-    " the root package takes the project's packages (and loses them in an uninstall): a root that is not
-    " the project's stops every run - installation, update, repair and uninstall - before any change
-    IF p_all IS NOT INITIAL.
-      DATA(lv_root_why) = COND string(
-        " a child run (reference) below its parent's root: the parent's namespace is its root's, not foreign
-        WHEN p_parent IS INITIAL AND foreign_namespace( p_all ) IS NOT INITIAL
-          THEN |in the received namespace { foreign_namespace( p_all ) }|
-        WHEN repo_foreign( p_all ) IS NOT INITIAL THEN repo_foreign( p_all )
-        " (the parent run checked what lies above its root)
-        WHEN p_parent IS INITIAL AND foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
-                                                     `received namespace, or abapGit could not say)` ).
-      IF lv_root_why IS NOT INITIAL.
-        add( i_prio = 0 i_kind = COND #( WHEN p_uninst = abap_true THEN c_uninst ELSE c_struct ) i_category = 'REPO_FOREIGN'
-             i_object = 'DEVC' i_name = CONV #( p_all )
-             i_error = abap_true
-             i_info = |Root package { p_all } is not known to be the project's ({ lv_root_why }) - nothing is | &&
-                      |changed. Choose another root package (P_ALL) or move it (SE21); if abapGit could not say who | &&
-                      |holds it, just run again| ).
-      ENDIF.
-    ENDIF.
+    " an installation puts the project's packages below the root: a root that abapGit holds for another
+    " repository would take them into that repository (its next pull or uninstall would treat them as its
+    " own) - the installation stops before any change. Only the root's own registration counts: a root in a
+    " received namespace (a vendor's own, or a reference below its parent's root) is fine, and an uninstall
+    " removes only the project's own packages wherever its root lies
+    CHECK p_uninst = abap_false AND p_all IS NOT INITIAL.
+    DATA(lv_root_why) = repo_foreign( p_all ).
+    CHECK lv_root_why IS NOT INITIAL.
+    add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
+         i_error = abap_true
+         i_info = |Root package { p_all } is { lv_root_why } - nothing is changed. Choose another root | &&
+                  |package (P_ALL); if abapGit could not say who holds it, just run again| ).
   ENDMETHOD.
 
 
