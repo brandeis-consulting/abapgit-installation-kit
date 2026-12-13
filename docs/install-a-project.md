@@ -325,7 +325,8 @@ background job.
 - **A package held by another repository** (`REPO_FOREIGN`, warning): abapGit connects the repository's package to
   another repository – another URL or owner, or an offline ZIP import (e.g. SAP demo content you installed
   before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
-  it. To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
+  it. This holds also when the descriptor lists the package in `packages`: the kit does not create or move it
+  (no `PKG_PARENT`, no `PKG_REPARENT`). To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
 - **Files that still differ after a pull** (`REPO_DIFFSTAYS`, warning, real run only): the kit pulled the
   repository completely in this run – no error message, nothing skipped for data loss, no package without change
   recording – but the same files still differ from GitHub: abapGit writes them differently from the files in Git,
@@ -500,8 +501,9 @@ What the uninstall removes and checks:
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
   So does every package another abapGit repository holds or that is in a namespace this system only receives
   (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
-  `/DMO/FLIGHT`) and a received-namespace package below the project's packages: in no round does the kit empty or
-  delete them as part of the project.
+  `/DMO/FLIGHT`). Below the project's packages, a subpackage another abapGit repository holds or one in such a
+  namespace stays together with every package below it: in no round does the kit empty or delete them as part of
+  the project.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
 - The kit checks every selected repository first – except one it keeps (`REPO_FOREIGN`, `REPO_NAMESPACE`): its
@@ -541,9 +543,10 @@ What the uninstall removes and checks:
   package and that registration stay.
 - **A package in a namespace this system only receives** (`REPO_NAMESPACE`, warning): the repository's package is
   in a namespace with the role *C* (recipient) in table `TRNSPACE` – e.g. SAP's `/DMO/` demo content – that is not
-  the project's own. The namespace is the project's own when the root package (`P_ALL`) is in it, or the package
-  of the project's entry repository (the repository of `P_URL`, as the descriptor gives it). With a raw descriptor
-  URL (`….json`) or `P_DESC` no repository matches `P_URL`: then only the root package counts. The kit never
+  the project's own. The namespace is the project's own only when the package of the project's entry repository
+  (the repository of `P_URL`, as the descriptor gives it) is in it; the root package (`P_ALL`) does not count. With
+  a raw descriptor URL (`….json`) or `P_DESC` no repository matches `P_URL`: then no such namespace is the
+  project's own, and every package in it stays. The kit never
   uninstalls it, whether abapGit registers it for this project, for no repository or for another one (then the row
   is `REPO_FOREIGN`): other projects or SAP content may use it. Objects, package and any abapGit registration stay;
   remove them yourself in abapGit (*Uninstall*) and SE80 if nothing uses them. A project in its own namespace (the

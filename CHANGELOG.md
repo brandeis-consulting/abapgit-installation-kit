@@ -69,8 +69,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! Several `apps[]` entries on one service binding (e.g. a list report and a custom page) each get their launchpad
   content (was: only the first); the binding's `su24` is read from its first entry only
 + A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
-  never registered twice or deleted (`REPO_FOREIGN`), and left out of Fiori content moves, object checks, unit
-  tests and ATC
+  never registered twice or deleted (`REPO_FOREIGN`), never created or moved also when `packages` lists it (no
+  `PKG_PARENT` or `PKG_REPARENT`), and left out of Fiori content moves, object checks, unit tests and ATC
 
 **Tools**
 * [BREAKING] The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD_APP_DEPLOYER` in
@@ -109,12 +109,14 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   a clean uninstall takes it off the list, checked or not, so it never keeps the project listed or counting as a
   user of its references for `P_UNREF`). The installation shown is the newest one a blocker did not stop
 + Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
-  `TRNSPACE`, e.g. SAP's `/DMO/`), unless the root package or the package of the project's entry repository is
-  in that namespace: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make
+  `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository (the repository of
+  `P_URL`) is in that namespace – the root package does not count, and with a raw descriptor URL or `P_DESC` no
+  such namespace is the project's own: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make
   the run red (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does
   not name it; left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one). An entry of
-  `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too: the project's root content never takes it, in no
-  round. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
+  `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
+  packages in such a namespace or held by another abapGit repository, with every package below it: the project's
+  root content never takes them, in no round. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
   `UNINST_ROUTE`, `UNINST_USED`, `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
   repository package outside such a namespace
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an

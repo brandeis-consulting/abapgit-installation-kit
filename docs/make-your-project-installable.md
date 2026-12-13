@@ -61,7 +61,8 @@ Example: the descriptor of the
   `languageVersion`, default `AC` – it does not inherit its parent's: in a Standard ABAP tree, give every listed
   package (also one listed only for `stacks` or a parent) `"languageVersion": "NAC"`.
 - **Parents:** a package of the descriptor found without parent is moved below its parent (`PKG_PARENT`); one
-  below another package is moved only with a go (`PKG_REPARENT`, critical).
+  below another package is moved only with a go (`PKG_REPARENT`, critical). A package another abapGit repository
+  holds is never created or moved, also when you list it in `packages` (`REPO_FOREIGN`).
 - **Software component and transport layer** of new packages come from the root package (Standard ABAP: `HOME`
   if the root's component allows ABAP Cloud only). `templates` (one package per language version) override that.
 - **Fiori and authorization content** that is in no repository – launchpad catalogs and apps, service groups, SU22
@@ -128,9 +129,10 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your project, also those
   from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), and a
   package in a namespace the system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/`) unless the package of
-  your entry repository or the root package the user chooses is in that namespace (`REPO_NAMESPACE`): both stay as
-  they are. The same holds for an entry of `packages` there (e.g. `/DMO/FLIGHT`): an uninstall of your project
-  never deletes it.
+  your entry repository is in that namespace (`REPO_NAMESPACE`; the root package the user chooses does not count,
+  and with a raw descriptor URL or `P_DESC` no such namespace is your project's own): both stay as they are. The
+  same holds for an entry of `packages` there (e.g. `/DMO/FLIGHT`), and for such a package below your packages with
+  every package below it: an uninstall of your project never deletes them.
 
 ## Installation descriptor reference
 
