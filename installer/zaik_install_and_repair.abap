@@ -4226,7 +4226,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
                                  `and DDDDLSRC like the kit's direct table changes) and registers again; PKG_RECORD creates them again ` &&
                                  `after the pull. Long-term: the package is synchronized with GitHub. Reversible: remove ` &&
-                                 `the repository in abapGit (objects stay); deleted empty subpackages come back with PKG_RECORD.`
+                                 `the repository in abapGit (objects stay); deleted empty subpackages come back with PKG_RECORD once the ` &&
+                                 `registration works - if the retry still fails, the row names the ones already deleted.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
@@ -8273,6 +8274,9 @@ CLASS lcl_kit IMPLEMENTATION.
               |{ lv_removed } - created again after the pull (PKG_RECORD)|.
           RETURN.
         ENDIF.
+        " the deleted ones come back only with a registration that works (PKG_RECORD after the pull)
+        lv_error = |{ lv_error } - deleted before this retry: { lv_removed } (created again once the | &&
+                   |registration works)|.
       ENDIF.
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @lt_recording.
