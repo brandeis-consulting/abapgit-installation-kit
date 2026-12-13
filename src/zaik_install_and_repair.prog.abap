@@ -2461,7 +2461,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `objects including table data (abapGit purge), the empty packages and the abapGit ` &&
                   `registration. The launchpad and SU24 content of the installation descriptor is deleted first ` &&
                   `- in the dialog by default up to the last Fiori level (role and assignment too; choose a lower ` &&
-                  `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
+                  `step if you may not change roles). The root package stays. In uninstall mode the screen ` &&
                   `shows per repository whether it is installed (its package exists); the installed ones ` &&
                   `are selected. A real uninstall in the dialog asks for confirmation once. A package another abapGit ` &&
                   `repository holds (REPO_FOREIGN) or in a namespace the system only receives (REPO_NAMESPACE) ` &&
@@ -2482,7 +2482,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `it for a new installation (F4); a re-run, repair or uninstall proposes the first package above the ` &&
                   `project's own packages (those the descriptor names). The descriptor names no root. The kit never creates or changes it; it ` &&
                   `must exist and may not be local ($) when a request is set; for an installation it may not be held ` &&
-                  `in abapGit for another repository, nor one abapGit cannot answer for (REPO_FOREIGN). ` &&
+                  `in abapGit for another repository, nor one abapGit cannot answer for (REPO_FOREIGN); in every mode it may ` &&
+                  `not be a package of the project itself (ROOT_IN_DESC). ` &&
                   `An installed project below another ` &&
                   `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
                   `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
@@ -4051,8 +4052,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(packages, a repository package or fioriAuthContent). The root is only the parent of ` &&
                                  `the project's packages; choose or create the package above them. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
-                                 `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL); an uninstall ` &&
-                                 `sees only the chosen tree. To keep them where they are, choose their root (F4).`
+                                 `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
+                                 `where they are, choose their root (F4).`
       WHEN 'ROOT_LANG'      THEN `Stop: the root package has another ABAP language version than the rootLanguageVersion ` &&
                                  `of the installation descriptor (default AC). The root package is a precondition: ` &&
                                  `the kit never creates or changes it. Set its language version in ADT or SE21 (or use ` &&
@@ -4083,7 +4084,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
                                  `Also an error, stopping the run before any change: an installation whose root package (P_ALL) ` &&
-                                 `abapGit holds for another repository or cannot answer for - remove that registration in abapGit ` &&
+                                 `abapGit holds for another repository or cannot answer for - if that registration is not needed, remove it in abapGit ` &&
                                  `(Remove, not Uninstall; a new installation can also choose another root), or run ` &&
                                  `again when abapGit answers; an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
@@ -8222,17 +8223,17 @@ CLASS lcl_kit IMPLEMENTATION.
       " only subpackages: the repository package itself is the one to register
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @DATA(lt_recording).
-      " empty recording subpackages (e.g. left by an uninstall): deleted, the
-      " registration tried again - after it PKG_RECORD creates them with recording, which abapGit
-      " no longer checks. A package with objects stays: then the row names it
-      DATA(lv_removed) = ``.
+      " empty recording subpackages (e.g. left by an uninstall) block it: when every one of them can go,
+      " they are deleted and the registration tried again - after it PKG_RECORD creates them with
+      " recording, which abapGit no longer checks. One that must stay (objects, a package that is not the
+      " project's below it) or no authorization: nothing is deleted, the row names what to do
+      DATA lt_mix_kept TYPE string_table.
       LOOP AT lt_recording INTO DATA(ls_recording).
         DATA lr_one TYPE RANGE OF devclass.
         lr_one = VALUE #( FOR lv_one IN subtree( ls_recording-devclass ) ( sign = 'I' option = 'EQ' low = lv_one ) ).
         SELECT COUNT(*) FROM tadir
           WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
           INTO @DATA(lv_content).
-        CHECK lv_content = 0.
         " not the project's (received namespace, another abapGit repository) anywhere in its subtree: the
         " deletion would take it along - never deleted
         DATA(lv_foreign_in) = abap_false.
@@ -8242,18 +8243,21 @@ CLASS lcl_kit IMPLEMENTATION.
             EXIT.
           ENDIF.
         ENDLOOP.
-        CHECK lv_foreign_in = abap_false.
-        " deleting packages (CTS API) is gated like the direct table changes: authorization gate
-        IF direct_tables_allowed( ) = abap_false.
-          lv_error = |{ lv_error } - NO_AUTH_DEV: deleting the empty recording package { ls_recording-devclass } | &&
-                     |needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT)|.
-          EXIT.
+        IF lv_content > 0 OR lv_foreign_in = abap_true.
+          APPEND CONV string( ls_recording-devclass ) TO lt_mix_kept.
         ENDIF.
-        DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
-        CHECK package_exists( ls_recording-devclass ) = abap_false.
-        lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
-        CLEAR lv_deleted.
       ENDLOOP.
+      DATA(lv_removed) = ``.
+      " deleting packages (CTS API) is gated like the direct table changes: authorization gate
+      DATA(lv_mix_auth) = direct_tables_allowed( ).
+      IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true.
+        LOOP AT lt_recording INTO ls_recording.
+          DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
+          CHECK package_exists( ls_recording-devclass ) = abap_false.
+          lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
+          CLEAR lv_deleted.
+        ENDLOOP.
+      ENDIF.
       IF lv_removed IS NOT INITIAL.
         CLEAR lv_error.
         PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
@@ -8263,23 +8267,25 @@ CLASS lcl_kit IMPLEMENTATION.
               |{ lv_removed } - created again after the pull (PKG_RECORD)|.
           RETURN.
         ENDIF.
-        " the deleted ones come back only with a registration that works (PKG_RECORD after the pull)
-        lv_error = |{ lv_error } - deleted before this retry: { lv_removed } (created again once the | &&
-                   |registration works)|.
       ENDIF.
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @lt_recording.
-      " remedy first: the run log keeps 255 characters (abapGit's own text goes last)
+      " remedy and names first: the run log keeps 255 characters (abapGit's own text goes last)
       DATA(lv_mix_error) = lv_error.
-      IF lt_recording IS INITIAL.
-        lv_error = |Mixed change recording below { ls_repo-package } (abapGit refuses it): give it, its subpackages | &&
-                   |and the root the same change recording (SE21) and run again. abapGit: { lv_mix_error }|.
-      ELSE.
-        lv_error = |Mixed change recording below { ls_repo-package } (abapGit refuses it). Subpackages with recording | &&
-                   |left (objects, foreign below, or not deletable): align their recording (SE21), or empty and | &&
-                   |delete them and take their names out of the open request (SE01); run again: | &&
-                   |{ concat_lines_of( table = lt_recording sep = `, ` ) }. abapGit: { lv_mix_error }|.
-      ENDIF.
+      DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
+      lv_error = COND string(
+        WHEN lt_recording IS INITIAL
+          THEN |Mixed change recording in { ls_repo-package }: give it, its subpackages and the root the same | &&
+               |recording (SE21), run again|
+        WHEN lt_mix_kept IS NOT INITIAL
+          THEN |Mixed change recording, nothing deleted: { concat_lines_of( table = lt_mix_kept sep = `, ` ) } | &&
+               |must stay - align the recording of { lv_mix_list } (SE21), run again|
+        WHEN lv_mix_auth = abap_false
+          THEN |Mixed change recording: deleting the empty { lv_mix_list } needs S_TABU_DIS (NO_AUTH_DEV) - or | &&
+               |align their recording (SE21), run again|
+        ELSE |Mixed change recording{ COND string( WHEN lv_removed IS NOT INITIAL THEN | (deleted: { lv_removed })| ) }: | &&
+             |align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
+             |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
                 ELSE fail( |ERROR: { lv_error }| ) ).
@@ -9977,9 +9983,9 @@ CLASS lcl_kit IMPLEMENTATION.
     add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
          i_error = abap_true
          " remedy first: the run log keeps 255 characters
-         i_info = |Nothing changed: remove the abapGit registration of root { p_all } (Remove, not Uninstall) | &&
-                  |or, for a new installation, choose another root (P_ALL); if abapGit could not answer, run | &&
-                  |again. Root { p_all } is { lv_root_why }| ).
+         i_info = |Nothing changed: if the abapGit registration of root { p_all } is not needed, remove it | &&
+                  |(Remove, not Uninstall); a new installation can also choose another root (P_ALL); if abapGit | &&
+                  |could not answer, run again. Root { p_all } is { lv_root_why }| ).
   ENDMETHOD.
 
 
