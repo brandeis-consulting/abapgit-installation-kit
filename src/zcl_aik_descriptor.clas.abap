@@ -30,6 +30,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              " branch of the repository, e.g. ABAP-platform-2025 for SAP samples; empty = main.
              " P_BRANCH still wins where the repository has that branch
              branch      TYPE string,
+             " class of the repository the kit runs after its pull (IF_OO_ADT_CLASSRUN, runnable with F9):
+             " translations, test data - what it does is the repository's business. Empty = none
+             init_class  TYPE string,
            END OF ty_repository,
            " another project with its own installation descriptor (a cross association):
            " installed by its own run of the kit, never uninstalled with this project
@@ -476,6 +479,13 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       IF sy-subrc <> 0.
         r = |repository { ls_repo-name }: url '{ ls_repo-url }' - expected https://github.com/<owner>/<repository>|.
         RETURN.
+      ENDIF.
+      IF ls_repo-init_class IS NOT INITIAL.
+        FIND PCRE `^[A-Za-z0-9_/]{1,30}$` IN condense( ls_repo-init_class ).
+        IF sy-subrc <> 0.
+          r = |repository { ls_repo-name }: initClass '{ ls_repo-init_class }' is no ABAP class name|.
+          RETURN.
+        ENDIF.
       ENDIF.
       LOOP AT ls_repo-depends_on INTO DATA(lv_dep).
         IF NOT line_exists( is_desc-repositories[ name = lv_dep ] ) AND NOT line_exists( is_desc-references[ name = lv_dep ] ).
