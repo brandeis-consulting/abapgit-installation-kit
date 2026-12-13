@@ -128,7 +128,9 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your project, also those
   from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), and a
   package in a namespace the system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/`) unless the package of
-  your entry repository is in that namespace (`REPO_NAMESPACE`): both stay as they are.
+  your entry repository or the root package the user chooses is in that namespace (`REPO_NAMESPACE`): both stay as
+  they are. The same holds for an entry of `packages` there (e.g. `/DMO/FLIGHT`): an uninstall of your project
+  never deletes it.
 
 ## Installation descriptor reference
 
@@ -172,7 +174,7 @@ names the entry when:
 | `references[].description` | string | empty | Free text; kit 0.3 does not show it. |
 | `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed for a package whose language version differs from its parent, a package for some releases only (`stacks`), a top package without parent (`NONE`), or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). |
+| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, which an uninstall keeps when the system only receives that namespace and it is not your project's own; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. Not inherited from the parent: a listed package in a Standard ABAP tree needs `"NAC"`. |
 | `packages[].description` | string | empty | Package short text. |
 | `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system of a release the kit knows (below), a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`; on a first installation by the registration `REPO_MISSING`) – the repository needs folder logic FULL. The kit applies `stacks` only on the releases it knows (`SAP_BASIS` 7.55 to 7.58, 8.16 and 8.17, see [How the kit treats your packages](#how-the-kit-treats-your-packages)); on any other release it installs every package. Content found in such a package from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)) deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |

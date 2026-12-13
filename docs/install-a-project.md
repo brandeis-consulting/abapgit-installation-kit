@@ -361,7 +361,8 @@ whose root package is gone. A clean uninstall removes its checked repositories f
 checked repository of the project stayed). Other warnings do not keep the project listed: e.g. `UNINST_AUTH` for
 authorization objects that stay, `UNINST_REFKEPT` for a reference that stays, `KIT_OUTDATED`, and `REPO_FOREIGN`
 (another abapGit repository holds the package) or `REPO_NAMESPACE` (the package is in a namespace this system only
-receives) – such a package stays, but it is not the project's. An uninstall with a row `UNINST_JOB_RUN`, with steps still open
+receives) – such a package stays, but it is not the project's: a clean uninstall takes such a repository off the
+list as well, checked or not, so it never keeps the project listed. An uninstall with a row `UNINST_JOB_RUN`, with steps still open
 (e.g. critical steps waiting for a go, or only the safe steps run) or with errors removes nothing, even if it
 removed some repositories: the run log keeps no result per repository, so the list keeps a project rather than
 drop it too early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
@@ -431,7 +432,8 @@ its end can be cut off. A `SUBMIT` or job does not ask. A project whose installa
 off). It works only for an uninstall of the whole project – every installed repository checked (one with a row
 `REPO_FOREIGN` or `REPO_NAMESPACE` may stay unchecked: it is not the project's); a partial
 uninstall keeps every reference (row `UNINST_REFKEPT`). With it, each referenced project that is installed (a
-repository package of its descriptor exists) is uninstalled after your project is gone, by its own run of the kit
+repository package of its descriptor exists outside a namespace this system only receives – the `REPO_NAMESPACE`
+rule below, seen from your project) is uninstalled after your project is gone, by its own run of the kit
 for its entry repository (critical step `UNINST_REF`, a child run in the run log with `PARENT_ID` = your run):
 without dialog, with all its uninstall steps, below the root package it is installed in, at your run's Fiori
 level, recorded in your requests ("Record changes in request", roles in the customizing request for roles); the
@@ -455,7 +457,8 @@ projects**, `P_UNREF` uninstalls no reference at all. A referenced project also 
 `UNINST_REFKEPT` that names the reason, when its own descriptor says `"uninstallable": false`, or when you have no
 `S_DEVELOP` for the root package it is installed in (its child run would need it – see
 [authorizations](#authorizations-of-the-installing-user)); both are checked before anything is deleted. A reference that is not installed (no repository package of
-its descriptor exists) or whose own descriptor cannot be read gets no row and stays. The test run plans the
+its descriptor exists outside such a namespace, e.g. a reference whose packages are only SAP's `/DMO/` content) or
+whose own descriptor cannot be read gets no row and stays. The test run plans the
 `UNINST_REF` rows and names the referenced projects in `PLAN_WHAT` ("referenced project <NAME>"); the child run
 starts only in the real run. While steps of your project are still open, the row only announces the later run, and
 the step itself comes in the round after your project is gone: **Run all steps** gives its go, with **Run safe
@@ -495,10 +498,17 @@ What the uninstall removes and checks:
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
+  So does every package another abapGit repository holds or that is in a namespace this system only receives
+  (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
+  `/DMO/FLIGHT`) and a received-namespace package below the project's packages: in no round does the kit empty or
+  delete them as part of the project.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
-- The kit checks every selected repository first. If one of the following applies to any of them, it is an
-  error and the uninstall deletes **nothing at all** – fix it, then start again:
+- The kit checks every selected repository first – except one it keeps (`REPO_FOREIGN`, `REPO_NAMESPACE`): its
+  package is not deleted, so its locks, transport route and users outside the project are not checked (no
+  `UNINST_LOCKED`, `UNINST_ROUTE`, `UNINST_USED`, `UNINST_IGNORED` or `UNINST_COLLECT` for it). If one of the
+  following applies to any of the others, it is an error and the uninstall deletes **nothing at all** – fix it,
+  then start again:
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see
     [Authorizations](#authorizations-of-the-installing-user); the last steps of every uninstall need it.
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
@@ -530,12 +540,14 @@ What the uninstall removes and checks:
   another repository (another URL or owner, or an offline ZIP import). The kit never uninstalls it: objects,
   package and that registration stay.
 - **A package in a namespace this system only receives** (`REPO_NAMESPACE`, warning): the repository's package is
-  in a namespace with the role *C* (recipient) in table `TRNSPACE` – e.g. SAP's `/DMO/` demo content – and the
-  package of the project's entry repository, as its descriptor gives it, is not in that namespace. The kit never
+  in a namespace with the role *C* (recipient) in table `TRNSPACE` – e.g. SAP's `/DMO/` demo content – that is not
+  the project's own. The namespace is the project's own when the root package (`P_ALL`) is in it, or the package
+  of the project's entry repository (the repository of `P_URL`, as the descriptor gives it). With a raw descriptor
+  URL (`….json`) or `P_DESC` no repository matches `P_URL`: then only the root package counts. The kit never
   uninstalls it, whether abapGit registers it for this project, for no repository or for another one (then the row
   is `REPO_FOREIGN`): other projects or SAP content may use it. Objects, package and any abapGit registration stay;
-  remove them yourself in abapGit (*Uninstall*) and SE80 if nothing uses them. A project whose entry repository's
-  package is in that namespace (the namespace's own vendor) uninstalls its packages there as usual. A package in
+  remove them yourself in abapGit (*Uninstall*) and SE80 if nothing uses them. A project in its own namespace (the
+  namespace's own vendor) uninstalls its packages there as usual. A package in
   the customer namespace (`Z`, `Y`) or in a namespace with another role is not covered by this rule.
 - A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`) – except one with a
   row `REPO_FOREIGN` or `REPO_NAMESPACE`: the kit never uninstalls it.
@@ -576,8 +588,8 @@ holds the deletions. In
 
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN`, the project is gone from the list (or
   shows only the repositories that stay) – also with a row `REPO_FOREIGN` or `REPO_NAMESPACE`: that repository's
-  package stays in the system, but it is not the project's, and the uninstall takes it off the list with the other
-  checked repositories;
+  package stays in the system, but it is not the project's, and the uninstall takes it off the list, checked or
+  not;
 - a package that stayed with `REPO_NAMESPACE` stays with every later uninstall too, also once no abapGit
   repository holds it any more;
 - a package that stayed with `REPO_FOREIGN` stays only as long as the other registration exists. Once that

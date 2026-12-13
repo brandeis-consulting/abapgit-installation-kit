@@ -105,13 +105,18 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   uninstalls (every uninstall since the installation that ends `all fine` or `done, N warning(s)` removes its
   checked repositories, unless a row `UNINST_JOB_RUN` says one stayed; such an uninstall, or one with steps open or
   errors, removes nothing, so the project stays listed with its repositories until a clean uninstall or a new
-  installation; a package that stays with `REPO_FOREIGN` or `REPO_NAMESPACE` is not the project's and does not
-  keep it listed). The installation shown is the newest one a blocker did not stop
+  installation; a repository whose package stays with `REPO_FOREIGN` or `REPO_NAMESPACE` is not the project's:
+  a clean uninstall takes it off the list, checked or not, so it never keeps the project listed or counting as a
+  user of its references for `P_UNREF`). The installation shown is the newest one a blocker did not stop
 + Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
-  `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository is in that namespace:
-  warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make the run red
-  (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does not name it;
-  left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one)
+  `TRNSPACE`, e.g. SAP's `/DMO/`), unless the root package or the package of the project's entry repository is
+  in that namespace: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make
+  the run red (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does
+  not name it; left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one). An entry of
+  `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too: the project's root content never takes it, in no
+  round. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
+  `UNINST_ROUTE`, `UNINST_USED`, `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
+  repository package outside such a namespace
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
