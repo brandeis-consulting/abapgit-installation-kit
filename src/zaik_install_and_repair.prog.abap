@@ -4075,7 +4075,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
                                  `Also an error, stopping the run before any change: an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
-                                 `received namespace or below such a package - choose another package or move it (SE21); ` &&
+                                 `received namespace or below such a package - choose another package or move it (SE21) - ` &&
+                                 `or that abapGit could not answer for - run again; ` &&
                                  `a whole-project uninstall when abapGit could not say who holds P_FAC, P_FACNAC or a ` &&
                                  `package of the descriptor's packages - run again when abapGit answers.`
       WHEN 'REPO_NAMESPACE' THEN `Warning (uninstall): the repository's package is in a namespace this system only ` &&
@@ -9347,11 +9348,30 @@ CLASS lcl_kit IMPLEMENTATION.
                                            ( LINES OF VALUE string_table( FOR ls_named_pkg IN zcl_aik_descriptor=>gs-packages
                                                                           ( to_upper( ls_named_pkg-name ) ) ) ) ).
       LOOP AT lt_named INTO DATA(lv_named) WHERE table_line IS NOT INITIAL.
-        CHECK package_exists( CONV devclass( lv_named ) ) = abap_true AND repo_foreign( lv_named ) CS `abapGit could not say`.
+        CHECK package_exists( CONV devclass( lv_named ) ) = abap_true.
+        " the package itself or a package above it (up to the root) that abapGit could not answer for
+        DATA(lv_unknown_pkg) = CONV devclass( lv_named ).
+        DATA(lv_walk_pkg) = CONV devclass( lv_named ).
+        DATA(lv_unknown) = abap_false.
+        DO 30 TIMES.
+          IF repo_foreign( lv_walk_pkg ) CS `abapGit could not say`.
+            lv_unknown = abap_true.
+            lv_unknown_pkg = lv_walk_pkg.
+            EXIT.
+          ENDIF.
+          DATA lv_walk_up TYPE devclass.
+          CLEAR lv_walk_up.
+          SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_walk_pkg INTO @lv_walk_up.
+          IF sy-subrc <> 0 OR lv_walk_up IS INITIAL OR lv_walk_up = p_all.
+            EXIT.
+          ENDIF.
+          lv_walk_pkg = lv_walk_up.
+        ENDDO.
+        CHECK lv_unknown = abap_true.
         add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( lv_named )
              i_error = abap_true
-             i_info = |{ lv_named }: { repo_foreign( lv_named ) } - nothing is uninstalled; run again when abapGit | &&
-                      |answers| ).
+             i_info = |{ lv_named }: { repo_foreign( lv_unknown_pkg ) } (package { lv_unknown_pkg }) - nothing is | &&
+                      |uninstalled; run again when abapGit answers| ).
         lv_blocked = abap_true.
       ENDLOOP.
     ENDIF.
