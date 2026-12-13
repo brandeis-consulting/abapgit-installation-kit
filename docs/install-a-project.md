@@ -182,8 +182,7 @@ what happens, whether it is critical, reversible and transported.
    or a reference's root below its parent's root), and the packages above the root are not checked. A
    reference's own run is checked like any run. An uninstall, the test run too, also stops on `ROOT_IN_DESC`
    before anything is changed: give the package above the project's packages as root, or leave the field empty
-   (the run then finds the root). It does not check the root's language version, change recording or abapGit
-   registration: it removes only the project's own packages, wherever the root lies.
+   (the run then finds the root). It does not check the root's language version or abapGit registration: it removes only the project's own packages, wherever the root lies.
    A repository package whose first package above the project's
    own packages is not the chosen root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is
    fine): a real run with a go moves the packages to where the descriptor expects them, below the chosen root
@@ -605,7 +604,7 @@ What the uninstall removes and checks:
   values stay with their owner.
   The objects of the project's packages below the root (row `UNINST_OBJ` "Root tree") are deleted with the abapGit
   API without a purge; the empty packages go afterwards (`UNINST_PKG`). The root package itself is never purged
-  with abapGit: a root that is one of the project's own packages stops the uninstall before any change
+  with abapGit: a root that is, or lies below, one of the project's own packages stops the uninstall before any change
   (`ROOT_IN_DESC`, see step 2 of [Install, update or repair](#install-update-or-repair)).
 - The kit checks every selected repository first – except one whose own package it keeps (warning `REPO_FOREIGN`
   or `REPO_NAMESPACE`): its
@@ -806,7 +805,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | --- | --- | --- |
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Only for private repositories: an SM59 destination of type G to `github.com` that holds the token. Find yours in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`); the name differs per system |
-| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none; never one of the project's own packages (`ROOT_IN_DESC`). On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
+| `P_ALL` | Root package | Required for a new installation – you choose it, the descriptor names none; never one of the project's own packages or a package below one (`ROOT_IN_DESC`, every mode). On a re-run or uninstall the root the project is installed below, or empty: the kit then finds that root itself (the screen proposes it) |
 | `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`); empty = the required ones (uninstall: all installed) – for a `SUBMIT` from a dialog program only with `P_NODISP` = `abap_true`: without it the kit reads the screen's empty check boxes, and an uninstall removes no repository. An optional reference is installed only when `S_REPO` names it – the screen has no check box for it |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_UNREF` | Also uninstall referenced projects no other project uses | Uninstall of the whole project only: also uninstalls each installed reference that no other installed project names, whose descriptor allows an uninstall and for whose root package you have `S_DEVELOP`, by its own child run (`UNINST_REF`, critical); see [Uninstall](#uninstall). Default off: references stay |
