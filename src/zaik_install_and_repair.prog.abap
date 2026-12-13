@@ -2464,7 +2464,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_TRKORR'.
         lv_what = `Request in which the kit records every change (packages, pulls, activation, launchpad, SU24), ` &&
                   `so that a transport landscape receives the same state. Needed for a real run when a ` &&
-                  `package of the project tree records changes; a local root package needs none.`.
+                  `package of the project tree records changes; a local root package needs none. A local root with a ` &&
+                  `package that records changes below it cannot run either way (NO_REQUEST without, ROOT_LOCAL with a ` &&
+                  `request): move or delete that package first (SE21).`.
         lv_transport = `Yes - this is the request that is transported.`.
       WHEN 'P_TEST'.
         lv_what = `Test run: the kit checks everything and shows for every step what it would do (status ` &&
@@ -4026,7 +4028,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
                                  `To let the kit manage it, remove that registration in abapGit ("Remove", the objects ` &&
                                  `stay) and run again: the kit registers the repository and pulls it. Changes nothing. The project ` &&
-                                 `leaves the installed projects all the same: the package is not the project's.`
+                                 `leaves the installed projects all the same: the package is not the project's. When abapGit could not ` &&
+                                 `say who holds a package (an error), the package is treated as not the project's for that ` &&
+                                 `run; an uninstall then stops before any change (error) - run again when abapGit answers.`
       WHEN 'REPO_NAMESPACE' THEN `Warning (uninstall): the repository's package is in a namespace this system only ` &&
                                  `receives (TRNSPACE role C, e.g. SAP's /DMO/ demo content) and the project's entry ` &&
                                  `repository does not live in it. An uninstall never deletes it, whether or not abapGit ` &&
@@ -8161,8 +8165,16 @@ CLASS lcl_kit IMPLEMENTATION.
           WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
           INTO @DATA(lv_content).
         CHECK lv_content = 0.
-        " not the project's (received namespace, another abapGit repository): never deleted
-        CHECK foreign_namespace( ls_recording-devclass ) IS INITIAL AND repo_foreign( ls_recording-devclass ) IS INITIAL.
+        " not the project's (received namespace, another abapGit repository) anywhere in its subtree: the
+        " deletion would take it along - never deleted
+        DATA(lv_foreign_in) = abap_false.
+        LOOP AT lr_one INTO DATA(ls_one_pkg).
+          IF foreign_namespace( ls_one_pkg-low ) IS NOT INITIAL OR repo_foreign( ls_one_pkg-low ) IS NOT INITIAL.
+            lv_foreign_in = abap_true.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
+        CHECK lv_foreign_in = abap_false.
         " deleting packages (CTS API) is gated like the direct table changes: authorization gate
         IF direct_tables_allowed( ) = abap_false.
           lv_error = |{ lv_error } - NO_AUTH_DEV: deleting the empty recording package { ls_recording-devclass } | &&
@@ -9134,6 +9146,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_blocked) = abap_false.
     LOOP AT lt_catalog INTO DATA(ls_check) WHERE selected = abap_true.
       CHECK package_exists( ls_check-package ) = abap_true.
+      " abapGit could not say who holds the package: nothing is uninstalled on a guess (the project's own
+      " repositories would look foreign and be left while the run counts them removed)
+      IF repo_foreign( ls_check-package ) CS `abapGit could not say`.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC'
+             i_name = CONV #( ls_check-package ) i_error = abap_true
+             i_info = |{ ls_check-name }: { repo_foreign( ls_check-package ) } - nothing is uninstalled; run again | &&
+                      |when abapGit answers| ).
+        lv_blocked = abap_true.
+        CONTINUE.
+      ENDIF.
       " kept packages (REPO_FOREIGN, REPO_NAMESPACE) are not deleted: nothing of theirs can block
       CHECK repo_foreign( ls_check-package ) IS INITIAL AND foreign_namespace( ls_check-package ) IS INITIAL.
       DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
