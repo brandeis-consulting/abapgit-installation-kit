@@ -2539,7 +2539,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `groups, SU22 values, technical catalogs, launchpad apps): the kit moves such objects there ` &&
                   `(FIORI_AUTH) and creates the launchpad content there. Default from the installation ` &&
                   `descriptor (key fioriAuthContent; the earlier key manualContent is still read). ` &&
-                  `The Standard ABAP package receives the catalogs and the launchpad apps.`.
+                  `The Standard ABAP package receives the catalogs and the launchpad apps. It lies below the root ` &&
+                  `package (P_ALL): the root itself or a package above it stops the run (ROOT_IN_DESC).`.
         lv_reversible = `Moved objects: move them back.`.
         lv_transport = `Moves and new content are recorded in the request.`.
       WHEN 'S_ROOT'.
@@ -4230,15 +4231,15 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `excludes packages for newer releases. When abapGit refuses a package tree that mixes packages with ` &&
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
-                                 `and DDDDLSRC like the kit's direct table changes) and registers again; PKG_RECORD creates them again ` &&
-                                 `after the pull (with their empty subpackages). Only when every one can go and the repository package ` &&
+                                 `and DDDDLSRC like the kit's direct table changes) and registers again; the pull (or PKG_RECORD) creates ` &&
+                                 `again those that are folders of the repository. Only when every one can go and the repository package ` &&
                                  `records no changes: one with objects (also deleted ones of an open request) in or below it, one ` &&
                                  `that is, or has below or above it, a package that is not the project's, or no S_TABU_DIS - nothing ` &&
                                  `is deleted, the row says what to align (SE21). The test run names the candidates. A deletion that ` &&
                                  `fails stops the deletions: no retry, the row names the deleted ones (take them ` &&
                                  `out of the open request, SE01) and the failure. Long-term: the package is synchronized with GitHub. ` &&
-                                 `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages come back ` &&
-                                 `with PKG_RECORD once the registration works.`
+                                 `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages that are ` &&
+                                 `folders of the repository come back with the pull once the registration works; others do not.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
@@ -6043,8 +6044,11 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_own) = root_own_kind( ).
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
-                    |package above the project's packages as root (P_ALL), a new one with { lv_text }| ).
+           i_info = COND string( WHEN lv_own CS `P_FAC`
+                      THEN |Give { lv_own } a package below the root (or leave it empty for the descriptor's). | &&
+                           |Root package { p_all } is or lies below the run's { lv_own }|
+                      ELSE |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
+                           |package above the project's packages as root (P_ALL), a new one with { lv_text }| ) ).
       RETURN.
     ENDIF.
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
@@ -8311,8 +8315,8 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
         WHEN lv_mix_repo_rec = abap_true
-          THEN |Mixed change recording: { ls_repo-package } records changes, some subpackages do not - give them | &&
-               |the same recording (SE21), run again|
+          THEN |Mixed change recording: { ls_repo-package } records changes, some of its subpackages do not - give | &&
+               |them the same recording (SE21, check the subpackages of { ls_repo-package }), run again|
         WHEN lv_mix_fail IS NOT INITIAL
           THEN |Mixed change recording, a deletion failed: align the recording of { lv_mix_list } (SE21)| &&
                |{ COND string( WHEN lv_removed IS NOT INITIAL
@@ -9221,8 +9225,11 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_root_desc) = root_own_kind( ).
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
-                    |empty. Root { p_all } is or lies below a package of the project ({ lv_root_desc })| ).
+           i_info = COND string( WHEN lv_root_desc CS `P_FAC`
+                      THEN |Nothing changed: give { lv_root_desc } a package below the root (or leave it empty for the | &&
+                           |descriptor's). Root { p_all } is or lies below the run's { lv_root_desc }|
+                      ELSE |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
+                           |empty. Root { p_all } is or lies below a package of the project ({ lv_root_desc })| ) ).
     ENDIF.
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
@@ -10022,10 +10029,17 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = lv_at
-         OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = lv_at
-         " the packages for Fiori and authorization content of this run (a SUBMIT may set other ones)
-         OR ( p_fac IS NOT INITIAL AND p_fac = lv_at ) OR ( p_facnac IS NOT INITIAL AND p_facnac = lv_at ).
+         OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = lv_at.
         lv_kind = `fioriAuthContent`.
+      ENDIF.
+      " the packages for Fiori and authorization content of this run (a SUBMIT may set other ones): named
+      " as the parameter, since leaving P_ALL empty does not help there - the parameter must change
+      IF lv_kind IS NOT INITIAL.
+        " a descriptor package (also the default of P_FAC/P_FACNAC): the root is to change
+      ELSEIF p_fac IS NOT INITIAL AND p_fac = lv_at.
+        lv_kind = `P_FAC`.
+      ELSEIF p_facnac IS NOT INITIAL AND p_facnac = lv_at.
+        lv_kind = `P_FACNAC`.
       ENDIF.
       IF lv_kind IS NOT INITIAL.
         r = COND #( WHEN lv_at = p_all THEN lv_kind ELSE |below { lv_at }, { lv_kind }| ).
