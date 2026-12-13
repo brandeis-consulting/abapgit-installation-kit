@@ -44,6 +44,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! With an empty root package, a re-run, repair or uninstall takes the first package above the project's own
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
   of the project itself); `ROOT_PARENTS` no longer warns for such a repository package
+! A whole-project uninstall never purges the root package with abapGit: a registration on the root belongs to
+  another repository, and its purge would have deleted that whole repository; the project's content below the
+  root is deleted with the kit's own steps as before
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
   `fioriAuthContent` package) stops every installation, update and repair, the test run too, before anything is
   changed (`ROOT_IN_DESC`);
