@@ -82,11 +82,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   warning to run `/UI2/INVAL_CACHES`
 
 **Screen and result**
-* The result on the screen is a tree: stops and errors, the steps of the run, notes and what is in place, each by
-  repository; steps and stops open, the rest closed. After a stop the rest says `not checked`. A background job
-  keeps the flat list
 + **Installed projects:** a click on **Last real run** opens the result of exactly that run
-* A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`)
 
 **Descriptor**
 + Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real installation or
