@@ -64,7 +64,11 @@ Example: the descriptor of the
   below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package, an entry of
   `packages` or a `fioriAuthContent` package that abapGit holds for another repository (or as an offline
   repository) is never created or moved (`REPO_FOREIGN`); with a `fioriAuthContent` package held so, `FIORI_AUTH`
-  moves no content at all. An existing package in a namespace the system only
+  moves no content at all. An entry of `packages` below a package held so, or below one in a namespace the system
+  only receives that is not your project's own – in the system, or by its `parent` – is not your project's: the
+  kit never creates, moves or changes it (`PKG_ATTR`, `PKG_LANG`, `PKG_TEXT`), never moves content out of it
+  (`FIORI_AUTH`) and an uninstall never deletes it. So a `parent` that is a repository package another abapGit
+  repository holds takes your entry out of the project. An existing package in a namespace the system only
   receives (role C in `TRNSPACE`, e.g. `/DMO/FLIGHT`) that is not your project's own is never moved either – but
   when it is a repository package and abapGit holds it for no repository, the installation registers your
   repository on it and pulls into it; objects the pull would overwrite or move from other packages need the user's
@@ -139,10 +143,11 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   your entry repository is in that namespace (`REPO_NAMESPACE`; the root package the user chooses does not count,
   and with a raw descriptor URL or `P_DESC` no such namespace is your project's own): both stay as they are. The
   same holds for an entry of `packages` or a `fioriAuthContent` package held so or in such a namespace (e.g.
-  `/DMO/FLIGHT`), and for such a package below them with every package below it: an uninstall of your project
-  never deletes them. When a selected repository's package has such a subpackage, the uninstall deletes nothing at
-  all (error `REPO_NAMESPACE`) until the user moves the subpackage out (SE21): keep packages that are not yours out
-  of your repository packages.
+  `/DMO/FLIGHT`), and for every package below them, also an entry of `packages`: an uninstall of your project
+  never deletes them. When a selected repository's package has such a subpackage – or, when the whole project
+  goes, another package of your project has one – the uninstall deletes nothing at all, no reference either
+  (error `REPO_NAMESPACE`), until the user moves the subpackage out (SE21): keep packages that are not yours out
+  of your packages.
 
 ## Installation descriptor reference
 
@@ -186,7 +191,7 @@ names the entry when:
 | `references[].description` | string | empty | Free text; kit 0.3 does not show it. |
 | `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed for a package whose language version differs from its parent, a package for some releases only (`stacks`), a top package without parent (`NONE`), or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, which an uninstall keeps when the system only receives that namespace and it is not your project's own; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). |
+| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, which an uninstall keeps when the system only receives that namespace and it is not your project's own; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). When the parent is held by another abapGit repository, is in a namespace the system only receives and not your project's own, or lies below such a package, the entry is not your project's: the kit leaves it as it is (see **Parents** above). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. Not inherited from the parent: a listed package in a Standard ABAP tree needs `"NAC"`. |
 | `packages[].description` | string | empty | Package short text. |
 | `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system of a release the kit knows (below), a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`; on a first installation by the registration `REPO_MISSING`) – the repository needs folder logic FULL. The kit applies `stacks` only on the releases it knows (`SAP_BASIS` 7.55 to 7.58, 8.16 and 8.17, see [How the kit treats your packages](#how-the-kit-treats-your-packages)); on any other release it installs every package. Content found in such a package from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)) deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |

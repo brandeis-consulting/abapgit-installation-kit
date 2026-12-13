@@ -78,7 +78,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   repository for that package, or as an offline repository, is someone else's – an entry of `packages` or a
   `fioriAuthContent` package held so is never created or moved (with a `fioriAuthContent` package held so,
   `FIORI_AUTH` moves no content at all), and no package held so, nor any package below it,
-  gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. `PKG_OBSOLETE` does not list an empty
+  gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. An entry of `packages` below a package
+  held so or in a namespace this system only receives (in the system, or by its `parent` in the descriptor) is
+  not the project's either: never created, moved, changed, emptied by `FIORI_AUTH` or deleted (was: repaired,
+  emptied and deleted as the project's). `PKG_OBSOLETE` does not list an empty
   package with a package below it that another abapGit repository holds or that is in a namespace this system only
   receives (was: deleted with it). When abapGit cannot answer for a package (an error), the kit treats it as not
   the project's for that run: an installation skips it (`REPO_FOREIGN`: not pulled, not registered, not moved), so
@@ -128,7 +131,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   errors, removes nothing, so the project stays listed with its repositories until a clean uninstall or a new
   installation; a repository whose package stays with `REPO_FOREIGN` or `REPO_NAMESPACE` is not the project's:
   a clean uninstall takes it off the list, checked or not, so it never keeps the project listed or counting as a
-  user of its references for `P_UNREF`). The installation shown is the newest one a blocker did not stop
+  user of its references for `P_UNREF`; one whose package abapGit could not say who holds is never taken off so:
+  unselected, it stays listed). The installation shown is the newest one a blocker did not stop
 + Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
   `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository (the repository of
   `P_URL`) is in that namespace – the root package does not count, and with a raw descriptor URL or `P_DESC` no
@@ -138,9 +142,12 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
   packages in such a namespace or held by another abapGit repository, with every package below it: the project's
   root content never takes them, in no round. When a selected repository's package has such a subpackage, the
-  uninstall deletes nothing at all, since abapGit's purge and the root content would delete the subpackage with
-  it: error `REPO_NAMESPACE` names the subpackage (also when another abapGit repository holds it); move it out of
-  the repository package (SE21) and run again. A repository whose own package the kit keeps (`REPO_FOREIGN`,
+  uninstall deletes nothing at all, no referenced project either (`P_UNREF`), since abapGit's purge and the root
+  content would delete the subpackage with it: error `REPO_NAMESPACE` names the subpackage (also when another
+  abapGit repository holds it); move it out of the repository package (SE21) and run again. An uninstall of the
+  whole project stops the same way when another package of its root content (an entry of `packages`, a
+  `fioriAuthContent` package or a package below them) has such a subpackage: error `REPO_NAMESPACE` names both
+  packages; move it out (SE21) and run again. A repository whose own package the kit keeps (`REPO_FOREIGN`,
   `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`, `UNINST_ROUTE`, `UNINST_USED`,
   `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
   repository package outside such a namespace

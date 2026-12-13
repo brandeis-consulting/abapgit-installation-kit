@@ -340,7 +340,11 @@ background job.
   uninstall is partial. Run again once abapGit answers. An entry of
   `packages` or a `fioriAuthContent` package held so is not created or moved either (no `PKG_PARENT`, no
   `PKG_REPARENT`), and when a `fioriAuthContent` package is held so, `FIORI_AUTH` moves no content at all – into
-  neither package. No package held so – a repository package, an
+  neither package. An entry of `packages` below a package held so, or below one in a namespace this system only
+  receives that is not the project's own – in the system, or by its `parent` in the descriptor – belongs
+  to that package, not to the project: the kit never creates, moves or changes it (no `PKG_PARENT`,
+  `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall
+  never deletes it. No package held so – a repository package, an
   entry of `packages`, a `fioriAuthContent` package or a subpackage below them – nor any package below it gets
   `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. `PKG_OBSOLETE` lists neither such a package nor an empty package with such
   a package, or one in a namespace this system only receives, anywhere below it: deleting it would take that
@@ -532,13 +536,11 @@ What the uninstall removes and checks:
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
   So does every package another abapGit repository holds or that is in a namespace this system only receives
   (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
-  `/DMO/FLIGHT`) or a `fioriAuthContent` package. Below the entries of `packages` and the `fioriAuthContent`
-  packages, a subpackage another abapGit repository holds or one in such a namespace stays together with every
-  package below it: the project's root content never empties or deletes them. Below a selected repository package
-  of the project, abapGit's purge and the project's root content would delete such a subpackage with the
-  repository: the uninstall then deletes nothing at all – an error row `REPO_NAMESPACE` names the subpackage
-  (also when another abapGit repository holds it). Move the subpackage out of the repository package (SE21) and
-  run again.
+  `/DMO/FLIGHT`) or a `fioriAuthContent` package – and every package below them, also an entry of `packages`
+  below such a package (in the system, or by its `parent` in the descriptor): that one is not the project's
+  either. A package of the project with a subpackage another abapGit repository holds or one in such a namespace
+  (or one abapGit cannot say who holds) could not be deleted without it, so the uninstall then deletes nothing at
+  all, see the blockers below. Move the subpackage out (SE21) and run again.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
 - The kit checks every selected repository first – except one whose own package it keeps (warning `REPO_FOREIGN`
@@ -556,8 +558,16 @@ What the uninstall removes and checks:
   - **A subpackage that is not the project's below a repository package** (`REPO_NAMESPACE`, error): below the
     repository's package lies a package in a namespace this system only receives or one another abapGit
     repository holds (or abapGit cannot say who holds it); the row names it. abapGit's purge and the project's
-    root content would delete it with the repository. Move it out of the repository package (SE21); the other blockers of that repository are checked
-    in the run after that.
+    root content would delete it with the repository. The run stops before any change – no referenced project
+    goes either (`P_UNREF`). Move it out of the repository package (SE21); the other blockers of that repository
+    are checked in the run after that.
+  - **A subpackage that is not the project's below another package of the project** (`REPO_NAMESPACE`, error,
+    only when the whole project goes): below an entry of `packages`, a `fioriAuthContent` package or a package
+    below them lies a package in a namespace this system only receives or one another abapGit repository holds
+    (or abapGit cannot say who holds it). The project's root content would have to delete the package of the
+    project and cannot take the subpackage along; the row names both packages. The run stops before any change,
+    referenced projects included. Move the subpackage out of that package (SE21) and run again. The kit checks
+    this only once no other blocker is left.
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see
     [Authorizations](#authorizations-of-the-installing-user); the last steps of every uninstall need it.
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
@@ -639,7 +649,8 @@ holds the deletions. In
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN`, the project is gone from the list (or
   shows only the repositories that stay) – also with a warning row `REPO_FOREIGN` or `REPO_NAMESPACE`: that repository's
   package stays in the system, but it is not the project's, and the uninstall takes it off the list, checked or
-  not;
+  not. A repository whose package abapGit could not say who holds (an error) is never taken off the list that way: an
+  unselected one stays listed as installed;
 - a package that stayed with `REPO_NAMESPACE` stays with every later uninstall too, also once no abapGit
   repository holds it any more;
 - a package that stayed with `REPO_FOREIGN` stays only as long as the other registration exists. Once that
