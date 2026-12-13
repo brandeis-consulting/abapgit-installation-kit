@@ -1302,6 +1302,10 @@ CLASS lcl_kit DEFINITION FINAL.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     " init classes of the repositories (descriptor key initClass, P_INIT): after the pulls, before VERIFY
     METHODS run_init_classes.
+    "! Real run: the launchpad caches cleared once, after the last launchpad change of the run (the app
+    "! deployer skips its own clearing in every single step, P_NOCACH) - row LP_CACHE
+    "! I_CLICK: a step clicked in the result list (also of a test run)
+    METHODS lp_cache_once IMPORTING i_click TYPE abap_bool DEFAULT abap_false.
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
@@ -3206,6 +3210,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
+    lp_cache_once( ).
     run_init_classes( ).
     verify( ).
     add_plan( ).
@@ -4494,6 +4499,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `in the Standard ABAP package for Fiori and authorization content (P_FACNAC), recorded in P_TRKORR - a ` &&
                                  `transport brings it to the follow-on systems. Never overwrites. Business catalogs, spaces ` &&
                                  `and roles stay with the role administration (client-dependent). Reversible: delete the UIAC.`
+      WHEN 'LP_CACHE'       THEN `Via the app deployer (ZFAD_APP_DEPLOYER), once per real run after the launchpad changes of the run: ` &&
+                                 `clears the launchpad caches (SAP's report /UI2/INVALIDATE_GLOBAL_CACHES if authorized, else the ` &&
+                                 `caches of the own user and P_USER), so users see the new catalogs, apps and roles. No request, no ` &&
+                                 `object change; nothing to reverse. If it is not done: transaction /UI2/INVAL_CACHES.`
       WHEN 'LP_APP'         THEN `Via the app deployer (ZFAD_APP_DEPLOYER): creates the launchpad app descriptor item (UIAD: target mapping and tile) with SAP's ` &&
                                  `launchpad API CL_SUI_TM_APP_WRITER in P_FACNAC, recorded in P_TRKORR. Only when the BSP ` &&
                                  `exists; never overwrites (found by catalog, semantic object and action). App and tile ` &&
@@ -5493,6 +5502,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_basis) = xsdbool( p_lpdev = abap_false AND is_content-catalogs IS NOT INITIAL
                               AND ( p_role IS NOT INITIAL OR p_bcat IS NOT INITIAL ) ).
     DATA(lv_user)  = xsdbool( p_lpusr = abap_true AND is_content-catalogs IS NOT INITIAL AND p_role IS NOT INITIAL ).
+    " a single step or an uninstall changes: the kit clears the caches once at the end (LP_CACHE_ONCE)
+    DATA(lv_nocache) = xsdbool( i_item IS NOT INITIAL OR ( i_uninst = abap_true AND i_test = abap_false ) ).
     FREE MEMORY ID c_deployer.
     TRY.
         SUBMIT (lv_prog) WITH p_json   = lv_json
@@ -5512,6 +5523,7 @@ CLASS lcl_kit IMPLEMENTATION.
                          WITH p_test   = i_test
                          WITH p_uninst = i_uninst
                          WITH p_item   = i_item
+                         WITH p_nocach = lv_nocache
                          WITH p_start  = abap_false
                          WITH p_nodisp = abap_true
                          AND RETURN.
@@ -7426,6 +7438,58 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     READ TABLE mt_repo_keys TRANSPORTING NO FIELDS WITH KEY table_line = |{ i_object } { i_name }| BINARY SEARCH.
     r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD lp_cache_once.
+    " the deployer used to clear the caches after every single step (a run with 12 apps: about 15 times);
+    " now each step skips it and the kit asks for it once, only when the run changed the launchpad
+    CHECK p_test = abap_false OR i_click = abap_true.
+    DATA(lv_changed) = abap_false.
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE status = c_done AND ( category = 'LP_CATALOG' OR category = 'LP_APP' OR category = 'ROLE_UPDATE'
+                                     OR category = 'BCAT_UPDATE' OR category = 'USER_ASSIGN' OR category = 'UNINST_LP' ).
+      lv_changed = abap_true.
+      EXIT.
+    ENDLOOP.
+    CHECK lv_changed = abap_true.
+    DATA lt_rows TYPE tt_d_row.
+    DATA(lv_prog) = CONV progname( c_deployer ).
+    FREE MEMORY ID c_deployer.
+    TRY.
+        SUBMIT (lv_prog) WITH p_cache  = abap_true
+                         WITH p_nodisp = abap_true
+                         WITH p_test   = abap_false
+                         WITH p_user   = p_user
+                         AND RETURN.
+        IMPORT rows = lt_rows FROM MEMORY ID c_deployer.
+      CATCH cx_root.
+        CLEAR lt_rows.
+    ENDTRY.
+    FREE MEMORY ID c_deployer.
+    " the row of this call replaces the preview row of a detection round, in place (a click in the
+    " result list addresses MT_ISSUES by row index: no row may move)
+    DATA(lv_at) = line_index( mt_issues[ category = 'LP_CACHE' ] ).
+    READ TABLE lt_rows INTO DATA(ls_row) WITH KEY category = 'LP_CACHE'.
+    IF sy-subrc <> 0.
+      " a deployer without the cache-only run (older than the kit): the users see the changes later
+      ls_row = VALUE #( object = 'TRAN' obj_name = '/UI2/INVAL_CACHES' failed = abap_true
+                        info   = `Launchpad caches not cleared (the app deployer did not report it) - run ` &&
+                                 `transaction /UI2/INVAL_CACHES so that users see the launchpad changes now` ).
+    ENDIF.
+    add( i_kind = c_follow i_category = 'LP_CACHE' i_object = ls_row-object i_name = ls_row-obj_name
+         i_info = ls_row-info i_warn = ls_row-failed ).
+    DATA(ls_cache) = mt_issues[ lines( mt_issues ) ].
+    ls_cache-result = ls_row-result.
+    IF ls_row-failed = abap_false.
+      ls_cache-status = c_done.
+    ENDIF.
+    IF lv_at > 0.
+      DELETE mt_issues INDEX lines( mt_issues ).
+      mt_issues[ lv_at ] = ls_cache.
+    ELSE.
+      mt_issues[ lines( mt_issues ) ] = ls_cache.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -12440,6 +12504,12 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     fix( EXPORTING i_test = abap_false CHANGING cs_issue = <issue> ).
     COMMIT WORK.
+    " a launchpad step clicked alone: its caches cleared now, as at the end of a run
+    IF <issue>-status = c_done AND ( <issue>-category = 'LP_CATALOG' OR <issue>-category = 'LP_APP'
+                                     OR <issue>-category = 'ROLE_UPDATE' OR <issue>-category = 'BCAT_UPDATE'
+                                     OR <issue>-category = 'USER_ASSIGN' OR <issue>-category = 'UNINST_LP' ).
+      lp_cache_once( i_click = abap_true ).
+    ENDIF.
     " messages of this step: out of the list like the others (appended, so row indexes stay valid)
     move_log_details( ).
     save( ).
