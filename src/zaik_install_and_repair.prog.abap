@@ -1305,6 +1305,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Repository package of the descriptor that abapGit holds for another repository (another URL,
     "! or an offline repository): the reason, empty when the package is the project's or free
     METHODS repo_foreign IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Namespace of the package if this system only receives it (TRNSPACE role C, e.g. SAP's /DMO/) and
+    "! the entry repository does not live in it: never deleted by an uninstall; empty = not such
+    METHODS foreign_namespace IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
     METHODS delete_packages IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
@@ -3994,7 +3997,14 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
                                  `To let the kit manage it, remove that registration in abapGit ("Remove", the objects ` &&
-                                 `stay) and run again: the kit registers the repository and pulls it. Changes nothing.`
+                                 `stay) and run again: the kit registers the repository and pulls it. Changes nothing. The project ` &&
+                                 `leaves the installed projects all the same: the package is not the project's.`
+      WHEN 'REPO_NAMESPACE' THEN `Warning (uninstall): the repository's package is in a namespace this system only ` &&
+                                 `receives (TRNSPACE role C, e.g. SAP's /DMO/ demo content) and the project's entry ` &&
+                                 `repository does not live in it. An uninstall never deletes it, whether or not abapGit ` &&
+                                 `still registers it - other projects or SAP content may use it. The project leaves the ` &&
+                                 `installed projects all the same. To remove it, use abapGit (Uninstall) and SE80 ` &&
+                                 `yourself. Changes nothing.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
                                  `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
@@ -9157,6 +9167,18 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         CONTINUE.
       ENDIF.
+      " in a namespace this system only receives (SAP's /DMO/, another vendor's): never deleted, also
+      " when no other abapGit repository holds it (any more)
+      DATA(lv_uninst_ns) = foreign_namespace( ls_repo-package ).
+      IF lv_uninst_ns IS NOT INITIAL.
+        IF ls_repo-selected = abap_true.
+          add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_name
+               i_warn = abap_true
+               i_info = |{ ls_repo-name }: { ls_repo-package } is in namespace { lv_uninst_ns }, which this | &&
+                        |system only receives - not uninstalled (delete it in abapGit and SE80 if wanted)| ).
+        ENDIF.
+        CONTINUE.
+      ENDIF.
 
       IF ls_repo-selected = abap_false.
         IF ls_repo-depends IS NOT INITIAL.
@@ -9661,6 +9683,24 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     r = |{ ls_ref-name }: { lv_text }|.
+  ENDMETHOD.
+
+
+  METHOD foreign_namespace.
+    " a vendor's own project lives in its namespace (its entry repository's package): that one is the
+    " project's; any other received namespace (TRNSPACE role C) belongs to someone else
+    DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
+    FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
+    CHECK sy-subrc = 0.
+    SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
+    CHECK sy-subrc = 0 AND lv_role = 'C'.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_entry).
+      CHECK same_repo( i_url1 = ls_entry-url i_url2 = p_url ) = abap_true.
+      IF to_upper( condense( ls_entry-package ) ) CP |{ lv_namespace }*|.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+    r = lv_namespace.
   ENDMETHOD.
 
 
@@ -11433,6 +11473,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_left TYPE string_table.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_true.
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.   " not the project's (REPO_FOREIGN)
+      CHECK foreign_namespace( ls_repo-package ) IS INITIAL.   " never deleted (REPO_NAMESPACE)
       DATA(lv_objects) = COND i( WHEN package_exists( ls_repo-package ) = abap_true
                                  THEN lines( release_content( ls_repo-package ) ) ).
       IF lv_objects > 0.
