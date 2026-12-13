@@ -173,7 +173,7 @@ what happens, whether it is critical, reversible and transported.
    anything is changed when the root is empty or missing (`ROOT_MISSING`). It also stops when the root has
    another language version (`ROOT_LANG`), or is local (`$...`) while a request is set (`ROOT_LOCAL`). It also
    stops when the root is, or lies below, a package of the project's descriptor – an entry of `packages`, a
-   repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package above them).
+   repository package, a `fioriAuthContent` package or the `P_FAC`/`P_FACNAC` of the run (`ROOT_IN_DESC`; the root is the package above them).
    And it stops when abapGit holds the root for another repository, or cannot say who holds it (`REPO_FOREIGN`).
    If that registration is not needed, remove it in abapGit (*Remove*, not *Uninstall* – the objects stay) and run
    again – for an installed project the only way; a new installation can also choose another root package. If
@@ -231,8 +231,8 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
 change recording that block abapGit's registration of a repository (`REPO_MISSING`, created again after the pull;
-only when every one of them can go – none is, or has below it, a package in a namespace this system only
-receives, one another abapGit repository holds or one abapGit cannot say who holds),
+only when every one of them can go – none has objects in it or below it, and none is, or has below it, a
+package in a namespace this system only receives, one another abapGit repository holds or one abapGit cannot say who holds),
 and install a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers

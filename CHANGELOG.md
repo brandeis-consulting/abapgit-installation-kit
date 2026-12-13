@@ -40,7 +40,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   in a namespace this system only receives, held by another abapGit repository or one abapGit cannot say who
   holds), nothing is deleted: the row names the subpackages that must stay and asks you to align the change
   recording (SE21). Without `S_TABU_DIS` nothing is deleted either and the row says so (or align the change
-  recording). When a deletion fails, the row says so and gives the first failure. If the registration still fails
+  recording). When a deletion fails, there is no retry: the row gives the first failure and
+  any subpackages already deleted. If the registration still fails
   after the deletion, the row names the deleted subpackages and asks
   you to align the change recording (SE21) or take their names out of the open request (SE01). When no subpackage
   records changes: give the repository package, its subpackages and the root the same change recording (SE21).
