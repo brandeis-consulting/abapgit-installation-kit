@@ -4324,9 +4324,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `the same run. Jobs are local to the system and client, nothing is transported - repeat ` &&
                                  `the uninstall in every system. Finished jobs stay (SAP's job reorganization removes them). ` &&
                                  `Not reversible: schedule the jobs again after a new installation.`
-      WHEN 'UNINST_JOB_RUN' THEN `Hint only (uninstall): jobs that run code of the repository are active. The uninstall ` &&
+      WHEN 'UNINST_JOB_RUN' THEN `Warning (uninstall): jobs that run code of the repository are active. The uninstall ` &&
                                  `of the repository waits - deleting their code would break them. Start the uninstall ` &&
-                                 `again when SM37 shows them finished.`
+                                 `again when SM37 shows them finished; until then the project stays in the installed projects.`
       WHEN 'UNINST_APPLOG'  THEN `CRITICAL (uninstall): deletes the application logs (SLG1) of the log objects of the ` &&
                                  `repository in this client (BAL_DB_DELETE). Runs before the purge, which deletes the ` &&
                                  `log objects. Logs are data, nothing is transported - other clients and systems keep ` &&
