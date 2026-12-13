@@ -995,7 +995,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS check_root.
     "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
-    "! Which package of the installation descriptor the root package is (empty: none)
+    "! Which package of the installation descriptor the root package is or lies below (empty: none)
     METHODS root_own_kind RETURNING VALUE(r) TYPE string.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
@@ -8287,6 +8287,9 @@ CLASS lcl_kit IMPLEMENTATION.
         WHEN lv_mix_auth = abap_false
           THEN |Mixed change recording: deleting the empty { lv_mix_list } needs S_TABU_DIS (NO_AUTH_DEV) - or | &&
                |align their recording (SE21), run again|
+        WHEN lt_recording IS NOT INITIAL
+          THEN |Mixed change recording: deleting the empty { lv_mix_list } failed (rows above) - align their | &&
+               |recording (SE21) or take their names out of the open request (SE01), run again|
         ELSE |Mixed change recording: align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
              |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
@@ -9955,22 +9958,36 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD root_own_kind.
-    " which package of the installation descriptor the root P_ALL is (empty: none)
+    " which package of the installation descriptor the root P_ALL is or lies below (empty: none)
     CHECK p_all IS NOT INITIAL.
-    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_own_pkg) WHERE name IS NOT INITIAL.
-      IF to_upper( condense( ls_own_pkg-name ) ) = p_all.
-        r = `packages`.
+    DATA(lv_at) = p_all.
+    DO 30 TIMES.
+      DATA(lv_kind) = ``.
+      LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_own_pkg) WHERE name IS NOT INITIAL.
+        IF to_upper( condense( ls_own_pkg-name ) ) = lv_at.
+          lv_kind = `packages`.
+        ENDIF.
+      ENDLOOP.
+      LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_own_repo) WHERE package IS NOT INITIAL.
+        IF to_upper( condense( ls_own_repo-package ) ) = lv_at.
+          lv_kind = |repository { ls_own_repo-name }|.
+        ENDIF.
+      ENDLOOP.
+      IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = lv_at
+         OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = lv_at.
+        lv_kind = `fioriAuthContent`.
       ENDIF.
-    ENDLOOP.
-    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_own_repo) WHERE package IS NOT INITIAL.
-      IF to_upper( condense( ls_own_repo-package ) ) = p_all.
-        r = |repository { ls_own_repo-name }|.
+      IF lv_kind IS NOT INITIAL.
+        r = COND #( WHEN lv_at = p_all THEN lv_kind ELSE |below { lv_at }, { lv_kind }| ).
+        RETURN.
       ENDIF.
-    ENDLOOP.
-    IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = p_all
-       OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = p_all.
-      r = `fioriAuthContent`.
-    ENDIF.
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_at INTO @DATA(lv_up).
+      IF sy-subrc <> 0 OR lv_up IS INITIAL.
+        RETURN.
+      ENDIF.
+      lv_at = lv_up.
+      CLEAR lv_up.
+    ENDDO.
   ENDMETHOD.
 
 
