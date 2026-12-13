@@ -3652,7 +3652,8 @@ CLASS lcl_kit IMPLEMENTATION.
         WHEN p_parent IS INITIAL AND foreign_namespace( p_all ) IS NOT INITIAL
           THEN |in the received namespace { foreign_namespace( p_all ) }|
         WHEN repo_foreign( p_all ) IS NOT INITIAL THEN repo_foreign( p_all )
-        WHEN foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
+        " (the parent run checked what lies above its root)
+        WHEN p_parent IS INITIAL AND foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
                                                      `received namespace, or abapGit could not say)` ).
       IF lv_root_why IS NOT INITIAL.
         add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
