@@ -7512,16 +7512,24 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name }: would run its init class { lv_name } after the pull (code of the repository)| ).
         CONTINUE.
       ENDIF.
-      " the repository is complete: same gate as the checks after the installation
-      CHECK NOT line_exists( mt_issues[ category = 'POSTPONED' ] ).
-      CHECK package_exists( ls_repo-package ) = abap_true AND repo_registered( ls_repo-package ) = abap_true.
-      CHECK repo_foreign( ls_repo-package ) IS INITIAL.
+      " the repository is complete: same gate as the checks after the installation - a class not run
+      " always gets a row (a developer looks for REPO_INITCLASS)
+      DATA(lv_open_pull) = abap_false.
       LOOP AT mt_issues TRANSPORTING NO FIELDS
            WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING' )
              AND obj_name = CONV sobj_name( ls_repo-package ) AND status <> c_done.
+        lv_open_pull = abap_true.
         EXIT.
       ENDLOOP.
-      IF sy-subrc = 0.
+      IF repo_foreign( ls_repo-package ) IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
+             i_devclass = ls_repo-package
+             i_info = |{ ls_repo-name }: init class { lv_name } not run - package { ls_repo-package } belongs to | &&
+                      |another repository (REPO_FOREIGN)| ).
+        CONTINUE.
+      ENDIF.
+      IF lv_open_pull = abap_true OR line_exists( mt_issues[ category = 'POSTPONED' ] )
+         OR package_exists( ls_repo-package ) = abap_false OR repo_registered( ls_repo-package ) = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
              i_devclass = ls_repo-package i_warn = abap_true
              i_info = |{ ls_repo-name }: init class { lv_name } not run - the repository is not complete yet| ).
