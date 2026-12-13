@@ -110,7 +110,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 + Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
   `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository is in that namespace:
   warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make the run red
-  (`NOT_FINISHED`)
+  (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does not name it;
+  left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one)
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones

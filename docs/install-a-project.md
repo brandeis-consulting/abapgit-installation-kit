@@ -417,7 +417,8 @@ A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A 
 launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
 role and the packages for Fiori and authorization content go only when no repository of the project stays
 installed: every repository is checked, or the unchecked ones are not installed (their package does not exist) or
-their package belongs to another abapGit repository (`REPO_FOREIGN`). On the screen a real uninstall asks for
+their package belongs to another abapGit repository (`REPO_FOREIGN`) or is in a namespace this system only receives
+(`REPO_NAMESPACE`). On the screen a real uninstall asks for
 confirmation first: it names the checked repositories, the number of objects it deletes, the request (when given)
 and "Not reversible." – with `P_UNREF` checked and references in the descriptor also "if the whole project goes,
 also referenced projects no other uses" (without their names: the test run's `PLAN_WHAT` names them).
@@ -427,7 +428,8 @@ its end can be cut off. A `SUBMIT` or job does not ask. A project whose installa
 
 **Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
 **Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
-off). It works only for an uninstall of the whole project – every installed repository checked; a partial
+off). It works only for an uninstall of the whole project – every installed repository checked (one with a row
+`REPO_FOREIGN` or `REPO_NAMESPACE` may stay unchecked: it is not the project's); a partial
 uninstall keeps every reference (row `UNINST_REFKEPT`). With it, each referenced project that is installed (a
 repository package of its descriptor exists) is uninstalled after your project is gone, by its own run of the kit
 for its entry repository (critical step `UNINST_REF`, a child run in the run log with `PARENT_ID` = your run):
@@ -472,7 +474,8 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run, which
   `UNINST_USED` can stop. A click on a row runs that one step only – do not remove a project row by row.
 - The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall – except
-  a repository the kit keeps: `left as it is (REPO_FOREIGN)`, or for `REPO_NAMESPACE` still `to be removed`.
+  a repository the kit keeps: `<other repository> - left as it is (REPO_FOREIGN)` or
+  `namespace /<NS>/ - kept (REPO_NAMESPACE)`, checked or not. `PLAN_WHAT` does not name such a repository.
 - **Business catalogs that use the project's apps** (`UNINST_LP_REF`, hint): business catalogs, also ones outside
   the project, reference apps of the project's catalog. After the uninstall they show nothing for these apps. A new
   installation creates the apps with the same IDs, so the references work again without changes.
@@ -567,9 +570,8 @@ On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) 
 (yellow, e.g. `UNINST_AUTH` for authorization objects that stay, `UNINST_REFKEPT` for a reference that stays,
 `REPO_FOREIGN` or `REPO_NAMESPACE` for a repository package that stays, or `KIT_OUTDATED`) – no error, nothing
 open; the first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say
-`gone`; and your request holds the deletions. Exception: a repository with a row `REPO_NAMESPACE` is still named
-in the first row ("still to delete: N objects of …", in the test run "Would delete: …") and its plan row says
-`to be removed` – the kit keeps it all the same; the `REPO_NAMESPACE` row is what counts. In
+`gone` (a repository the kit keeps: `left as it is (REPO_FOREIGN)` or `kept (REPO_NAMESPACE)`); and your request
+holds the deletions. In
 [Installed projects](#see-the-installed-projects):
 
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN`, the project is gone from the list (or
