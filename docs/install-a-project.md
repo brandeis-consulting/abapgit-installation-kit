@@ -179,8 +179,9 @@ what happens, whether it is critical, reversible and transported.
    without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
    packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
    a local `$` package records none), and a test run without a request warns with `NO_REQUEST` and names the
-   package. A local root with a package below it that records changes cannot run either way: without a request
-   `NO_REQUEST` stops it, with one `ROOT_LOCAL`. Move or delete that package first (SE21), then run again.
+   package. A local root with a package of the project below it that records changes cannot run either way:
+   without a request `NO_REQUEST` stops it, with one `ROOT_LOCAL`. Move or delete that package first (SE21), then
+   run again.
 5. **Fiori apps – deploy up to level:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
    Basis or My user, the field **Customizing request for roles** appears in a client that records customizing
@@ -340,11 +341,15 @@ background job.
   uninstall is partial. Run again once abapGit answers. An entry of
   `packages` or a `fioriAuthContent` package held so is not created or moved either (no `PKG_PARENT`, no
   `PKG_REPARENT`), and when a `fioriAuthContent` package is held so, `FIORI_AUTH` moves no content at all – into
-  neither package. An entry of `packages` below a package held so, or below one in a namespace this system only
-  receives that is not the project's own – in the system, or by its `parent` in the descriptor – belongs
-  to that package, not to the project: the kit never creates, moves or changes it (no `PKG_PARENT`,
-  `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall
-  never deletes it. No package held so – a repository package, an
+  neither package. An entry of `packages` that is not a repository package and lies below a package held so, or
+  below one in a namespace this system only receives that is not the project's own – in the system, or by its
+  direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
+  project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
+  `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall never deletes it. A repository package is
+  the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, moves it
+  below its parent when it sits below another package (`PKG_REPARENT`, critical), and an uninstall purges it like
+  any repository package; a package below it that is not the project's is never touched – it stops the uninstall
+  (`REPO_NAMESPACE`, see [Uninstall](#uninstall)). No package held so – a repository package, an
   entry of `packages`, a `fioriAuthContent` package or a subpackage below them – nor any package below it gets
   `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. `PKG_OBSOLETE` lists neither such a package nor an empty package with such
   a package, or one in a namespace this system only receives, anywhere below it: deleting it would take that

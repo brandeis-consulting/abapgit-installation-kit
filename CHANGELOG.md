@@ -78,10 +78,13 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   repository for that package, or as an offline repository, is someone else's – an entry of `packages` or a
   `fioriAuthContent` package held so is never created or moved (with a `fioriAuthContent` package held so,
   `FIORI_AUTH` moves no content at all), and no package held so, nor any package below it,
-  gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. An entry of `packages` below a package
-  held so or in a namespace this system only receives (in the system, or by its `parent` in the descriptor) is
-  not the project's either: never created, moved, changed, emptied by `FIORI_AUTH` or deleted (was: repaired,
-  emptied and deleted as the project's). `PKG_OBSOLETE` does not list an empty
+  gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`; no package held so is deleted by an uninstall. An entry of `packages`
+  that is not a repository package and lies below a package held so or in a namespace this system only receives
+  (in the system, or by its direct `parent` in the descriptor) is not the project's either: never created, moved,
+  changed, emptied by `FIORI_AUTH` or deleted (was: repaired, emptied and deleted as the project's). A repository
+  package stays the project's by its abapGit registration wherever it lies: registered, pulled, moved
+  (`PKG_REPARENT`) and purged by an uninstall; a package below it that is not the project's stops the uninstall
+  (`REPO_NAMESPACE`). `PKG_OBSOLETE` does not list an empty
   package with a package below it that another abapGit repository holds or that is in a namespace this system only
   receives (was: deleted with it). When abapGit cannot answer for a package (an error), the kit treats it as not
   the project's for that run: an installation skips it (`REPO_FOREIGN`: not pulled, not registered, not moved), so
