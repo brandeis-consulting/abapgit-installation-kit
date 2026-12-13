@@ -12524,6 +12524,13 @@ CLASS lcl_kit IMPLEMENTATION.
     IF sy-subrc <> 0 OR <issue>-action IS INITIAL OR <issue>-status = c_done.
       RETURN.
     ENDIF.
+    " an init class runs only in a real run: the test run's state (its POSTPONED object checks, pulls
+    " not done) is not the state the class would run on - a hint, the row stays as it is
+    IF p_test = abap_true AND <issue>-category = 'REPO_INITCLASS'.
+      MESSAGE `Init classes run only in a real run: start one with "Run all steps", or with "Run safe steps" ` &&
+              `and click this row there` TYPE 'I'.
+      RETURN.
+    ENDIF.
 
     " a step clicked in a test-run list is a real change: it needs the request like a real run (NO_REQUEST)
     IF p_trkorr IS INITIAL.
