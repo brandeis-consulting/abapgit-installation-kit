@@ -4444,8 +4444,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `directory entries without object and the deletion flags of the open request are removed ` &&
                                  `directly, so a new installation starts clean. Not reversible except by a new installation. ` &&
                                  `On the root package (row "Root tree"): the objects of the project's packages below the root ` &&
-                                 `(Fiori and authorization content), deleted with the abapGit API without a purge - the root, ` &&
-                                 `objects directly in it and packages the descriptor does not name stay; the empty packages go ` &&
+                                 `(Fiori and authorization content) and of every package below them, deleted with the abapGit API without a ` &&
+                                 `purge - the root, objects directly in it and the other packages below the root stay (a foreign ` &&
+                                 `package below the project's packages stops the uninstall, REPO_NAMESPACE); the empty packages go ` &&
                                  `afterwards (UNINST_PKG).`
       WHEN 'UNINST_PKG'     THEN `CRITICAL: deletes the empty packages (abapGit API, recorded). Before that, TADIR entries ` &&
                                  `with deletion flag of the open request are removed (TR_TADIR_INTERFACE, directly where CTS ` &&
