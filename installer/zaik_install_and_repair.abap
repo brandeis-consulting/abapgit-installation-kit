@@ -778,6 +778,12 @@ CLASS lcl_kit DEFINITION FINAL.
                                                i_runnable TYPE abap_bool
                                      EXPORTING e_reason   TYPE string
                                                e_level    TYPE char1.
+    "! Test run text of a branch switch: the switch, and (F1) the folders of packages for other releases
+    "! that the real run excludes after the switch, before the pull - the test run reads only the old branch
+    CLASS-METHODS branch_switch_text IMPORTING i_repo   TYPE csequence
+                                               i_branch TYPE csequence
+                                               it_other TYPE string_table
+                                     RETURNING VALUE(r) TYPE string.
     "! another step of the run (priority 1-2, with an action, not done) is still open
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
 
@@ -8853,6 +8859,15 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD branch_switch_text.
+    r = |Switch { i_repo } in abapGit to branch { i_branch }; the next pull takes its state|.
+    IF it_other IS NOT INITIAL.
+      r = |{ r }. Before that pull the real run excludes the folders of { concat_lines_of( table = it_other sep = `, ` ) } | &&
+          |(not for this release, REPO_RELEASE) where the branch has them|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD switch_branch.
     " REPO_BRANCH: the repository to the branch of the run; the pull after it takes that state
     DATA(lt_catalog) = repo_catalog( ).
@@ -8863,7 +8878,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_branch) = branch_for( ls_repo-url ).
     IF i_test = abap_true.
-      r = |Switch { ls_repo-name } in abapGit to branch { lv_branch }; the next pull takes its state|.
+      r = branch_switch_text( i_repo = ls_repo-name i_branch = lv_branch it_other = other_release_packages( ) ).
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -12930,6 +12945,7 @@ CLASS ltc_init_class DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION S
     METHODS open_critical_step_waits FOR TESTING.
     METHODS done_steps_do_not_wait FOR TESTING.
     METHODS branch_open_class_not_judged FOR TESTING.
+    METHODS branch_test_names_release FOR TESTING.
     METHODS foreign_class_is_error FOR TESTING.
     METHODS complete_own_class_may_run FOR TESTING.
 ENDCLASS.
@@ -12979,6 +12995,16 @@ CLASS ltc_init_class IMPLEMENTATION.
       ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' )
       ( prio = 1 category = 'DESC_ROOT' status = '@AH@' )
       ( prio = 3 category = 'WORKLIST' action = 'Add' status = '@5C@' ) ) ) ).
+  ENDMETHOD.
+
+  METHOD branch_test_names_release.
+    " F1: a test run with a branch switch names the release exclusion the real run does after it
+    DATA(lv_text) = lcl_kit=>branch_switch_text( i_repo = `UX test` i_branch = `kit-0.3`
+                                                 it_other = VALUE #( ( `ZABAP_UXT_R2023` ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `*ZABAP_UXT_R2023*REPO_RELEASE*` ).
+    cl_abap_unit_assert=>assert_char_np( act = lcl_kit=>branch_switch_text( i_repo = `UX test` i_branch = `kit-0.3`
+                                                                            it_other = VALUE #( ) )
+                                         exp = `*REPO_RELEASE*` ).
   ENDMETHOD.
 
   METHOD branch_open_class_not_judged.
