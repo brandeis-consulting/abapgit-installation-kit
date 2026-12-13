@@ -5,7 +5,8 @@ a page of instructions. Your repositories need no object of the kit: you describ
 the [installation descriptor](#installation-descriptor-reference), and the kit does the rest.
 
 Example: the descriptor of the
-[ABAP Processing Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json).
+[ABAP Processing
+Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/installation-descriptor.json).
 
 ## Steps
 
@@ -72,19 +73,22 @@ Example: the descriptor of the
   below it (entries with `parent` `ROOT`, the `fioriAuthContent` packages) are your project's: installed there
   also when the root is in a namespace the system only receives, and deleted by a whole-project uninstall in that
   case and also when abapGit holds the root for another repository (an installation, update or repair then stops
-  with `REPO_FOREIGN`; the uninstall never purges the root itself). Only the packages between the root and an
+  with `REPO_FOREIGN`; the uninstall never purges the root itself unless it is one of your repository packages). Only
+  the packages between the root and an
   entry count. The kit checks the packages above the entry as they stand in the system, and in the descriptor
   one level only: the entry's direct `parent` (with the packages above that parent in the system), not the
   `parent` of that parent. An entry whose `parent` is another entry the kit leaves so is not left itself while
   that entry does not exist in the system – give it the package that is not your project's as its `parent`. A
   repository package is your project's by its abapGit registration, wherever it lies: the kit registers it and
   pulls into it, and an uninstall purges it like any repository package. When you do not list it in `packages`,
-  the kit also moves it below its parent when it sits below another package (`PKG_REPARENT`). When you list it in `packages` and it
+  the kit also moves it below its parent when it sits below another package (`PKG_REPARENT`). When you list it in
+  `packages` and it
   lies below, or has as its `parent`, a package another abapGit repository holds or one in a namespace the
   system only receives that is not your project's own (or a package below one), the kit leaves it where it is:
   no `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`, and it is not part of the root package's tree – it is
   still registered, pulled and purged. A package below a repository package that is not your project's is never
-  touched – it stops the uninstall (`REPO_NAMESPACE`). Give a repository package no `parent` that is not your project's. An existing package in a
+  touched – it stops the uninstall (`REPO_NAMESPACE`). Give a repository package no `parent` that is not your
+  project's. An existing package in a
   namespace the system only receives (role C in `TRNSPACE`, e.g. `/DMO/FLIGHT`) that is not your project's own is
   never moved either – but when it is a repository package and abapGit holds it for no repository, the
   installation registers your repository on it and pulls into it; objects the pull would overwrite or move from
@@ -156,8 +160,10 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   does not say `"uninstallable": false` and the user has `S_DEVELOP` for its root package, else it stays
   (`UNINST_REFKEPT`); see [Uninstall](install-a-project.md#uninstall). That run removes every installed
   repository of the reference, its optional ones too (although `REF_PROJECT` installed only its required ones),
-  and usages of it outside stop that run (`UNINST_USED`: the go is not passed on). Without the option, or when that run
-  stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your project, also those
+  and usages of it outside stop that run (`UNINST_USED`: the go is not passed on). Without the option, or when that
+  run
+  stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your
+  project, also those
   from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), and a
   package in a namespace the system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/`) unless the package of
   your entry repository is in that namespace (`REPO_NAMESPACE`; the root package the user chooses does not count,
@@ -167,7 +173,8 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   never deletes them. When a selected repository's package has such a subpackage – or, when the whole project
   goes, another package of your project has one – the uninstall deletes nothing at all, no reference either
   (error `REPO_NAMESPACE`), until the user moves the subpackage out (SE21): keep packages that are not yours out
-  of your packages. When abapGit cannot say who holds a `fioriAuthContent` package or an entry of `packages` (or a package
+  of your packages. When abapGit cannot say who holds a `fioriAuthContent` package or an entry of `packages` (or a
+  package
   above it), an
   uninstall of the whole project deletes nothing either (error `REPO_FOREIGN`) until a run where abapGit answers.
 
@@ -213,7 +220,7 @@ names the entry when:
 | `references[].description` | string | empty | Free text; kit 0.3 does not show it. |
 | `packages` | array | empty | Packages the kit creates in addition to the repository packages – needed for a package whose language version differs from its parent, a package for some releases only (`stacks`), a top package without parent (`NONE`), or to give a repository package another parent. |
 | `packages[].name` | string | required | Package name. |
-| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, which an uninstall keeps when the system only receives that namespace and it is not your project's own; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). When the parent is held by another abapGit repository, is in a namespace the system only receives and not your project's own, or lies below such a package, an entry that is not a repository package is not your project's: the kit leaves it as it is. The root package itself never counts: an entry with parent `ROOT` is your project's: installed there also when the root is in such a namespace, and deleted by a whole-project uninstall in that case and also when abapGit holds the root for another repository (an installation, update or repair then stops with `REPO_FOREIGN`; the uninstall never purges the root itself); only the packages between the root and the entry count. The descriptor is checked one level: the direct `parent`, not its own `parent`. A repository package with such a `parent` is left as it is too (not moved, no package attributes or texts), but stays your project's by its abapGit registration: registered, pulled and purged (see **Parents** above). |
+| `packages[].parent` | string | required | `ROOT` for the root package the user chooses, `NONE` for a top package without parent (e.g. a namespace package such as `/DMO/FLIGHT`, which an uninstall keeps when the system only receives that namespace and it is not your project's own; kit 0.3 – kit 0.2 reads `NONE` as a package name), or another package (e.g. a repository package or another entry of `packages`). When the parent is held by another abapGit repository, is in a namespace the system only receives and not your project's own, or lies below such a package, an entry that is not a repository package is not your project's: the kit leaves it as it is. The root package itself never counts: an entry with parent `ROOT` is your project's: installed there also when the root is in such a namespace, and deleted by a whole-project uninstall in that case and also when abapGit holds the root for another repository (an installation, update or repair then stops with `REPO_FOREIGN`; the uninstall never purges the root itself unless it is one of your repository packages); only the packages between the root and the entry count. The descriptor is checked one level: the direct `parent`, not its own `parent`. A repository package with such a `parent` is left as it is too (not moved, no package attributes or texts), but stays your project's by its abapGit registration: registered, pulled and purged (see **Parents** above). |
 | `packages[].languageVersion` | string | `AC` | `AC` or `NAC`. Not inherited from the parent: a listed package in a Standard ABAP tree needs `"NAC"`. |
 | `packages[].description` | string | empty | Package short text. |
 | `packages[].stacks` | array | empty = every stack | The stacks the package is for, each matched exactly. Values: the year of an ABAP release of an on-premise or private cloud system – `"2020"`, `"2021"`, `"2022"`, `"2023"`, `"2025"` or a later year (`"2024"` and years before 2020 are rejected) – or `"CLOUD"`. `CLOUD` marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit does not run: on every system of a release the kit knows (below), a package with only `CLOUD` is left out. Case does not matter; a year may also be written as a number. On a system of another release the kit does not create the package and does not pull its folder (excluded in the local abapGit settings, row `REPO_RELEASE`; on a first installation by the registration `REPO_MISSING`) – the repository needs folder logic FULL. The kit applies `stacks` only on the releases it knows (`SAP_BASIS` 7.55 to 7.58, 8.16 and 8.17, see [How the kit treats your packages](#how-the-kit-treats-your-packages)); on any other release it installs every package. Content found in such a package from earlier is named in a warning (`RELEASE_OBJ`) and not deleted – only a run with the go `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)) deletes it. A `NAC` package cannot name `CLOUD`. Kit 0.3 or later. |

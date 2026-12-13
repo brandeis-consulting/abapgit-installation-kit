@@ -64,7 +64,9 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   after the pull (`PKG_RECORD`). A subpackage with objects stays, and so does an empty one when it or any package
   below it is in a namespace this system only receives, is held by another abapGit repository, or abapGit cannot
   say who holds it (deleting it would take that package along): the registration then fails and the row names the
-  packages with change recording. Before such a deletion the kit
+  packages with change recording and the ones already deleted (when no subpackage records changes, it asks to
+  compare the change recording of the repository package, its subpackages and the root package in SE21). Before such a
+  deletion the kit
   checks `S_TABU_DIS` as above; without it the step fails with `NO_AUTH_DEV`. The deletion itself uses abapGit and
   CTS, no direct table change.
 
@@ -132,7 +134,8 @@ does not check them in advance.
 - **Uninstall:** it also needs `S_TABU_DIS` (above) and deletes scheduled jobs of the project of every user: classic
   jobs with `BP_JOB_DELETE` (SAP's check when the step runs: for other users' jobs `S_BTCH_JOB` with `JOBACTION` =
   `DELE` and `JOBGROUP` = `*`, or the batch administrator authorization `S_BTCH_ADM` with `BTCADMIN` = `Y`; the kit
-  checks neither in advance), application jobs with SAP's application job API (`CL_APJ_RT_API=>CANCEL_JOB`, checked by SAP
+  checks neither in advance), application jobs with SAP's application job API (`CL_APJ_RT_API=>CANCEL_JOB`, checked by
+  SAP
   when the step runs; not listed here). It deletes the application logs of the project with `BAL_DB_DELETE`
   (SAP's check of `S_APPL_LOG` – fields `ALG_OBJECT`, `ALG_SUBOBJ`, `ACTVT` – when the step runs) and may merge one
   of your own requests into your request (`UNINST_COLLECT`).
@@ -153,7 +156,8 @@ what happens, whether it is critical, reversible and transported.
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). Until then, and again after the URL or the destination changed, the other fields are
    read-only and Execute is not offered. The kit reads the installation descriptor and shows one check box per
-   repository with its state (`installed, N object(s)` / `only empty packages` / `not installed`). Required ones are always installed;
+   repository with its state (`installed, N object(s)` / `only empty packages` / `not installed`). Required ones are
+   always installed;
    installed optional ones are checked (an unchecked one stays as it is and is not updated); check the other
    optional ones you want (e.g. demos). For a private repository the field **Private repo: SM59 destination**
    appears below the URL when the descriptor cannot be read without it ([one-time setup](private-repositories.md)):
@@ -318,7 +322,8 @@ background job.
   real run to choose; a test run is green only when nothing is to do and nothing warns
   (`all fine, nothing to do`). Title and summary start with
   **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
-  `next - run again with "Run all steps" (3 step(s), 1 CRITICAL: pull and overwrite) or click single rows (column ACTION)`.
+  `next - run again with "Run all steps" (3 step(s), 1 CRITICAL: pull and overwrite) or click single rows (column
+  ACTION)`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
   the run once (plan rows, steps by status, log rows).
 - **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
@@ -371,7 +376,8 @@ background job.
   `parent` `ROOT`, the `fioriAuthContent` packages) are the project's: installed there also when the root is in
   a namespace this system only receives, and deleted by a whole-project uninstall in that case and also when
   abapGit holds the root for another repository (for example registered after the installation; an installation,
-  update or repair then stops, see above). The uninstall never purges the root itself. Only the packages between
+  update or repair then stops, see above). The uninstall never purges the root itself (unless it is one of the
+  project's repository packages). Only the packages between
   the root and an entry count. A repository package is
   the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, and an
   uninstall purges it like any repository package. When it is not listed in `packages`, the kit also moves it
@@ -433,17 +439,20 @@ checked repository of the project stayed). Other warnings do not keep the projec
 authorization objects that stay, `UNINST_REFKEPT` for a reference that stays, `KIT_OUTDATED`, and `REPO_FOREIGN`
 (another abapGit repository holds the package) or `REPO_NAMESPACE` (the package is in a namespace this system only
 receives) – such a package stays, but it is not the project's: a clean uninstall takes such a repository off the
-list as well, checked or not, so it never keeps the project listed. An uninstall with a row `UNINST_JOB_RUN`, with steps still open
+list as well, checked or not, so it never keeps the project listed. An uninstall with a row `UNINST_JOB_RUN`, with
+steps still open
 (e.g. critical steps waiting for a go, or only the safe steps run) or with errors removes nothing, even if it
 removed some repositories: the run log keeps no result per repository, so the list keeps a project rather than
-drop it too early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
+drop it too early. After such a run the project stays in the list with the repositories it had, until a clean
+uninstall
 removes them or a new installation replaces the entry. A project of which clean uninstalls removed only some
 repositories – in one run or in several – stays in the list with the rest.
 Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
 `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version` on branch `main` of the entry repository,
 also for a project installed with `P_BRANCH`; read once when the screen opens, about 5 seconds at most for all
-projects) and the last real run. A private repository (SM59 destination) is not read for the list. The state compares the two: `up to date`, `update available`, `installed (no version)` (the descriptor
+projects) and the last real run. A private repository (SM59 destination) is not read for the list. The state compares
+the two: `up to date`, `update available`, `installed (no version)` (the descriptor
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
 `descriptor not readable`), or `last run had errors`. The last real run shows date, time, `Install` or
 `Uninstall` and its result: `fine` (`all fine`), `warnings` (`done, N warning(s)`), `steps open` (also for ATC
@@ -477,14 +486,16 @@ the run log has no result per repository. Left are the
 repositories checked in the `REPOS` of the `INSTALL` run that no counted uninstall removed, and `REPOS` returns
 only these. When an uninstall counts, the project is left out if nothing is left, or if that uninstall or the
 installation has no `REPOS` (runs before kit 0.2). The settings come from that `INSTALL` run, branch and commit
-from the newest `INSTALL` run that recorded a commit; a project whose root package no longer exists is left out. To update one, call the kit with `SUBMIT` and
+from the newest `INSTALL` run that recorded a commit; a project whose root package no longer exists is left out. To
+update one, call the kit with `SUBMIT` and
 these values.
 
 ## Uninstall
 
 The same report in mode **Uninstall**. The screen shows for every repository whether it is installed
 (`installed, N object(s)`, `only empty packages` or `not installed`); every repository whose package exists is
-checked, also one with only empty packages. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
+checked, also one with only empty packages. Uncheck what should stay: to remove only an optional part (e.g. the
+demos), check only that one.
 A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A partial uninstall removes the
 launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
 role and the packages for Fiori and authorization content go only when no repository of the project stays
@@ -520,7 +531,8 @@ summary; red when the child run is red).
 A referenced project stays when another installed project names its entry repository in the `repositories` or
 `references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
 its descriptor exists – also a project an uninstall removed only in part, and a project that an uninstall which did
-not end clean (steps open, errors, or a row `UNINST_JOB_RUN`) left in the list, as long as one of its repository packages still exists. A
+not end clean (steps open, errors, or a row `UNINST_JOB_RUN`) left in the list, as long as one of its repository
+packages still exists. A
 project whose descriptor cannot be read counts as naming it as long as it is listed in **Installed projects**
 (until a clean uninstall takes it off, see [See the installed projects](#see-the-installed-projects)). Then a
 warning row `UNINST_REFKEPT` names those projects. An unreadable descriptor is always the case for another installed
@@ -529,7 +541,8 @@ run, so the kit cannot read that project's descriptor here – while such a proj
 projects**, `P_UNREF` uninstalls no reference at all. A referenced project also stays, with a warning row
 `UNINST_REFKEPT` that names the reason, when its own descriptor says `"uninstallable": false`, or when you have no
 `S_DEVELOP` for the root package it is installed in (its child run would need it – see
-[authorizations](#authorizations-of-the-installing-user)); both are checked before anything is deleted. A reference that is not installed (no repository package of
+[authorizations](#authorizations-of-the-installing-user)); both are checked before anything is deleted. A reference
+that is not installed (no repository package of
 its descriptor exists outside such a namespace, e.g. a reference whose packages are only SAP's `/DMO/` content) or
 whose own descriptor cannot be read gets no row and stays. The test run plans the
 `UNINST_REF` rows and names the referenced projects in `PLAN_WHAT` ("referenced project <NAME>"); the child run
@@ -545,9 +558,11 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   round; a repository that others use waits until they are gone (row `UNINST_WAITING`, "waits: the repositories
   that use it are uninstalled first"). The test run lists the steps of the first round only, and the step count
   in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content (api); further rounds
-  remove the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
+  remove the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would
+  delete: …").
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
-  (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run, which
+  (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run,
+  which
   `UNINST_USED` can stop. A click on a row runs that one step only – do not remove a project row by row.
 - The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall – except
   a repository the kit keeps: `<other repository> - left as it is (REPO_FOREIGN)` or
@@ -570,11 +585,8 @@ What the uninstall removes and checks:
   it does not keep the project in [Installed projects](#see-the-installed-projects)). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
-  Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
-  The objects of the project's packages below the root (row `UNINST_OBJ` "Root tree") are deleted with the abapGit
-  API without a purge; the empty packages go afterwards (`UNINST_PKG`). A root given as one of the project's
-  repository packages is purged as that repository.
-  So does every package another abapGit repository holds or that is in a namespace this system only receives
+  Fiori and authorization content). The root package, objects directly in it and other packages below it stay, and so
+  does every package another abapGit repository holds or that is in a namespace this system only receives
   (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
   `/DMO/FLIGHT`) or a `fioriAuthContent` package – and every package below them, also an entry of `packages`
   below such a package (in the system, or by its `parent` in the descriptor): that one is not the project's
@@ -583,6 +595,9 @@ What the uninstall removes and checks:
   all, see the blockers below. Move the subpackage out (SE21) and run again.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
+  The objects of the project's packages below the root (row `UNINST_OBJ` "Root tree") are deleted with the abapGit
+  API without a purge; the empty packages go afterwards (`UNINST_PKG`). A root given as one of the project's
+  repository packages is purged as that repository.
 - The kit checks every selected repository first – except one whose own package it keeps (warning `REPO_FOREIGN`
   or `REPO_NAMESPACE`): its
   package is not deleted, so its locks, transport route and users outside the project are not checked (no
@@ -612,7 +627,8 @@ What the uninstall removes and checks:
     (SE21) and run again; where abapGit could not say who holds it, just run again.
   - **abapGit cannot say who holds another package of the project** (`REPO_FOREIGN`, error, only when the whole
     project goes): for an existing `fioriAuthContent` package or entry of `packages`, or a package above it up to the
-    root, abapGit reported an error when the kit asked it. The kit would leave that package out and the run could end green while it and its
+    root, abapGit reported an error when the kit asked it. The kit would leave that package out and the run could end
+    green while it and its
     content stay, so the run stops before any change, referenced projects included; the row says "nothing is
     uninstalled; run again when abapGit answers". Run again once abapGit answers. The kit checks this and the
     blocker above only when the root package exists and no other blocker is left except a missing request
@@ -696,7 +712,8 @@ holds the deletions. In
 [Installed projects](#see-the-installed-projects):
 
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN`, the project is gone from the list (or
-  shows only the repositories that stay) – also with a warning row `REPO_FOREIGN` or `REPO_NAMESPACE`: that repository's
+  shows only the repositories that stay) – also with a warning row `REPO_FOREIGN` or `REPO_NAMESPACE`: that
+  repository's
   package stays in the system, but it is not the project's, and the uninstall takes it off the list, checked or
   not. A repository whose package abapGit could not say who holds (an error) is never taken off the list that way: an
   unselected one stays listed as installed;
@@ -746,7 +763,8 @@ pasted into `$TMP` updates itself the same way: its next run pulls `$ZAIK`, and 
 The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code or as a
 background job. Start with a test run, read the result, then the real run: `P_SAFE` first; `P_FULL` only when the
 test run lists critical steps (`N CRITICAL: …` in `SUMMARY`, `RISK` = `CRITICAL` in `ZAIK_RUN_ITEM`) you want to
-run – or give them one by one in `S_GO`. The screen's questions do not stop such a call; they come back as rows (e.g. `NO_REQUEST`).
+run – or give them one by one in `S_GO`. The screen's questions do not stop such a call; they come back as rows (e.g.
+`NO_REQUEST`).
 
 ```abap
 SUBMIT zaik_install_and_repair
@@ -796,7 +814,8 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_BRANCH` | – | Install the project from another branch, e.g. to test a change before it is merged: the descriptor is read from it, and every repository is registered and pulled on it where GitHub has it, else on its branch in the descriptor (`repositories[].branch`, default `main`). An installed repository on another branch is switched only with a go (`REPO_BRANCH`, critical). Empty = the descriptor's branch, which also brings a repository back from another branch |
 
 The report has further hidden parameters for the kit's own use (tool update, the app deployer's role, business
-catalog and user, language version repairs, child runs) and for the object set of the checks (`S_ROOT`, `S_PREF`, `P_TARGET`).
+catalog and user, language version repairs, child runs) and for the object set of the checks (`S_ROOT`, `S_PREF`,
+`P_TARGET`).
 The report's source describes them (comments at their declarations, help texts in method `SHOW_HELP`). These
 matter when you decide who may call the kit with `SUBMIT`:
 
@@ -817,7 +836,8 @@ matter when you decide who may call the kit with `SUBMIT`:
   tool.
 - `P_LANGV` (default `5` = ABAP for Cloud Development) is the language version the critical `LANG_DASH` step
   writes directly into `DD02L` and `DDDDLSRC` (see the direct table changes above).
-- `P_PARENT` (run id of a calling run) marks a child run, as for a referenced project (`REF_PROJECT`, `UNINST_REF`): a run of
+- `P_PARENT` (run id of a calling run) marks a child run, as for a referenced project (`REF_PROJECT`, `UNINST_REF`): a
+  run of
   the same user whose parent run is still open in the run log (`ZAIK_RUN`) is not stopped by the
   one-run-per-system lock (`KIT_RUNNING`), so two runs of that user work on the system at once.
 

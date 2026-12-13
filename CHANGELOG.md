@@ -10,7 +10,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 **Authorizations**
 * [BREAKING] A real run, and a step started with a click in the result list, needs `S_DEVELOP` (`OBJTYPE` `DEVC`,
   `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` `02`), else it stops before any change to the project (not
-  covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit when a real run creates it). A real uninstall,
+  covered: the kit's own update and tools in `$ZAIK` and `$ZFAD`, and the abapGit user exit when a real run creates
+  it). A real uninstall,
   every step that changes SAP tables directly, a click on an uninstall row (`UNINST_*`) and `REPO_MISSING` before
   it deletes empty subpackages also need
   `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from `TDDAT` – on a standard system
@@ -38,14 +39,17 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   deletes one when it or any package below it is in a
   namespace this system only receives or held by another abapGit repository (or abapGit cannot say who holds it).
   When it cannot delete them (a subpackage with objects, such a package, or no
-  `S_TABU_DIS`), the registration fails and the row names the packages with change recording and the remedy: delete
+  `S_TABU_DIS`), the registration fails and the row names the packages with change recording, the ones already deleted
+  and the
+  remedy (when no subpackage records changes: compare the change recording in SE21): delete
   the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
   registered yet: register it first (`REPO_MISSING`), then run again
 ! With an empty root package, a re-run, repair or uninstall takes the first package above the project's own
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
   of the project itself); `ROOT_PARENTS` no longer warns for such a repository package
-! A whole-project uninstall never purges the root package with abapGit: a registration on the root belongs to
+! A whole-project uninstall never purges the root package with abapGit (unless the root is one of the project's
+  repository packages): a registration on the root belongs to
   another repository, and its purge would have deleted that whole repository. The objects of the project's
   packages below the root are deleted with the abapGit API without a purge; the root, objects directly in it and
   packages the descriptor does not name stay, and the empty packages go afterwards (`UNINST_PKG`). A root given
@@ -92,7 +96,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   the `fioriAuthContent` packages) are the project's: installed there also when the root is in a namespace this
   system only receives, and deleted by a whole-project uninstall in that case and also when abapGit holds the root
   for another repository (an installation, update or repair then stops, `REPO_FOREIGN`, see below; the uninstall
-  never purges the root itself); only the packages between the root and an entry count. A repository
+  never purges the root itself unless it is one of the project's repository packages); only the packages between the
+  root and an entry count. A repository
   package stays the project's by its abapGit registration wherever it lies: registered, pulled and purged by an
   uninstall. One not listed in `packages` is also moved below its parent (`PKG_REPARENT`); one listed in
   `packages` that lies below, or has as `parent`, a package held so or in a namespace this system only receives
@@ -105,7 +110,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   a passing abapGit error can make it skip a repository. An uninstall stops before any change when it is a
   selected repository's package (error `REPO_FOREIGN`, a blocker: nothing is uninstalled, no referenced project
   either (`P_UNREF`), no repository counts as removed), and, when the whole project goes, when it is an existing
-  `fioriAuthContent` package or entry of `packages`, or a package above it (same error); an unselected repository abapGit cannot answer
+  `fioriAuthContent` package or entry of `packages`, or a package above it (same error); an unselected repository
+  abapGit cannot answer
   for counts as installed, so the uninstall is partial and keeps the project's launchpad and authorization
   content and its references – run again when abapGit answers
 + A `fioriAuthContent` package (`P_FAC`, `P_FACNAC`) that another abapGit repository holds (or abapGit cannot say
@@ -167,9 +173,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 + Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
   `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository (the repository of
   `P_URL`) is in that namespace – the root package does not count, and with a raw descriptor URL or `P_DESC` no
-  such namespace is the project's own: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make
+  such namespace is the project's own: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it
+  does not make
   the run red (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does
-  not name it; left unchecked, it does not make the uninstall partial (like one another abapGit repository holds). An entry of
+  not name it; left unchecked, it does not make the uninstall partial (like one another abapGit repository holds). An
+  entry of
   `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
   packages in such a namespace or held by another abapGit repository, with every package below it: the project's
   root content never takes them, in no round. When a selected repository's package has such a subpackage, the
@@ -180,7 +188,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   `fioriAuthContent` package or a package below them) has such a subpackage: error `REPO_NAMESPACE` names both
   packages; move it out (SE21) and run again. Each `REPO_NAMESPACE` error row names, per subpackage, why it is
   not known to be the project's (`received namespace /<NS>/`, the abapGit registration, or that abapGit could
-  not say who holds it); where abapGit could not say, just run again. A repository whose own package the kit keeps (`REPO_FOREIGN`,
+  not say who holds it); where abapGit could not say, just run again. A repository whose own package the kit keeps
+  (`REPO_FOREIGN`,
   `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`, `UNINST_ROUTE`, `UNINST_USED`,
   `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
   repository package outside such a namespace
@@ -253,7 +262,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! The confirmation popup also appears when the report was started from SE38/SA38
 
 **Screen and result list**
-+ **Installed projects** at the bottom of the screen: state, root, installed and GitHub version; double click fills the settings of
++ **Installed projects** at the bottom of the screen: state, root, installed and GitHub version; double click fills
+  the settings of
   the last installation. Kit block with version, GitHub state, **Update kit**, **Last run** and **Show result**
 + [BREAKING] **Customizing request for roles** (`P_RLTRK`) for the Fiori levels Basis and My user, required when
   the client records customizing changes (`NO_ROLE_REQ`)
