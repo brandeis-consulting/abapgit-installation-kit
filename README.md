@@ -81,9 +81,9 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
   with a request (`ROOT_LOCAL`), a root that is itself a package of the project (`ROOT_IN_DESC`) or a root that
   abapGit holds for another repository or cannot say who holds (`REPO_FOREIGN`) stops an installation, update or
   repair before anything is changed. For `REPO_FOREIGN`: if that registration is not needed, remove it in abapGit
-  (*Remove*, not *Uninstall* – the objects stay) and run again; otherwise choose another root package – an
-  installed project is then moved there (`PKG_REPARENT`, critical, needs the go); if abapGit cannot say who holds
-  the root, just run again. An uninstall does not check the root: it removes only the project's own packages.
+  (*Remove*, not *Uninstall* – the objects stay) and run again – for an installed project the only way; a new
+  installation can also choose another root package. If abapGit cannot say who holds the root, just run again. An
+  uninstall does not check the root: it removes only the project's own packages.
 - **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root
   package, installed version (with branch and commit) and version on GitHub. A double click fills the screen with
   the settings of the last installation.

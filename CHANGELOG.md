@@ -46,8 +46,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
   of the project itself); `ROOT_PARENTS` no longer warns for such a repository package
 ! A whole-project uninstall never purges the root package with abapGit: a registration on the root belongs to
-  another repository, and its purge would have deleted that whole repository; the project's content below the
-  root is deleted with the kit's own steps as before
+  another repository, and its purge would have deleted that whole repository. The objects of the project's
+  packages below the root are deleted with the abapGit API without a purge; the root, objects directly in it and
+  packages the descriptor does not name stay, and the empty packages go afterwards (`UNINST_PKG`). A root given
+  as one of the project's repository packages is purged as that repository
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
   `fioriAuthContent` package) stops every installation, update and repair, the test run too, before anything is
   changed (`ROOT_IN_DESC`);
@@ -87,9 +89,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   (in the system, or by its direct `parent` in the descriptor) is not the project's either: never created, moved,
   changed, emptied by `FIORI_AUTH` or deleted (was: repaired, emptied and deleted as the project's). The root
   package itself never counts for this: the project's packages directly below it (entries with `parent` `ROOT`,
-  the `fioriAuthContent` packages) are the project's – installed there, and deleted by a whole-project uninstall
-  – even when abapGit holds the root for another repository or the root is in a namespace this system only
-  receives; only the packages between the root and an entry count. A repository
+  the `fioriAuthContent` packages) are the project's: installed there also when the root is in a namespace this
+  system only receives, and deleted by a whole-project uninstall in that case and also when abapGit holds the root
+  for another repository (an installation, update or repair then stops, `REPO_FOREIGN`, see below; the uninstall
+  never purges the root itself); only the packages between the root and an entry count. A repository
   package stays the project's by its abapGit registration wherever it lies: registered, pulled and purged by an
   uninstall. One not listed in `packages` is also moved below its parent (`PKG_REPARENT`); one listed in
   `packages` that lies below, or has as `parent`, a package held so or in a namespace this system only receives
@@ -113,12 +116,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 * [BREAKING] An installation, update or repair stops before any change, the test run too, when abapGit holds the
   root package (`P_ALL`) for another repository or cannot say who holds it (error `REPO_FOREIGN`): an installed
   project below a root another abapGit repository holds can no longer be updated or repaired until that
-  registration is removed or another root is chosen. If that registration is not needed, remove it in abapGit
-  (*Remove*, not *Uninstall* – the objects stay) and run again; otherwise choose another root package – an
-  installed project is then moved there (`PKG_REPARENT`, critical, needs the go); if abapGit could not say who
-  holds the root, just run again. Only the root's own registration counts: a root in a namespace this system only
-  receives is fine (a vendor's own, a reference below its parent's root), packages above the root are not
-  checked, and an uninstall does not check the root: it removes only the project's own packages
+  registration is removed: remove it in abapGit (*Remove*, not *Uninstall* – the objects stay) and run again –
+  for an installed project the only way; a new installation can also choose another root package. If abapGit
+  could not say who holds the root, just run again. Only the root's own registration counts: a root in a
+  namespace this system only receives is fine (a vendor's own, a reference below its parent's root), packages
+  above the root are not checked, and an uninstall does not check the root: it removes only the project's own packages
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
