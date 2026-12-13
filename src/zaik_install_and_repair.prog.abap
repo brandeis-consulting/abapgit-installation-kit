@@ -4057,7 +4057,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `fioriAuthContent) or the run's P_FAC / P_FACNAC. The root is only the parent of ` &&
                                  `the project's packages; choose or create a package above them, or for an installed project leave ` &&
                                  `P_ALL empty. When the row names P_FAC / P_FACNAC: for an installation give it a package below the ` &&
-                                 `root; for an uninstall leave it empty (the uninstall deletes that package with the project). ` &&
+                                 `root; for an uninstall: is it the package the content was installed in, give a root above it or ` &&
+                                 `leave P_ALL empty, otherwise leave the parameter empty (the uninstall deletes that package). ` &&
                                  `Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
@@ -9119,11 +9120,10 @@ CLASS lcl_kit IMPLEMENTATION.
         ELSEIF mv_failed = abap_false.
           " the test run cannot read the remote file list of an unregistered repository: it names what it can
           DATA(lt_test_other) = other_release_packages( ).
-          " the names first: the run log keeps 255 characters
-          lv_result = |{ COND string( WHEN lt_test_other IS NOT INITIAL THEN |Excludes before the first pull the | &&
-                      |folders found of { concat_lines_of( table = lt_test_other sep = `, ` ) }, and those for a newer | &&
-                      |release (suffix _YYYY; local abapGit settings). | ELSE |Excludes before the first pull the folders | &&
-                      |for a newer release (suffix _YYYY; local abapGit settings). | ) }{ lv_result }|.
+          " after the register text: its deletion candidates come first (the run log keeps 255 characters)
+          lv_result = |{ lv_result }. Excludes before the first pull folders for other releases (_YYYY| &&
+                      |{ COND string( WHEN lt_test_other IS NOT INITIAL
+                                      THEN |, { concat_lines_of( table = lt_test_other sep = `, ` ) }| ) })|.
         ENDIF.
       WHEN 'TADIR_DELFLAG'.
         lv_result = clear_deletion_flag( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
@@ -9232,8 +9232,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND string( WHEN lv_root_desc = `P_FAC` OR lv_root_desc = `P_FACNAC`
-                      THEN |Nothing changed: leave { lv_root_desc } empty (an uninstall deletes that package with the | &&
-                           |project). Root { p_all } is or lies below the run's { lv_root_desc }|
+                      THEN |Nothing changed: is { lv_root_desc } the project's content package, give a root above it | &&
+                           |(P_ALL) or leave P_ALL empty; otherwise leave { lv_root_desc } empty. Root { p_all } is or | &&
+                           |lies below the run's { lv_root_desc }|
                       ELSE |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
                            |empty. Root { p_all } is or lies below a package of the project ({ lv_root_desc })| ) ).
     ENDIF.
