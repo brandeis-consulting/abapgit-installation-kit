@@ -61,8 +61,12 @@ Example: the descriptor of the
   `languageVersion`, default `AC` – it does not inherit its parent's: in a Standard ABAP tree, give every listed
   package (also one listed only for `stacks` or a parent) `"languageVersion": "NAC"`.
 - **Parents:** a package of the descriptor found without parent is moved below its parent (`PKG_PARENT`); one
-  below another package is moved only with a go (`PKG_REPARENT`, critical). A package another abapGit repository
-  holds is never created or moved, also when you list it in `packages` (`REPO_FOREIGN`).
+  below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package or an entry of
+  `packages` that abapGit holds for another repository (or as an offline repository) is never created or moved
+  (`REPO_FOREIGN`). An existing package in a namespace the system only receives (role C in `TRNSPACE`, e.g.
+  `/DMO/FLIGHT`) that is not your project's own is never moved either – but when it is a repository package and
+  abapGit holds it for no repository, the installation registers your repository on it and pulls into it; objects
+  the pull would overwrite or move from other packages need the user's go (`REPO_TAKEOVER`, critical).
 - **Software component and transport layer** of new packages come from the root package (Standard ABAP: `HOME`
   if the root's component allows ABAP Cloud only). `templates` (one package per language version) override that.
 - **Fiori and authorization content** that is in no repository – launchpad catalogs and apps, service groups, SU22
@@ -131,8 +135,11 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   package in a namespace the system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/`) unless the package of
   your entry repository is in that namespace (`REPO_NAMESPACE`; the root package the user chooses does not count,
   and with a raw descriptor URL or `P_DESC` no such namespace is your project's own): both stay as they are. The
-  same holds for an entry of `packages` there (e.g. `/DMO/FLIGHT`), and for such a package below your packages with
-  every package below it: an uninstall of your project never deletes them.
+  same holds for an entry of `packages` or a `fioriAuthContent` package held so or in such a namespace (e.g.
+  `/DMO/FLIGHT`), and for such a package below them with every package below it: an uninstall of your project
+  never deletes them. A repository whose package has such a subpackage is not uninstalled (error
+  `REPO_NAMESPACE`) until the user moves the subpackage out (SE21): keep packages that are not yours out of your
+  repository packages.
 
 ## Installation descriptor reference
 

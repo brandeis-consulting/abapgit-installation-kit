@@ -325,8 +325,24 @@ background job.
 - **A package held by another repository** (`REPO_FOREIGN`, warning): abapGit connects the repository's package to
   another repository – another URL or owner, or an offline ZIP import (e.g. SAP demo content you installed
   before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
-  it. This holds also when the descriptor lists the package in `packages`: the kit does not create or move it
-  (no `PKG_PARENT`, no `PKG_REPARENT`). To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and run again.
+  it. The kit asks abapGit this for every package of the project, not only for repository packages: a package
+  is someone else's when abapGit holds it for a repository that is not the descriptor's repository for that
+  package, or as an offline repository. An entry of `packages` held so is not created or moved either (no
+  `PKG_PARENT`, no `PKG_REPARENT`). No package held so – a repository package, an entry of `packages`, a
+  `fioriAuthContent` package or a subpackage below them – nor any package below it gets `PKG_ATTR`, `PKG_LANG` or
+  `PKG_TEXT`, and `PKG_OBSOLETE` does not list it (an empty one below an empty package of the project that
+  `PKG_OBSOLETE` deletes goes with that package). To let the kit manage it, remove that registration in abapGit
+  (*Remove* – the objects stay) and run again.
+- **A package in a namespace this system only receives:** an installation does not keep such a package out of the
+  project the way an uninstall does (`REPO_NAMESPACE`, see [Uninstall](#uninstall)). An existing package in a
+  namespace with the role *C* in `TRNSPACE` that is not the project's own (e.g. SAP's `/DMO/FLIGHT`) is never moved
+  below the root or another parent (no `PKG_PARENT`, no `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or
+  `PKG_TEXT`. When the descriptor names it as a repository package and abapGit holds it for no repository, the
+  safe step `REPO_MISSING` registers the repository on it (with the deletion of empty subpackages with change
+  recording described in [Authorizations](#authorizations-of-the-installing-user)) and `REPO_PULL` pulls into
+  it; objects there that the pull would overwrite, or same-named objects in other packages, are overwritten or
+  moved only with a go for `REPO_TAKEOVER` (critical, the row lists them). An uninstall later keeps the package
+  (`REPO_NAMESPACE`).
 - **Files that still differ after a pull** (`REPO_DIFFSTAYS`, warning, real run only): the kit pulled the
   repository completely in this run – no error message, nothing skipped for data loss, no package without change
   recording – but the same files still differ from GitHub: abapGit writes them differently from the files in Git,
@@ -501,9 +517,12 @@ What the uninstall removes and checks:
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
   So does every package another abapGit repository holds or that is in a namespace this system only receives
   (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
-  `/DMO/FLIGHT`). Below the project's packages, a subpackage another abapGit repository holds or one in such a
-  namespace stays together with every package below it: in no round does the kit empty or delete them as part of
-  the project.
+  `/DMO/FLIGHT`) or a `fioriAuthContent` package. Below the entries of `packages` and the `fioriAuthContent`
+  packages, a subpackage another abapGit repository holds or one in such a namespace stays together with every
+  package below it: the project's root content never empties or deletes them. Below a repository package of the
+  project, abapGit's purge would delete such a subpackage with the repository: the kit then does not uninstall
+  that repository – an error row `REPO_NAMESPACE` names the subpackage (also when another abapGit repository holds
+  it). Move the subpackage out of the repository package (SE21) and run again.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
 - The kit checks every selected repository first – except one it keeps (`REPO_FOREIGN`, `REPO_NAMESPACE`): its
@@ -552,8 +571,13 @@ What the uninstall removes and checks:
   remove them yourself in abapGit (*Uninstall*) and SE80 if nothing uses them. A project in its own namespace (the
   namespace's own vendor) uninstalls its packages there as usual. A package in
   the customer namespace (`Z`, `Y`) or in a namespace with another role is not covered by this rule.
-- A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`) – except one with a
-  row `REPO_FOREIGN` or `REPO_NAMESPACE`: the kit never uninstalls it.
+- **A subpackage that is not the project's below a repository package** (`REPO_NAMESPACE`, error): below the
+  repository's package lies a package in such a namespace or one another abapGit repository holds. abapGit's purge
+  would delete it with the repository, so the kit does not uninstall that repository; the row names the package.
+  Move it out of the repository package (SE21), then run again.
+- A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`) – except one whose
+  own package has a warning row `REPO_FOREIGN` or `REPO_NAMESPACE`: the kit never uninstalls it. A repository kept
+  for a subpackage (the error row `REPO_NAMESPACE` above) counts as still installed.
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
 
 The go for usages outside the project, from your own code:
@@ -590,7 +614,7 @@ holds the deletions. In
 [Installed projects](#see-the-installed-projects):
 
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN`, the project is gone from the list (or
-  shows only the repositories that stay) – also with a row `REPO_FOREIGN` or `REPO_NAMESPACE`: that repository's
+  shows only the repositories that stay) – also with a warning row `REPO_FOREIGN` or `REPO_NAMESPACE`: that repository's
   package stays in the system, but it is not the project's, and the uninstall takes it off the list, checked or
   not;
 - a package that stayed with `REPO_NAMESPACE` stays with every later uninstall too, also once no abapGit

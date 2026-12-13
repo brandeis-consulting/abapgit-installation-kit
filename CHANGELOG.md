@@ -70,7 +70,17 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   content (was: only the first); the binding's `su24` is read from its first entry only
 + A repository package that abapGit holds for another repository (other URL or owner, offline ZIP) is skipped,
   never registered twice or deleted (`REPO_FOREIGN`), never created or moved also when `packages` lists it (no
-  `PKG_PARENT` or `PKG_REPARENT`), and left out of Fiori content moves, object checks, unit tests and ATC
+  `PKG_PARENT` or `PKG_REPARENT`), and left out of Fiori content moves, object checks, unit tests and ATC. The kit
+  asks abapGit this for every package, not only for repository packages: an entry of `packages`, a
+  `fioriAuthContent` package or a subpackage that abapGit holds for a repository other than the descriptor's
+  repository for that package, or as an offline repository, is someone else's – an entry of `packages` held so is
+  never created or moved, and no package held so, nor any package below it, gets `PKG_ATTR`, `PKG_LANG` or
+  `PKG_TEXT` or is deleted by an uninstall
++ An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
+  that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
+  `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
+  no repository it is still registered (`REPO_MISSING`) and pulled into; overwriting its objects needs a go
+  (`REPO_TAKEOVER`)
 
 **Tools**
 * [BREAKING] The app deployer is now `ZFAD_APP_DEPLOYER` in the local package `$ZFAD` (was `ZAFD_APP_DEPLOYER` in
@@ -116,7 +126,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   not name it; left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one). An entry of
   `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
   packages in such a namespace or held by another abapGit repository, with every package below it: the project's
-  root content never takes them, in no round. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
+  root content never takes them, in no round. A repository whose package has such a subpackage is not uninstalled,
+  since abapGit's purge would delete the subpackage with it: error `REPO_NAMESPACE` names the subpackage (also
+  when another abapGit repository holds it); move it out of the repository package (SE21) and run again. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
   `UNINST_ROUTE`, `UNINST_USED`, `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
   repository package outside such a namespace
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
