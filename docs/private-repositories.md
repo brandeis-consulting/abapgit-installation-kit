@@ -29,7 +29,7 @@ Set up once per system:
      ```abap
      SUBMIT zaik_install_and_repair
        WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
-       WITH p_gitdst = 'GITHUB'              " your SM59 destination
+       WITH p_gitdst = 'GIT_GENERAL'         " your SM59 destination
        WITH p_all    = 'Z_MY_PROJECT_ALL'    " root package
        WITH p_inst   = abap_true
        WITH p_uninst = space

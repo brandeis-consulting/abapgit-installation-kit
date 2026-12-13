@@ -564,7 +564,7 @@ run – or give them one by one in `S_GO`. The screen's questions do not stop su
 ```abap
 SUBMIT zaik_install_and_repair
   WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
-  WITH p_gitdst = 'GITHUB'                " private repositories only: SM59 destination (see the table)
+  WITH p_gitdst = 'GIT_GENERAL'           " private repositories only: SM59 destination (see the table)
   WITH p_all    = 'Z_MY_PROJECT_ALL'      " root package: required for a new installation
   WITH p_inst   = abap_true               " uninstall: p_inst = space, p_uninst = abap_true
   WITH p_uninst = space
