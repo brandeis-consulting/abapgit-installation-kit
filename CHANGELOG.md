@@ -34,8 +34,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
   (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`), registers the repository and
-  creates them again after it (`PKG_RECORD`). It never deletes one in a namespace this system only receives or one
-  another abapGit repository holds. When it cannot delete them (a subpackage with objects, such a package, or no
+  creates them again after it (`PKG_RECORD`). It never deletes one when it or any package below it is in a
+  namespace this system only receives or held by another abapGit repository (or abapGit cannot say who holds it).
+  When it cannot delete them (a subpackage with objects, such a package, or no
   `S_TABU_DIS`), the registration fails and the row names the packages with change recording and the remedy: delete
   the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
@@ -80,8 +81,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. `PKG_OBSOLETE` does not list an empty
   package with a package below it that another abapGit repository holds or that is in a namespace this system only
   receives (was: deleted with it). When abapGit cannot answer for a package (an error), the kit treats it as not
-  the project's for that run (`REPO_FOREIGN`: not pulled, not registered, not deleted): a passing abapGit error can
-  make a run skip a repository
+  the project's for that run: an installation skips it (`REPO_FOREIGN`: not pulled, not registered, not moved), so
+  a passing abapGit error can make it skip a repository; an uninstall stops before any change when a selected
+  repository's package is affected (error `REPO_FOREIGN`: nothing is uninstalled, no repository counts as
+  removed) – run again when abapGit answers
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for

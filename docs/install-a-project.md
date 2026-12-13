@@ -61,8 +61,9 @@ authorizations itself (row `NO_AUTH_DEV`, red):
 - **The safe step `REPO_MISSING`, only when it must delete empty subpackages:** when abapGit refuses to register a
   repository because its package tree mixes packages with and without change recording, the kit deletes the empty
   subpackages with recording (for example left by an uninstall), registers the repository and creates them again
-  after the pull (`PKG_RECORD`). A subpackage with objects stays, and so does an empty one in a namespace this
-  system only receives or one another abapGit repository holds: the registration then fails and the row names the
+  after the pull (`PKG_RECORD`). A subpackage with objects stays, and so does an empty one when it or any package
+  below it is in a namespace this system only receives, is held by another abapGit repository, or abapGit cannot
+  say who holds it (deleting it would take that package along): the registration then fails and the row names the
   packages with change recording. Before such a deletion the kit
   checks `S_TABU_DIS` as above; without it the step fails with `NO_AUTH_DEV`. The deletion itself uses abapGit and
   CTS, no direct table change.
@@ -178,7 +179,8 @@ what happens, whether it is critical, reversible and transported.
    without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
    packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
    a local `$` package records none), and a test run without a request warns with `NO_REQUEST` and names the
-   package.
+   package. A local root with a package below it that records changes cannot run either way: without a request
+   `NO_REQUEST` stops it, with one `ROOT_LOCAL`. Move or delete that package first (SE21), then run again.
 5. **Fiori apps – deploy up to level:** **Developer** (catalog, launchpad app, SU24 values; default), **Basis**
    (also the role with the catalogs and a business catalog) or **My user** (also the role assigned to you). With
    Basis or My user, the field **Customizing request for roles** appears in a client that records customizing
@@ -332,7 +334,9 @@ background job.
   is someone else's when abapGit holds it for a repository that is not the descriptor's repository for that
   package, or as an offline repository. When abapGit cannot answer for a package (it reports an error), the kit
   treats that package as not the project's for that run – the row then says abapGit could not say who holds it:
-  a passing abapGit error can make a run skip a repository; run again once abapGit answers. An entry of
+  an installation skips it like a held package, so a passing abapGit error can make it skip a repository; an
+  uninstall stops before any change instead (error `REPO_FOREIGN`, see [Uninstall](#uninstall)). Run again once
+  abapGit answers. An entry of
   `packages` or a `fioriAuthContent` package held so is not created or moved either (no `PKG_PARENT`, no
   `PKG_REPARENT`), and when a `fioriAuthContent` package is held so, `FIORI_AUTH` moves no content at all – into
   neither package. No package held so – a repository package, an
@@ -540,10 +544,13 @@ What the uninstall removes and checks:
   `UNINST_LOCKED`, `UNINST_ROUTE`, `UNINST_USED`, `UNINST_IGNORED` or `UNINST_COLLECT` for it). If one of the
   following applies to any of the others, it is an error and the uninstall deletes **nothing at all** – fix it,
   then start again:
+  - **abapGit cannot say who holds a selected repository's package** (`REPO_FOREIGN`, error): abapGit reported an
+    error when the kit asked it. The kit does not guess: the row says "nothing is uninstalled; run again when
+    abapGit answers", and no repository counts as removed. Run again once abapGit answers.
   - **A subpackage that is not the project's below a repository package** (`REPO_NAMESPACE`, error): below the
     repository's package lies a package in a namespace this system only receives or one another abapGit
-    repository holds; the row names it. abapGit's purge and the project's root content would delete it with the
-    repository. Move it out of the repository package (SE21); the other blockers of that repository are checked
+    repository holds (or abapGit cannot say who holds it); the row names it. abapGit's purge and the project's
+    root content would delete it with the repository. Move it out of the repository package (SE21); the other blockers of that repository are checked
     in the run after that.
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see
     [Authorizations](#authorizations-of-the-installing-user); the last steps of every uninstall need it.
