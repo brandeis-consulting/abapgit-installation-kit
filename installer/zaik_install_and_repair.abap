@@ -9853,9 +9853,16 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
     FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
     CHECK sy-subrc = 0.
-    SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
-    CHECK sy-subrc = 0 AND lv_role = 'C'.
-    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_entry).
+    DATA lv_role TYPE trnspace-role.
+    TEST-SEAM namespace_role.
+      SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @lv_role.
+    END-TEST-SEAM.
+    CHECK lv_role = 'C'.
+    DATA lt_own LIKE zcl_aik_descriptor=>gs-repositories.
+    TEST-SEAM own_repositories.
+      lt_own = zcl_aik_descriptor=>gs-repositories.
+    END-TEST-SEAM.
+    LOOP AT lt_own INTO DATA(ls_entry).
       CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` )
           = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
       IF to_upper( condense( ls_entry-package ) ) CP |{ lv_namespace }*|.
@@ -12052,3 +12059,61 @@ START-OF-SELECTION.
   IF p_test = abap_false AND sy-batch = abap_false AND p_nodisp = abap_false.
     EXPORT real_run = abap_true TO MEMORY ID 'ZAIK_REAL_RUN'.
   ENDIF.
+
+CLASS ltc_foreign_namespace DEFINITION DEFERRED.
+CLASS lcl_kit DEFINITION LOCAL FRIENDS ltc_foreign_namespace.
+
+"! Received namespaces (TRNSPACE role C) are never the project's, except the entry repository's own
+CLASS ltc_foreign_namespace DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS received_is_foreign FOR TESTING.
+    METHODS own_namespace_is_kept FOR TESTING.
+    METHODS other_entry_url_is_foreign FOR TESTING.
+    METHODS not_received_is_kept FOR TESTING.
+    METHODS customer_package_is_kept FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_foreign_namespace IMPLEMENTATION.
+  METHOD received_is_foreign.
+    TEST-INJECTION namespace_role.
+      lv_role = 'C'.
+    END-TEST-INJECTION.
+    TEST-INJECTION own_repositories.
+      CLEAR lt_own.
+    END-TEST-INJECTION.
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>foreign_namespace( `/xyz/sub` ) exp = `/XYZ/` ).
+  ENDMETHOD.
+
+  METHOD own_namespace_is_kept.
+    p_url = `https://github.com/vendor/project.git`.
+    TEST-INJECTION namespace_role.
+      lv_role = 'C'.
+    END-TEST-INJECTION.
+    TEST-INJECTION own_repositories.
+      lt_own = VALUE #( ( url = `https://github.com/Vendor/project/` package = `/XYZ/MAIN` ) ).
+    END-TEST-INJECTION.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `/XYZ/SUB` ) ).
+  ENDMETHOD.
+
+  METHOD other_entry_url_is_foreign.
+    p_url = `https://github.com/someone/else`.
+    TEST-INJECTION namespace_role.
+      lv_role = 'C'.
+    END-TEST-INJECTION.
+    TEST-INJECTION own_repositories.
+      lt_own = VALUE #( ( url = `https://github.com/vendor/project` package = `/XYZ/MAIN` ) ).
+    END-TEST-INJECTION.
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>foreign_namespace( `/XYZ/SUB` ) exp = `/XYZ/` ).
+  ENDMETHOD.
+
+  METHOD not_received_is_kept.
+    TEST-INJECTION namespace_role.
+      lv_role = 'P'.
+    END-TEST-INJECTION.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `/XYZ/SUB` ) ).
+  ENDMETHOD.
+
+  METHOD customer_package_is_kept.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `ZPROJECT_SUB` ) ).
+  ENDMETHOD.
+ENDCLASS.
