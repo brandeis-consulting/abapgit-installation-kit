@@ -62,7 +62,8 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   repository because its package tree mixes packages with and without change recording, and the repository
   package itself records no changes, the kit deletes the empty subpackages with recording (for example left by an
   uninstall), each with its empty subpackages, in your request (`P_TRKORR`) and registers the repository again;
-  the pull (or `PKG_RECORD`) creates again those that are folders of the repository, others do not come back.
+  the pull (or `PKG_RECORD`) creates again those that are folders of the repository, the next run (`PKG_MISSING`)
+  those that are packages of the descriptor; others do not come back.
   Empty means no object entry in it or below it at all, also none with the deletion flag of an open request. It
   deletes them only when every one of them can go. When one must stay – it is not empty, or it, a package below it
   or a package above it (between it and the root package)
@@ -73,7 +74,8 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   checks `S_TABU_DIS` as above; without it nothing is deleted and the row says so (`NO_AUTH_DEV`; or align the
   change recording). The first deletion that fails stops the deletions (the rest stays); there is no retry and the
   repository is not registered: the subpackages already deleted stay deleted in your request; those that are
-  folders of the repository come back only once a later run registers it; the row asks you to align the change
+  folders of the repository come back only once a later run registers it, packages of the descriptor in the next
+  run; the row asks you to align the change
   recording (SE21), names the deleted subpackages (take them out of the open request, SE01) and ends with the
   failure. The test run names the subpackages that may be deleted at the start of its row when the tree mixes change
   recording below a
@@ -194,11 +196,11 @@ what happens, whether it is critical, reversible and transported.
    or a reference's root below its parent's root), and the packages above the root are not checked. A
    reference's own run is checked like any run. An uninstall, the test run too, also stops on `ROOT_IN_DESC`
    before anything is changed. For `ROOT_IN_DESC`: give the package above the project's packages as root, or for
-   an installed project leave the field empty (the run then finds the root); when the row names `P_FAC` or
-   `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), give that parameter a package below the root
-   for an installation. For an uninstall: if it is the package the project's content was installed in, give a
-   root above it or leave the field empty; otherwise leave the parameter empty (the uninstall deletes the package
-   it names). The uninstall does not
+   an installed project leave the field empty (the run then finds the root). When the row names `P_FAC` or
+   `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), in every mode: if it is the package the
+   project's content is or was installed in, give a root above it (an uninstall can also leave the field empty);
+   otherwise give that parameter a package below the root (installation) or leave it empty (uninstall – it would
+   delete that package). The uninstall does not
    check the root's language version or abapGit registration: it removes only the project's own packages,
    wherever the root lies.
    A repository package whose first package above the project's
@@ -253,7 +255,8 @@ package records no changes, every one of them can go and `S_TABU_DIS` is granted
 or below it, also none with the deletion flag of an open request, and none is, has below it or has above it up to
 the root package a package in a namespace this system only receives, one another abapGit repository holds or one
 abapGit cannot say who holds; each goes with its empty subpackages; those that are folders of the repository
-come back with the pull once the registration works, others do not – the first deletion that fails stops the
+come back with the pull once the registration works, packages of the descriptor in the next run (`PKG_MISSING`),
+others do not – the first deletion that fails stops the
 deletions and leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test
 run names these subpackages at the start of
 its row when the tree mixes change recording below a repository package without recording, since only abapGit's
@@ -863,7 +866,9 @@ matter when you decide who may call the kit with `SUBMIT`:
   `PKG_ATTR` check compares with them), and moved Fiori and authorization content goes there. `P_FAC` and
   `P_FACNAC` lie below the root package: the root itself or a package above it stops the run (`ROOT_IN_DESC`).
   An uninstall of the whole project deletes the `P_FAC` and `P_FACNAC` packages with their subpackages and
-  objects: pass only the packages the project's content was installed in, or leave both empty.
+  objects – only the ones it is given. The kit does not store them: a project installed with other values than
+  the descriptor's needs the same values for its uninstall; with empty ones the uninstall uses the descriptor's
+  and leaves the other content packages in place. Never pass a package the content was not installed in.
 - `P_USER` (default: the calling user) is the user the Fiori level **My user** assigns the role to; the app
   deployer checks `S_USER_GRP` for that user's group.
 - `P_KITUPD` (default on), `P_KITURL` and `P_KITPKG` (default `$ZAIK`) control the kit's own update: which

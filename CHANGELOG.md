@@ -38,7 +38,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   records no changes and every one of them can go; its test run names them at the start of its row – in your request
   (`P_TRKORR`, through abapGit and CTS; never the repository package itself), registers the repository again; the
   pull (or
-  `PKG_RECORD`) creates again those that are folders of the repository, others do not come back. When one of
+  `PKG_RECORD`) creates again those that are folders of the repository, the next run (`PKG_MISSING`) those that
+  are packages of the descriptor; others do not come back. When one of
   them must stay (an object entry in it or below it, also one with the deletion flag of an open request, or it, a
   package below it or one above it up to the root package is in a namespace this system only receives, held by
   another abapGit repository or one abapGit cannot say who holds), nothing is deleted: the row names the subpackages
@@ -47,7 +48,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   subpackages the same change recording (SE21). Without `S_TABU_DIS` nothing is deleted either and the row says
   so (or align the change recording). The first deletion that fails stops the deletions (the rest stays); there
   is no retry and no registration: the subpackages already deleted stay deleted in your request (those that are
-  folders of the repository come back only once a later run registers it); the row asks you to align the change
+  folders of the repository come back only once a later run registers it, packages of the descriptor in the next
+  run); the row asks you to align the change
   recording (SE21), names them (take them out of the open request, SE01) and ends with the failure. If every
   deletion works but the registration still fails, the row names the deleted subpackages and asks you to align
   the change recording (SE21) or take their names out of the open request (SE01). When neither the repository package
@@ -68,10 +70,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   or a `fioriAuthContent` package) or the run's `P_FAC`/`P_FACNAC` stops every installation, update, repair and
   uninstall, the test run too, before anything is changed (`ROOT_IN_DESC`): give the package above the project's
   packages as root, or for a re-run, repair or uninstall leave the field empty (the kit then finds the root); when
-  the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), give that parameter a package below the root
-  for an installation; for an uninstall, if it is the package the project's content was installed in, give a root
-  above it or leave the field empty, otherwise leave the parameter empty (an uninstall deletes the package it
-  names);
+  the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), in every mode: if it is the package the project's
+  content is or was installed in, give a root above it (an uninstall can also leave the field empty), otherwise
+  give that parameter a package below the root (installation) or leave it empty (uninstall – it would delete that
+  package);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
