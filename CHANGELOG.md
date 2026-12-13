@@ -82,9 +82,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   package with a package below it that another abapGit repository holds or that is in a namespace this system only
   receives (was: deleted with it). When abapGit cannot answer for a package (an error), the kit treats it as not
   the project's for that run: an installation skips it (`REPO_FOREIGN`: not pulled, not registered, not moved), so
-  a passing abapGit error can make it skip a repository; an uninstall stops before any change when a selected
-  repository's package is affected (error `REPO_FOREIGN`: nothing is uninstalled, no repository counts as
-  removed) – run again when abapGit answers
+  a passing abapGit error can make it skip a repository. An uninstall stops before any change when it is a
+  selected repository's package (error `REPO_FOREIGN`, a blocker: nothing is uninstalled, no referenced project
+  either (`P_UNREF`), no repository counts as removed); an unselected repository abapGit cannot answer for counts
+  as installed, so the uninstall is partial and keeps the project's launchpad and authorization content and its
+  references – run again when abapGit answers
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
@@ -132,7 +134,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   `P_URL`) is in that namespace – the root package does not count, and with a raw descriptor URL or `P_DESC` no
   such namespace is the project's own: warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make
   the run red (`NOT_FINISHED`). Its plan row says `namespace /<NS>/ - kept (REPO_NAMESPACE)` and `PLAN_WHAT` does
-  not name it; left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one). An entry of
+  not name it; left unchecked, it does not make the uninstall partial (like one another abapGit repository holds). An entry of
   `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
   packages in such a namespace or held by another abapGit repository, with every package below it: the project's
   root content never takes them, in no round. When a selected repository's package has such a subpackage, the

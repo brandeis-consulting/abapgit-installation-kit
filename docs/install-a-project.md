@@ -334,9 +334,10 @@ background job.
   is someone else's when abapGit holds it for a repository that is not the descriptor's repository for that
   package, or as an offline repository. When abapGit cannot answer for a package (it reports an error), the kit
   treats that package as not the project's for that run – the row then says abapGit could not say who holds it:
-  an installation skips it like a held package, so a passing abapGit error can make it skip a repository; an
-  uninstall stops before any change instead (error `REPO_FOREIGN`, see [Uninstall](#uninstall)). Run again once
-  abapGit answers. An entry of
+  an installation skips it like a held package, so a passing abapGit error can make it skip a repository. An
+  uninstall stops before any change instead when it is a selected repository's package (error `REPO_FOREIGN`,
+  referenced projects included, see [Uninstall](#uninstall)); an unselected one counts as installed, so the
+  uninstall is partial. Run again once abapGit answers. An entry of
   `packages` or a `fioriAuthContent` package held so is not created or moved either (no `PKG_PARENT`, no
   `PKG_REPARENT`), and when a `fioriAuthContent` package is held so, `FIORI_AUTH` moves no content at all – into
   neither package. No package held so – a repository package, an
@@ -447,7 +448,8 @@ A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A 
 launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
 role and the packages for Fiori and authorization content go only when no repository of the project stays
 installed: every repository is checked, or the unchecked ones are not installed (their package does not exist) or
-their package belongs to another abapGit repository (`REPO_FOREIGN`) or is in a namespace this system only receives
+their package belongs to another abapGit repository (`REPO_FOREIGN`; not one abapGit cannot answer for: that
+one counts as installed) or is in a namespace this system only receives
 (`REPO_NAMESPACE`). On the screen a real uninstall asks for
 confirmation first: it names the checked repositories, the number of objects it deletes, the request (when given)
 and "Not reversible." – with `P_UNREF` checked and references in the descriptor also "if the whole project goes,
@@ -459,7 +461,8 @@ its end can be cut off. A `SUBMIT` or job does not ask. A project whose installa
 **Referenced projects** (descriptor key `references[]`, optional ones included) stay installed, unless you check
 **Also uninstall referenced projects no other project uses** (`P_UNREF`; shown only in mode Uninstall, default
 off). It works only for an uninstall of the whole project – every installed repository checked (one with a row
-`REPO_FOREIGN` or `REPO_NAMESPACE` may stay unchecked: it is not the project's); a partial
+`REPO_FOREIGN` or `REPO_NAMESPACE` may stay unchecked: it is not the project's – except one abapGit cannot
+answer for, which counts as installed); a partial
 uninstall keeps every reference (row `UNINST_REFKEPT`). With it, each referenced project that is installed (a
 repository package of its descriptor exists outside a namespace this system only receives – the `REPO_NAMESPACE`
 rule below, seen from your project) is uninstalled after your project is gone, by its own run of the kit
@@ -545,8 +548,11 @@ What the uninstall removes and checks:
   following applies to any of the others, it is an error and the uninstall deletes **nothing at all** – fix it,
   then start again:
   - **abapGit cannot say who holds a selected repository's package** (`REPO_FOREIGN`, error): abapGit reported an
-    error when the kit asked it. The kit does not guess: the row says "nothing is uninstalled; run again when
-    abapGit answers", and no repository counts as removed. Run again once abapGit answers.
+    error when the kit asked it. The kit does not guess: the run stops before any change – no referenced
+    project goes either (`P_UNREF`) – the row says "nothing is uninstalled; run again when abapGit answers",
+    and no repository counts as removed. Run again once abapGit answers. An unselected repository abapGit
+    cannot answer for is no blocker: it counts as installed, so the uninstall is partial and keeps the
+    project's launchpad and authorization content and its references (`UNINST_REFKEPT`).
   - **A subpackage that is not the project's below a repository package** (`REPO_NAMESPACE`, error): below the
     repository's package lies a package in a namespace this system only receives or one another abapGit
     repository holds (or abapGit cannot say who holds it); the row names it. abapGit's purge and the project's
