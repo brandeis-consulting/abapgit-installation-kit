@@ -86,7 +86,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   repository; steps and stops open, the rest closed. After a stop the rest says `not checked`. A background job
   keeps the flat list
 + **Installed projects:** a click on **Last real run** opens the result of exactly that run, for reading
-* A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`)
+* A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`); the
+  verdict points to the column **Action (click)** and to the open steps or warnings instead of `column ACTION`
+  and the yellow rows
++ A referenced project's run (`REF_PROJECT`) follows **Run init classes** (`P_INIT`) of your run
 ! A result opened from the run log (**Show result**, **Last real run**) no longer runs a clicked step with the
   settings of the current screen (another project's request or descriptor): to run its open steps, load the project
   and start a new test run
