@@ -3099,13 +3099,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD all_selected.
     " an uninstall takes the whole project when every repository that stays unselected is not
-    " installed: no package of its own, or a package held for another repository (foreign - never the
-    " project's, it keeps nothing of the root content)
+    " installed: no package of its own, or a package held for another repository or in a received
+    " namespace (never the project's, it keeps nothing of the root content)
     r = abap_true.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       IF p_uninst = abap_true AND ls_repo-package IS NOT INITIAL
          AND ( package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_false
-               OR repo_foreign( to_upper( ls_repo-package ) ) IS NOT INITIAL ).
+               OR repo_foreign( to_upper( ls_repo-package ) ) IS NOT INITIAL
+               OR foreign_namespace( to_upper( ls_repo-package ) ) IS NOT INITIAL ).
         CONTINUE.
       ENDIF.
       IF NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
@@ -3408,6 +3409,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                               ELSE `required` ) }): | &&
                              COND string( WHEN repo_foreign( ls_repo-package ) IS NOT INITIAL
                                           THEN |{ repo_foreign( ls_repo-package ) } - left as it is (REPO_FOREIGN)|
+                                          WHEN lv_want = abap_false AND foreign_namespace( ls_repo-package ) IS NOT INITIAL
+                                          THEN |namespace { foreign_namespace( ls_repo-package ) } - kept (REPO_NAMESPACE)|
                                           WHEN ls_repo-selected = abap_false
                                           THEN |not selected, { COND string( WHEN lv_installed = abap_true AND lv_want = abap_true
                                                                                THEN `installed - stays as it is, not updated`
@@ -3418,7 +3421,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
       " a package another abapGit repository holds is left as it is: nothing to install or delete
-      IF ls_repo-selected = abap_true AND lv_installed <> lv_want AND repo_foreign( ls_repo-package ) IS INITIAL.
+      IF ls_repo-selected = abap_true AND lv_installed <> lv_want AND repo_foreign( ls_repo-package ) IS INITIAL
+         AND ( lv_want = abap_true OR foreign_namespace( ls_repo-package ) IS INITIAL ).
         APPEND COND string( WHEN lv_want = abap_true THEN |repository { ls_repo-name }|
                             ELSE |{ lines( release_content( ls_repo-package ) ) } objects of { ls_repo-name }| ) TO lt_what.
       ENDIF.
