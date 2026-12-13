@@ -230,7 +230,7 @@
 *&                into P_TRKORR first (otherwise: "not locked in a
 *&                transport request")
 *&  RELEASE_OBJ objects (any type, active or only a draft) in packages
-*&                of another release: a warning (hint), never deleted by
+*&                of another release: a warning, never deleted by
 *&                a run - only with the go S_GO = RELEASE_OBJ (SUBMIT,
 *&                job) they are deleted via the abapGit API (dependency
 *&                order), the empty package stays; the folder is
@@ -2410,7 +2410,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `registration. The launchpad and SU24 content of the installation descriptor is deleted first ` &&
                   `- in the dialog by default up to the last Fiori level (role and assignment too; choose a lower ` &&
                   `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
-                  `shows per repository whether it is installed (objects in its package tree); the installed ones ` &&
+                  `shows per repository whether it is installed (its package exists); the installed ones ` &&
                   `are selected. A real uninstall in the dialog asks for confirmation once.`.
         lv_critical = `Yes: every uninstall step is CRITICAL and runs only with "Run all steps" (P_FULL) or a click on ` &&
                       `the row; objects other repositories still use (UNINST_USED) only with S_GO naming it.`.
@@ -2436,8 +2436,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `software component and transport layer from the root package.`.
       WHEN 'P_TRKORR'.
         lv_what = `Request in which the kit records every change (packages, pulls, activation, launchpad, SU24), ` &&
-                  `so that a transport landscape receives the same state. Needed for a real run when the root ` &&
-                  `package records changes; a local root package needs none.`.
+                  `so that a transport landscape receives the same state. Needed for a real run when a ` &&
+                  `package of the project tree records changes; a local root package needs none.`.
         lv_transport = `Yes - this is the request that is transported.`.
       WHEN 'P_TEST'.
         lv_what = `Test run: the kit checks everything and shows for every step what it would do (status ` &&
