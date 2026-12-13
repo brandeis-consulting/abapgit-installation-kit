@@ -3641,6 +3641,22 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " Prio 0 - precondition: root package exists with rootLanguageVersion of the descriptor (+ abapGit)
     check_root( ).
+    " the root package takes the project's packages (and loses them in an uninstall): a root that is not
+    " the project's stops every run before any change
+    IF p_all IS NOT INITIAL.
+      DATA(lv_root_why) = COND string(
+        WHEN foreign_namespace( p_all ) IS NOT INITIAL THEN |in the received namespace { foreign_namespace( p_all ) }|
+        WHEN repo_foreign( p_all ) IS NOT INITIAL THEN repo_foreign( p_all )
+        WHEN foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
+                                                     `received namespace, or abapGit could not say)` ).
+      IF lv_root_why IS NOT INITIAL.
+        add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
+             i_error = abap_true
+             i_info = |Root package { p_all } is not known to be the project's ({ lv_root_why }) - nothing is | &&
+                      |changed. Choose another root package (P_ALL) or move it (SE21); if abapGit could not say who | &&
+                      |holds it, just run again| ).
+      ENDIF.
+    ENDIF.
     " the packages for Fiori and authorization content receive the project's content (packages, catalogs,
     " apps, moved objects): one that is not the project's stops an installation before any change
     IF p_uninst = abap_false.
@@ -9349,6 +9365,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                           ( to_upper( ls_named_pkg-name ) ) ) ) ).
       LOOP AT lt_named INTO DATA(lv_named) WHERE table_line IS NOT INITIAL.
         CHECK package_exists( CONV devclass( lv_named ) ) = abap_true.
+        " kept anyway (received namespace, held by another repository): nothing to lose
+        CHECK foreign_namespace( lv_named ) IS INITIAL.
+        CHECK repo_foreign( lv_named ) IS INITIAL OR repo_foreign( lv_named ) CS `abapGit could not say`.
         " the package itself or a package above it (up to the root) that abapGit could not answer for
         DATA(lv_unknown_pkg) = CONV devclass( lv_named ).
         DATA(lv_walk_pkg) = CONV devclass( lv_named ).
