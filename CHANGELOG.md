@@ -52,7 +52,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   The deletion runs at most once per repository package in a run: in both cases a later round of the same run
   creates the deleted packages of the descriptor again (`PKG_MISSING`) and deletes nothing again; when abapGit
   still refuses, the row says that deleting was already tried in this run and asks you to align the change
-  recording of the repository package, its subpackages and the root (SE21), then run again. Deleted folders of the
+  recording of the repository package, its subpackages and the root (SE21), then run again; it also names the packages deleted earlier in the run that
+  were not created again (take them out of the open request, SE01). Deleted folders of the
   repository come back with the pull once the registration works. When neither the repository package nor a
   subpackage records changes: give the repository package, its subpackages and the root the same change recording
   (SE21). abapGit's own text comes last. `PKG_RECORD` is a red row instead of a step when the tree records no

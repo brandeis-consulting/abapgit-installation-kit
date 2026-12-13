@@ -82,7 +82,8 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   cases a later round of the same run creates the deleted packages of the descriptor again (`PKG_MISSING`) and
   deletes nothing again; when abapGit still refuses, the row says that deleting was already tried in this run and
   asks you to align the change recording of the repository package, its subpackages and the root package (SE21),
-  then run again. Deleted folders of the repository come back with the pull once the registration works. When
+  then run again, and names the packages deleted earlier in the run that were not created again (take them out
+  of the open request, SE01). Deleted folders of the repository come back with the pull once the registration works. When
   neither the repository package nor a subpackage records changes: give the
   repository package, its subpackages and the root package the same change recording (SE21). abapGit's own text
   comes last.
