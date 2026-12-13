@@ -48,7 +48,7 @@ interrupted run.
   system needs abapGit's user exit before even a test run can read it
   ([private repositories](docs/private-repositories.md)). Real runs use official APIs where SAP has one and
   record object changes in your request; what is not transportable (jobs, logs, business catalog, user assignment,
-  direct table repairs) is named in its row. Critical steps – deleting objects or data, direct table changes where
+  direct table repairs, what an init class changes) is named in its row. Critical steps – deleting objects or data, direct table changes where
   SAP has no API, overwriting objects changed in your system, switching branches, moving packages from below
   another package, installing a referenced project with all its steps, roles, business catalogs and user
   assignments, running a repository's init class (code of the repository, with your user) – run only with an explicit go. "Safe" means only "not in the
