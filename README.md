@@ -51,7 +51,7 @@ interrupted run.
   direct table repairs) is named in its row. Critical steps – deleting objects or data, direct table changes where
   SAP has no API, overwriting objects changed in your system, switching branches, moving packages from below
   another package, installing a referenced project with all its steps, roles, business catalogs and user
-  assignments – run only with an explicit go. "Safe" means only "not in the
+  assignments, running a repository's init class (code of the repository, with your user) – run only with an explicit go. "Safe" means only "not in the
   list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
   longer exist, delete empty subpackages that block abapGit's registration of a repository (only when the
   repository package records no changes, every one of them can go and `S_TABU_DIS` is granted – none has an
@@ -65,7 +65,9 @@ interrupted run.
   look for leftovers of the project's object names outside the root package (directory entries without object,
   sources without directory entry) and repair them there. After a pull or uninstall every real run clears the
   gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models) and recalculates the UI5 app index
-  of the project's apps – no objects change; the first service calls afterwards are slower. A real run needs
+  of the project's apps – no objects change; the first service calls afterwards are slower. After a launchpad change
+  it also clears the launchpad caches (with the authorization: of all users in all clients; their next launchpad
+  start is slower). A real run needs
   `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`; for a
   referenced project also on the root package that project is installed in); an uninstall,
   the direct table changes and the deletion of empty subpackages before a registration (`REPO_MISSING`) also

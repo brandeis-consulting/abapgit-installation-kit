@@ -252,7 +252,8 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 (`PKG_REPARENT`); deleting an empty package nothing asks for (`PKG_OBSOLETE`); the direct table changes
 (`LANG_DASH`, `DRAFT_NOTADIR`, `G4BA_NOHASH`, `TADIR_DELFLAG`); deleting content for another release
 (`RELEASE_OBJ`); changes to roles, business catalogs and user assignments (`ROLE_UPDATE`, `BCAT_UPDATE`,
-`USER_ASSIGN`); and every uninstall step (`UNINST_*`). Every other step is a safe step: "safe" means only that
+`USER_ASSIGN`); running the init class of a repository (`REPO_INITCLASS`); and every uninstall step (`UNINST_*`).
+Every other step is a safe step: "safe" means only that
 it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
 change recording that block abapGit's registration of a repository (`REPO_MISSING`; only when the repository
@@ -510,8 +511,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   row; with **Run safe steps** it waits for your go. A test run names the class as a step, without checking it;
   **Run init classes** (`P_INIT`) off skips the classes for one run. The row's result shows `Output: ` and up to
   245 characters of the output (longer: the first 242 and `...`; `No output` when it writes nothing). When the
-  class raises an exception, the row is red and names it – report it to the project; a click on the row or the
-  next real installation or update runs it again. The open database changes are rolled back, but what the class
+  class raises an exception, the row is red and names it – report it to the project; a click in the column
+  **Action (click)** of its row, or the next real installation or update with **Run all steps**, runs it again. The open database changes are rolled back, but what the class
   committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
@@ -977,7 +978,8 @@ optional), mode, go (`P_GO`), go for usages outside the project (`P_USEGO`, defa
 
 - Test run is the default and tests an installation only – to see an uninstall first, run the kit's own test run
   in mode Uninstall. A real mode needs the go `P_GO` and runs all steps, the critical ones included – also
-  `REPO_BRANCH` and `REF_PROJECT`; `UNINST_USED` only with `P_USEGO`, `RELEASE_OBJ` never.
+  `REPO_BRANCH`, `REF_PROJECT` and the init classes (`REPO_INITCLASS`, which a regression run cannot switch off);
+  `UNINST_USED` only with `P_USEGO`, `RELEASE_OBJ` never.
 - Before a real mode it checks that no other run of the kit or of the regression run is active in a background
   job; a run in dialog is stopped later by the kit's lock (`KIT_RUNNING`).
 - A reinstall installs only after a green or yellow uninstall.
