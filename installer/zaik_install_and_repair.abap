@@ -758,6 +758,14 @@ CLASS lcl_kit DEFINITION FINAL.
              explain  TYPE string,          " what, transport, long-term effect, reversible
            END OF ty_issue,
            tt_issue TYPE STANDARD TABLE OF ty_issue WITH EMPTY KEY.
+    "! Rules of the init class without database: needed when the run installs, pulls or takes over
+    "! the repository (a row REPO_MISSING, REPO_PULL or REPO_TAKEOVER of its package) or when forced
+    CLASS-METHODS init_class_needed IMPORTING it_issues  TYPE tt_issue
+                                              i_package  TYPE csequence
+                                              i_forced   TYPE abap_bool
+                                    RETURNING VALUE(r)   TYPE abap_bool.
+    "! another step of the run (priority 1-2, with an action, not done) is still open
+    CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
 
     CLASS-METHODS set_texts.
     " selection screen: defaults from the installation descriptor, fields of the mode, F1, request check
@@ -7556,10 +7564,7 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT s_go INTO DATA(ls_go) WHERE sign = 'I' AND option = 'EQ' AND low = 'REPO_INITCLASS'.
         lv_forced = abap_true.
       ENDLOOP.
-      IF lv_forced = abap_false
-         AND NOT line_exists( mt_issues[ category = 'REPO_PULL'     obj_name = CONV sobj_name( ls_repo-package ) ] )
-         AND NOT line_exists( mt_issues[ category = 'REPO_TAKEOVER' obj_name = CONV sobj_name( ls_repo-package ) ] )
-         AND NOT line_exists( mt_issues[ category = 'REPO_MISSING'  obj_name = CONV sobj_name( ls_repo-package ) ] ).
+      IF init_class_needed( it_issues = mt_issues i_package = ls_repo-package i_forced = lv_forced ) = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
              i_devclass = ls_repo-package i_ok = abap_true
              i_info = |{ ls_repo-name }: init class { lv_name } not needed - nothing in this repository changes | &&
@@ -7629,6 +7634,25 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD init_class_needed.
+    DATA(lv_package) = CONV sobj_name( i_package ).
+    r = xsdbool( i_forced = abap_true
+              OR line_exists( it_issues[ category = 'REPO_PULL'     obj_name = lv_package ] )
+              OR line_exists( it_issues[ category = 'REPO_TAKEOVER' obj_name = lv_package ] )
+              OR line_exists( it_issues[ category = 'REPO_MISSING'  obj_name = lv_package ] ) ).
+  ENDMETHOD.
+
+
+  METHOD init_class_waits.
+    LOOP AT it_issues TRANSPORTING NO FIELDS
+         WHERE prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done
+           AND category <> 'REPO_INITCLASS'.
+      r = abap_true.
+      RETURN.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD init_class_gate.
     CLEAR: e_reason, e_level.
     IF repo_foreign( i_package ) IS NOT INITIAL.
@@ -7683,13 +7707,10 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps"):
     " the class runs after them - the row stays a step, a click runs it once they are done
-    LOOP AT mt_issues TRANSPORTING NO FIELDS
-         WHERE prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done
-           AND category <> 'REPO_INITCLASS'.
+    IF init_class_waits( mt_issues ) = abap_true.
       e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
       e_level  = 'O'.
-      EXIT.
-    ENDLOOP.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -13116,5 +13137,56 @@ CLASS ltc_foreign_namespace IMPLEMENTATION.
   METHOD customer_package_is_kept.
     cl_abap_unit_assert=>assert_initial( lcl_kit=>namespace_verdict(
       i_package = `ZPROJECT_SUB` i_role = `C` i_entry_url = `https://github.com/a/b` it_own = VALUE #( ) ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+CLASS ltc_init_class DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS unchanged_is_not_needed FOR TESTING.
+    METHODS pull_or_install_is_needed FOR TESTING.
+    METHODS forced_is_needed FOR TESTING.
+    METHODS other_package_is_not_needed FOR TESTING.
+    METHODS open_critical_step_waits FOR TESTING.
+    METHODS done_steps_do_not_wait FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_init_class IMPLEMENTATION.
+  METHOD unchanged_is_not_needed.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 3 category = 'REPO_DONE' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD pull_or_install_is_needed.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_PULL' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_MISSING' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_TAKEOVER' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD forced_is_needed.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed( it_issues = VALUE #( ) i_package = `ZPKG` i_forced = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD other_package_is_not_needed.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_PULL' obj_name = 'ZOTHER' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD open_critical_step_waits.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_waits( VALUE #(
+      ( prio = 2 category = 'REF_PROJECT' action = 'Install project' status = '@5C@' )
+      ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' ) ) ) ).
+  ENDMETHOD.
+
+  METHOD done_steps_do_not_wait.
+    " done steps, rows without an action, the init class rows themselves and notes (prio 3) do not count
+    cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_waits( VALUE #(
+      ( prio = 2 category = 'REPO_PULL' action = 'Pull' status = '@5B@' )
+      ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' )
+      ( prio = 1 category = 'DESC_ROOT' status = '@AH@' )
+      ( prio = 3 category = 'WORKLIST' action = 'Add' status = '@5C@' ) ) ) ).
   ENDMETHOD.
 ENDCLASS.
