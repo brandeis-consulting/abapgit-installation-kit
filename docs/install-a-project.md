@@ -242,8 +242,7 @@ what happens, whether it is critical, reversible and transported.
    - **Run all steps – including critical ones:** no popups, all steps run – except `UNINST_USED` and
      `RELEASE_OBJ`, which only the go `S_GO` releases ([without the screen](#call-without-the-screen-submit-job-ai)).
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click in
-     the column **Action (click)** of their row. Init classes (`initClass`) still run – switch **Run init
-     classes** off to skip them.
+     the column **Action (click)** of their row. Init classes (`initClass`) are critical too.
    - In a system that was changed by hand, you can also run single steps with a click in the column
      **Action (click)** of the test run's result.
 
@@ -501,29 +500,27 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   – or why none was needed
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
-- **Init classes** (`REPO_INITCLASS`): a repository whose descriptor names an init class (`initClass`) gets it run
-  once in every real installation or update that includes the repository, after the pulls and before the checks
-  – with your user and your authorizations (in a job: the job's user). The row's result shows `Output: `
-  and up to 245 characters of its output (longer: the first 242 and `...`; `No output` when it writes nothing). When
-  the class raises an exception, the row is
-  red and names it (report it to the project; the class runs again with the next real installation or update); the
-  open database changes are rolled back, but what the class committed, explicitly or
-  implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or an error message the class
-  sends, ends the whole run before the checks; the run log then shows the run as still running, without its result. Run
-  again with **Run init classes** off and report it to the project. A test run names the class it would run, without
-  checking it; **Run init classes** (`P_INIT`) off
-  skips them for one run. The kit runs a class only when it is a class of the repository's package tree that
-  implements `IF_OO_ADT_CLASSRUN`, and only when the repository is completely pulled – otherwise the row says why
-  it did not run: a repository not complete yet runs its class with the next real run (not a step clicked in the
-  result) that
-  includes the completed repository; "not a
-  class of …" or "does not implement …" is an error of the project – report it there; a package that another
-  abapGit repository holds (`REPO_FOREIGN`) does not run it either. To run a class again,
-  repeat the real installation or update. **The init class is code from the repository**, run with your
-  authorizations, and its newest version runs with every update: install only projects you trust, read the class
-  and the code it calls at the branch you install, or switch **Run init classes** off and run it yourself.
-  An uninstall does not undo what an init class did outside the project's objects (data in other tables,
-  customizing, jobs): ask the project how to remove it.
+- **Init classes** (`REPO_INITCLASS`, critical): a repository whose descriptor names an init class (`initClass`)
+  gets it as a step after the pulls and before the checks, in every real installation or update that includes
+  the repository. It is code of the repository and runs with your user and your authorizations (in a job: the
+  job's user), so it is critical: it runs with **Run all steps** or a click in the column **Action (click)** of its
+  row; with **Run safe steps** it waits for your go. A test run names the class as a step, without checking it;
+  **Run init classes** (`P_INIT`) off skips the classes for one run. The row's result shows `Output: ` and up to
+  245 characters of the output (longer: the first 242 and `...`; `No output` when it writes nothing). When the
+  class raises an exception, the row is red and names it – report it to the project; a click on the row or the
+  next real installation or update runs it again. The open database changes are rolled back, but what the class
+  committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
+  an error message the class sends, ends the whole run before the checks; the run log then shows the run as
+  still running, without its result: run again with **Run init classes** off and report it to the project.
+  The kit offers the step only when the class is a class of the repository's package tree that implements
+  `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
+  complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
+  or "does not implement …" is an error of the project – report it there; a package that another abapGit
+  repository holds (`REPO_FOREIGN`) does not get it either. **The init class is code from the repository**, and
+  its newest version runs with every update: install only projects you trust, read the class and the code it
+  calls at the branch you install, or switch **Run init classes** off and run it yourself. An uninstall does not
+  undo what an init class did outside the project's objects (data in other tables, customizing, jobs): ask the
+  project how to remove it.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
   catalog, user assignment, or their deletion – the kit asks the app deployer once, after the last launchpad
   change of the run (before the checks), to clear the launchpad caches. A step you click in the result does it
@@ -924,7 +921,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: a real installation or update runs the init classes of its repositories (`initClass`) after the pulls; off skips them for this run, also in the runs of referenced projects |
+| `P_INIT` | Run init classes | Default on: a real installation or update offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
