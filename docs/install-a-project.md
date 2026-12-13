@@ -59,21 +59,27 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   with `NO_AUTH_DEV` (also on a click in the list); the other steps of the run go on. A click on any uninstall row
   of a test run's list (`UNINST_*`) also needs `S_TABU_DIS`; without it the step is not run (`NO_AUTH_DEV`).
 - **The safe step `REPO_MISSING`, only when it must delete empty subpackages:** when abapGit refuses to register a
-  repository because its package tree mixes packages with and without change recording, the kit deletes the empty
-  subpackages with recording (for example left by an uninstall) in your request (`P_TRKORR`), registers the
-  repository again and creates them again after the pull (`PKG_RECORD`). It deletes them only when every one of
-  them can go. When one must stay – it has objects in it or below it, or it, a package below it or a package above
-  it (between it and the root package) is not the project's: in a namespace this system only receives, held by
-  another abapGit repository, or one abapGit cannot say who holds – nothing is deleted: the row names the
-  subpackages that must stay and asks you to align the change recording (SE21), then run again. The kit checks
-  `S_TABU_DIS` as above; without it nothing is deleted and the row says so (`NO_AUTH_DEV`; or align the change
-  recording). When a deletion fails, there is no retry and the repository is not registered: the subpackages
-  already deleted stay deleted in your request and are not created again until a later run registers the
-  repository; the row asks you to align the change recording (SE21), names the deleted subpackages (take them out
-  of the open request, SE01) and ends with the first failure. If every deletion works but the registration still
-  fails, the row names the deleted subpackages and asks you to align the change recording (SE21) or take their
-  names out of the open request (SE01), then run again. When no subpackage records changes: give the repository
-  package, its subpackages and the root package the same change recording (SE21). abapGit's own text comes last.
+  repository because its package tree mixes packages with and without change recording, and the repository
+  package itself records no changes, the kit deletes the empty subpackages with recording (for example left by an
+  uninstall), each with its empty subpackages, in your request (`P_TRKORR`), registers the repository again and
+  creates them again after the pull (`PKG_RECORD`). Empty means no object entry in it or below it at all, also
+  none with the deletion flag of an open request. It deletes them only when every one of them can go. When one
+  must stay – it is not empty, or it, a package below it or a package above it (between it and the root package)
+  is not the project's: in a namespace this system only receives, held by another abapGit repository, or one
+  abapGit cannot say who holds – nothing is deleted: the row names the subpackages that must stay and asks you to
+  align the change recording (SE21), then run again. When the repository package records changes, nothing is
+  deleted: the row asks you to give its subpackages the same change recording (SE21), then run again. The kit
+  checks `S_TABU_DIS` as above; without it nothing is deleted and the row says so (`NO_AUTH_DEV`; or align the
+  change recording). The first deletion that fails stops the deletions (the rest stays); there is no retry and the
+  repository is not registered: the subpackages already deleted stay deleted in your request and are not created
+  again until a later run registers the repository; the row asks you to align the change recording (SE21), names
+  the deleted subpackages (take them out of the open request, SE01) and ends with the failure. The test run names
+  the subpackages that may be deleted at the start of its row when the tree mixes change recording below a
+  repository package without recording. If every deletion works but the registration still fails, the row names
+  the deleted subpackages and asks you to align the change recording (SE21) or take their names out of the open
+  request (SE01), then run again. When neither the repository package nor a subpackage records changes: give the
+  repository package, its subpackages and the root package the same change recording (SE21). abapGit's own text
+  comes last.
   The deletion uses abapGit and CTS, no direct table change.
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
@@ -233,12 +239,15 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 `USER_ASSIGN`); and every uninstall step (`UNINST_*`). Every other step is a safe step: "safe" means only that
 it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
-change recording that block abapGit's registration of a repository (`REPO_MISSING`; only when every one of them
-can go and `S_TABU_DIS` is granted – none has objects in it or below it, and none is, has below it or has above it
-up to the root package a package in a namespace this system only receives, one another abapGit repository holds
-or one abapGit cannot say who holds; created again after the pull once the registration works – a deletion that
-fails leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test run names these
-subpackages when the tree mixes change recording, since only abapGit's answer in the real run decides), and install
+change recording that block abapGit's registration of a repository (`REPO_MISSING`; only when the repository
+package records no changes, every one of them can go and `S_TABU_DIS` is granted – none has an object entry in it
+or below it, also none with the deletion flag of an open request, and none is, has below it or has above it up to
+the root package a package in a namespace this system only receives, one another abapGit repository holds or one
+abapGit cannot say who holds; each goes with its empty subpackages; created again after the pull once the
+registration works – the first deletion that fails stops the deletions and leaves the ones already deleted in
+your request, see "Authorizations of the installing user"; the test run names these subpackages at the start of
+its row when the tree mixes change recording below a repository package without recording, since only abapGit's
+answer in the real run decides), and install
 a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers
