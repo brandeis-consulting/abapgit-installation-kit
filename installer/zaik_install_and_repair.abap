@@ -4246,7 +4246,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `out of the open request, SE01) and the failure. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages that are ` &&
                                  `folders of the repository come back with the pull once the registration works, packages of the ` &&
-                                 `descriptor in the next run (PKG_MISSING); others do not.`
+                                 `descriptor in a later round (PKG_MISSING); others do not.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
