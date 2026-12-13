@@ -98,6 +98,8 @@
 *&  ROOT_LANG     root package has another ABAP language version than
 *&                rootLanguageVersion of the descriptor (default AC):
 *&                stop - the kit never changes the root package
+*&  ROOT_IN_DESC  root package is or lies below a package of the
+*&                descriptor: stop, in every mode
 *&  ABAPGIT_ABSENT abapGit developer version not installed
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
@@ -2483,7 +2485,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `project's own packages (those the descriptor names). The descriptor names no root. The kit never creates or changes it; it ` &&
                   `must exist and may not be local ($) when a request is set; for an installation it may not be held ` &&
                   `in abapGit for another repository, nor one abapGit cannot answer for (REPO_FOREIGN); in every mode it may ` &&
-                  `not be a package of the project itself (ROOT_IN_DESC). ` &&
+                  `not be or lie below a package of the project (ROOT_IN_DESC). ` &&
                   `An installed project below another ` &&
                   `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
                   `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
@@ -4048,9 +4050,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Not transported; reversible: delete the class in SE24.`
       WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
                                  `package cannot be transported. Choose a transportable root package, or run without request.`
-      WHEN 'ROOT_IN_DESC' THEN `Stop: the chosen root package is itself a package of the installation descriptor ` &&
+      WHEN 'ROOT_IN_DESC' THEN `Stop: the chosen root package is, or lies below, a package of the installation descriptor ` &&
                                  `(packages, a repository package or fioriAuthContent). The root is only the parent of ` &&
-                                 `the project's packages; choose or create the package above them. Nothing is changed.`
+                                 `the project's packages; choose or create a package above them. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
                                  `where they are, choose their root (F4).`
@@ -6035,8 +6037,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_own) = root_own_kind( ).
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose the | &&
-                    |package above the project's packages as root (P_ALL), e.g. a new { p_all }_ALL with { lv_text }| ).
+           i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose a | &&
+                    |package above the project's packages as root (P_ALL), a new one with { lv_text }| ).
       RETURN.
     ENDIF.
     SELECT SINGLE package_kind FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_kind).
@@ -8250,10 +8252,17 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_removed) = ``.
       " deleting packages (CTS API) is gated like the direct table changes: authorization gate
       DATA(lv_mix_auth) = direct_tables_allowed( ).
+      DATA(lv_mix_fail) = ``.
       IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true.
         LOOP AT lt_recording INTO ls_recording.
           DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
-          CHECK package_exists( ls_recording-devclass ) = abap_false.
+          IF package_exists( ls_recording-devclass ) = abap_true.
+            " the reason goes into the row (the first failure is enough)
+            IF lv_mix_fail IS INITIAL.
+              lv_mix_fail = |{ ls_recording-devclass }: { lv_deleted }|.
+            ENDIF.
+            CONTINUE.
+          ENDIF.
           lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
           CLEAR lv_deleted.
         ENDLOOP.
@@ -8288,8 +8297,8 @@ CLASS lcl_kit IMPLEMENTATION.
           THEN |Mixed change recording: deleting the empty { lv_mix_list } needs S_TABU_DIS (NO_AUTH_DEV) - or | &&
                |align their recording (SE21), run again|
         WHEN lt_recording IS NOT INITIAL
-          THEN |Mixed change recording: deleting the empty { lv_mix_list } failed (rows above) - align their | &&
-               |recording (SE21) or take their names out of the open request (SE01), run again|
+          THEN |Mixed change recording: deleting the empty { lv_mix_list } failed - align their recording | &&
+               |(SE21) or take their names out of the open request (SE01), run again. { lv_mix_fail }|
         ELSE |Mixed change recording: align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
              |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
@@ -9161,7 +9170,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " tests, demos, core, tools). A repository waits while repositories that depend on it are
     " installed. One step per repository and round: content (abapGit purge: objects, packages,
     " registration) -> left-over packages -> left-over registration. With all repositories also the
-    " rest of the root tree (Fiori and authorization content); the empty root package stays for a new installation.
+    " rest of the root tree (Fiori and authorization content); the root package stays for a new installation.
     DATA lt_waiting TYPE string_table.
 
     " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
