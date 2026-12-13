@@ -355,13 +355,14 @@ background job.
 
 At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this
 client: the last real installation per entry repository in the [run log](#read-the-run-log) that a blocker did
-not stop, without the ones whose repositories the green uninstalls since then removed completely and the ones
-whose root package is gone. Only a green uninstall – its summary says `all fine` or `done, N warning(s)` (verdict
-`G`) – removes its checked repositories from the list. An uninstall with steps still open (yellow, e.g. critical
-steps waiting for a go, or only the safe steps run) or with errors (red) removes nothing, even if it removed some
+not stop, without the ones whose repositories the clean uninstalls since then removed completely and the ones
+whose root package is gone. Only a clean uninstall – its summary says `all fine` (verdict `G`, no warning) – removes
+its checked repositories from the list. An uninstall with a warning (`done, N warning(s)`, e.g. a repository that
+waits for a job), with steps still open (e.g. critical steps waiting for a go, or only the safe steps run) or with
+errors removes nothing, even if it removed some
 repositories: the run log keeps no result per repository, so the list keeps a project rather than drop it too
-early. After such a run the project stays in the list with the repositories it had, until a green uninstall
-removes them or a new installation replaces the entry. A project of which green uninstalls removed only some
+early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
+removes them or a new installation replaces the entry. A project of which clean uninstalls removed only some
 repositories – in one run or in several – stays in the list with the rest.
 Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
@@ -391,8 +392,8 @@ their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `
 without a trailing `/` or `.git`. The newest of these runs is the project's last run – a run that ended not green
 and has an item with `PRIO` 0 (a blocker stopped it before any change) is skipped. From there it goes back to the
 newest `INSTALL` run that a blocker did not stop (`VERDICT` `G`, or no item with `PRIO` 0); a project without one
-is left out. An `UNINSTALL` run in between counts only with `VERDICT` `G`: the repositories checked in its `REPOS`
-(`X`) are then taken as gone. An `UNINSTALL` run with `VERDICT` `Y` or `R` does not count, whatever it removed –
+is left out. An `UNINSTALL` run in between counts only with `VERDICT` `G` and `WARNINGS` 0: the repositories checked in its
+`REPOS` (`X`) are then taken as gone. Any other `UNINSTALL` run does not count, whatever it removed –
 the run log has no result per repository. Left are the
 repositories checked in the `REPOS` of the `INSTALL` run that no counted uninstall removed, and `REPOS` returns
 only these. When an uninstall counts, the project is left out if nothing is left, or if that uninstall or the
@@ -542,9 +543,9 @@ On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) 
 (yellow, e.g. `UNINST_AUTH` for authorization objects that stay, or `KIT_OUTDATED`) – no error, nothing open; the
 first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say `gone`;
 the project is gone from [Installed projects](#see-the-installed-projects) (or shows only the repositories that
-stay); and your request holds the deletions. Only such an uninstall changes the list: after one with steps still
-open (e.g. waiting for a go) or with errors, the project stays there with all the repositories it had, until a
-green uninstall removes them or a new installation replaces the entry.
+stay); and your request holds the deletions. Only an uninstall that ends `all fine` changes the list: after one with a warning, steps still
+open (e.g. waiting for a go) or errors, the project stays there with all the repositories it had, until a
+clean uninstall (`all fine`) removes them or a new installation replaces the entry.
 
 ## Update the kit
 
