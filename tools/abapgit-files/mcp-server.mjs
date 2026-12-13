@@ -80,7 +80,7 @@ const TOOLS = [
   },
   {
     name: 'commit_push',
-    description: 'git add (paths, default src/ and installer/), commit; with push: true also push the current branch. Never forces.',
+    description: 'git add (paths, default: the starting folder (.abapgit.xml) and installer/), commit; with push: true also push the current branch. Never forces.',
     inputSchema: {
       type: 'object',
       properties: { repo: REPO, message: S, paths: { type: 'array', items: S }, push: { type: 'boolean', description: 'Push as well (default false)' } },

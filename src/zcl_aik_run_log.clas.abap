@@ -81,8 +81,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
                                         i_parent TYPE sysuuid_x16 OPTIONAL
                               RETURNING VALUE(r) TYPE i.
     "! The projects installed with the kit in this client, newest first: per entry repository
-    "! the last real installation, without projects a later real uninstall removed (verdict not R)
-    "! or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
+    "! the last real installation, without projects whose repositories the real uninstalls since then
+    "! removed altogether (verdict not R, every such uninstall counted) or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
     "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
     CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
     "! Category of the blocker (row with prio 0) that stopped a run before any change; empty = none
@@ -181,7 +181,9 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
       DATA ls_last    TYPE ty_run.
       DATA ls_blocked TYPE ty_run.
       DATA ls_inst    TYPE ty_run.
-      CLEAR: ls_last, ls_blocked, ls_inst.
+      DATA lv_gone    TYPE c LENGTH 8.
+      DATA lv_noflags TYPE abap_bool.
+      CLEAR: ls_last, ls_blocked, ls_inst, lv_gone, lv_noflags.
       LOOP AT lt_runs INTO DATA(ls_run).
         CHECK replace( val = to_lower( condense( CONV string( ls_run-repo_url ) ) ) pcre = `(\.git)?/?$` with = `` ) = lv_key.
         IF ls_last IS INITIAL.
@@ -197,6 +199,20 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
           ls_inst = ls_run.
           EXIT.
         ENDIF.
+        " every real uninstall since that installation that did not end red removed its checked
+        " repositories - not only the newest (two partial uninstalls may remove all); a blocked one
+        " changed nothing
+        CHECK ls_run-verdict <> 'R'.
+        CHECK ls_run-verdict = 'G' OR blocker( ls_run-run_id ) IS INITIAL.
+        IF ls_run-repos IS INITIAL.
+          lv_noflags = abap_true.
+        ENDIF.
+        DO 8 TIMES.
+          DATA(lv_upos) = sy-index - 1.
+          IF ls_run-repos+lv_upos(1) = 'X'.
+            lv_gone+lv_upos(1) = 'X'.
+          ENDIF.
+        ENDDO.
       ENDLOOP.
       " branch and commit: of the newest installation that brought the entry repository to a known
       " state - a run that did not pull it records none
@@ -208,19 +224,19 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
           EXIT.
         ENDLOOP.
       ENDIF.
-      " an uninstall that did not end red removed the project - unless it removed only some of its
-      " repositories: then the project stays with the rest
+      " the uninstalls since the installation removed the project - unless together they removed only
+      " some of its repositories: then the project stays with the rest
       CHECK ls_inst IS NOT INITIAL.
-      IF ls_last-run_mode = 'UNINSTALL' AND ls_last-verdict <> 'R'.
+      IF lv_gone CA 'X' OR lv_noflags = abap_true.
         DATA(lv_rest) = ls_inst-repos.
         DO 8 TIMES.
           DATA(lv_pos) = sy-index - 1.
-          IF lv_rest+lv_pos(1) = 'X' AND ls_last-repos+lv_pos(1) = 'X'.
+          IF lv_rest+lv_pos(1) = 'X' AND lv_gone+lv_pos(1) = 'X'.
             lv_rest+lv_pos(1) = '-'.
           ENDIF.
         ENDDO.
         " no repository flags (runs before kit 0.2) or nothing left: removed
-        CHECK ls_last-repos IS NOT INITIAL AND ls_inst-repos IS NOT INITIAL AND lv_rest CA 'X'.
+        CHECK lv_noflags = abap_false AND ls_inst-repos IS NOT INITIAL AND lv_rest CA 'X'.
         ls_inst-repos = lv_rest.
       ENDIF.
       " the root: of the run, else (runs before kit 0.2) the parent of the entry repository's package

@@ -7,13 +7,13 @@
 *& Installs, updates, repairs and uninstalls a set of abapGit
 *& repositories via the abapGit API (no popups) and repairs what partial
 *& or failed pulls leave behind. Everything project-specific comes from
-*& the installation descriptor of the project (example: ABAP-PRC,
-*& installer/installation-descriptor.json in its repository).
+*& the installation descriptor of the project
+*& (installer/installation-descriptor.json in its repository).
 *&
 *& Installation descriptor: installer/installation-descriptor.json in
 *& the entry repository (P_URL), read via HTTPS from
-*& raw.githubusercontent.com (branch main), else through abapGit. It
-*& names the root package, the packages for Fiori and authorization
+*& raw.githubusercontent.com (branch main or P_BRANCH), else through
+*& abapGit. It names the packages for Fiori and authorization
 *& content, optional template packages, the package structure with the ABAP language version
 *& of every package, the repositories (order = installation order,
 *& optional or required, dependencies), the launchpad catalogs, role
@@ -147,10 +147,13 @@
 *& Prio 2 - installation (order of the descriptor; a repository waits
 *& for the repositories it depends on):
 *&  REPO_MISSING  no abapGit repository for the package: register it
-*&                (branch main or P_BRANCH, folder logic FULL, language
-*&                version any)
+*&                (branch: P_BRANCH where the repository has it, else
+*&                repositories[].branch of the descriptor, else main;
+*&                folder logic FULL, language version any; may delete
+*&                empty subpackages with change recording, see its help)
 *&  REPO_BRANCH   the repository is on another branch than the run wants
-*&                (P_BRANCH where it exists, else main): switch it
+*&                (P_BRANCH where it exists, else repositories[].branch
+*&                of the descriptor, else main): switch it
 *&                (CRITICAL, abapGit API)
 *&  TADIR_DELFLAG object exists, but its TADIR entry has the deletion flag
 *&                (deleted, request cleaned up, pulled again): abapGit
@@ -202,7 +205,7 @@
 *&  REPO_I18N     only translation files (.i18n.*) differ: not importable
 *&                on every release, a pull does not change them (hint)
 *&  REPO_RELEASE  the repository contains packages for a newer release
-*&                (name suffix _YYYY, e.g. ZABAP_PRC_EVENTS_SE_2025 needs
+*&                (name suffix _YYYY, e.g. ZPROJ_CORE_2025 needs
 *&                SAP_BASIS 816): exclude their folders in the local
 *&                abapGit settings (exclude_remote_paths) before the pull
 *&  TRANSPORT_MIX packages of one repository record into different routes
@@ -577,8 +580,8 @@ PARAMETERS p_branch TYPE c LENGTH 100 LOWER CASE NO-DISPLAY.
 " the kit itself (KIT_CHECK, KIT_UPDATE): this report is part of the kit's repository (src/, package
 " P_KITPKG); its tools are the repositories of the kit's own descriptor (installer/ of P_KITURL) in
 " local packages: the kit's repository P_KITURL in P_KITPKG, the app deployer in the package the
-" descriptor names. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = branch main of the
-" kit's repository) and warn when it differs. P_KITUPD: register and pull P_KITPKG first. P_KITONL: only
+" descriptor names. P_KITCHK: compare this report with P_KITSRC (raw URL, empty = the branch the kit's
+" repository is registered on in abapGit for P_KITPKG, else main) and warn when it differs. P_KITUPD: register and pull P_KITPKG first. P_KITONL: only
 " that (e.g. a scheduled agent before its runs). P_PARENT: run of a caller this run belongs to
 PARAMETERS p_kitchk TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
 PARAMETERS p_kitupd TYPE abap_bool DEFAULT abap_true NO-DISPLAY.
@@ -2013,7 +2016,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       ls_github = gt_github[ url = lv_url ].
       CONVERT TIME STAMP ls_project-last_run_at TIME ZONE sy-zonlo INTO DATE DATA(lv_date) TIME DATA(lv_time).
-      " the project's name: the entry repository's name from the URL, e.g. abap-prc, shown prominently
+      " the project's name: the entry repository's name from the URL, e.g. zproj-core, shown prominently
       " in the project list - no descriptor key
       DATA(lv_proj_name) = replace( val = condense( CONV string( ls_project-repo_url ) ) pcre = `(\.git)?/?$` with = `` ).
       FIND PCRE `([^/]+)$` IN lv_proj_name SUBMATCHES lv_proj_name.
@@ -2420,8 +2423,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `Reading changes nothing. A single app without Git: report ZFAD_APP_DEPLOYER.`.
       WHEN 'P_ALL'.
         lv_what = `Root package of the installation: the packages of the repositories hang below it. You choose ` &&
-                  `it for a new installation (F4); a re-run, repair or uninstall proposes the parent of the ` &&
-                  `installed repositories. The descriptor names none. The kit never creates or changes it; it ` &&
+                  `it for a new installation (F4); a re-run, repair or uninstall proposes the first package above the ` &&
+                  `project's own packages (those the descriptor names). The descriptor names no root. The kit never creates or changes it; it ` &&
                   `must exist and may not be local ($) when a request is set. An installed project below another ` &&
                   `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
                   `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
@@ -4111,8 +4114,12 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK r IS INITIAL.
     r = SWITCH #( i_category
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
-                                 `excludes packages for newer releases. Long-term: the package is synchronized with GitHub. ` &&
-                                 `Reversible: remove the repository in abapGit (objects stay).`
+                                 `excludes packages for newer releases. When abapGit refuses a package tree that mixes packages with ` &&
+                                 `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
+                                 `in P_TRKORR; needs S_TABU_DIS activity 02 for the groups of TADIR, DD02L and DDDDLSRC, as ` &&
+                                 `TADIR entries are removed directly) and registers again; PKG_RECORD creates them again ` &&
+                                 `after the pull. Long-term: the package is synchronized with GitHub. Reversible: remove ` &&
+                                 `the repository in abapGit (objects stay); deleted empty subpackages come back with PKG_RECORD.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
@@ -4173,7 +4180,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `compared and runs as it is.`
       WHEN 'KIT_UPDATE'     THEN `One row per tool of the kit's own descriptor (installer/installation-descriptor.json of ` &&
                                  `P_KITURL): creates its local package below $TMP if missing, registers its repository ` &&
-                                 `(branch main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: this ` &&
+                                 `(the kit's repository on the branch it is registered on, else main; every other tool on that ` &&
+                                 `branch where its repository has it, else main) in abapGit for it and pulls it - the kit's repository in P_KITPKG ($ZAIK: this ` &&
                                  `report and the run log tables ZAIK_RUN and ZAIK_RUN_ITEM; a pasted copy of the report in ` &&
                                  `$TMP is moved there), the app deployer ZFAD_APP_DEPLOYER in $ZFAD. A project run creates ` &&
                                  `a missing tool first (P_KITUPD); an outdated one is only a warning - "Update kit" on the ` &&
@@ -4566,7 +4574,7 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_needed)  = ``.
       DATA(lv_missing) = ``.
       " start authorization: S_START R3TR <type> <name> - for OData V4 service groups always (PFCG
-      " derives it, seen 2023), for job catalogs when SU24 lists S_START
+      " derives it on some systems), for job catalogs when SU24 lists S_START
       SELECT SINGLE @abap_true FROM usobx_c
         WHERE name = @ls_hash-name AND type = @ls_hash-type AND object = 'S_START'
         INTO @DATA(lv_start_in_su24).
@@ -5288,8 +5296,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                        i_timeout = COND #( WHEN mv_kit_quick = abap_true THEN 5 )
                              IMPORTING e_json  = DATA(lv_source)
                                        e_error = mv_kit_error ).
-      " also at the screen start (2025 has no trusted certificate for raw.githubusercontent.com,
-      " abapGit reaches GitHub - the screen said "not reachable")
+      " also at the screen start (a system without a trusted certificate for raw.githubusercontent.com
+      " may still reach GitHub through abapGit - the screen said "not reachable")
       IF mv_kit_error IS NOT INITIAL.
         mv_kit_error = |raw.githubusercontent.com: { mv_kit_error }|.
         " no HTTPS to raw.githubusercontent.com (SSL): the same file via abapGit - repository, branch and
@@ -5606,7 +5614,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD update_tool_package.
-    " local package below $TMP (no request), abapGit online repository (branch main), pull without
+    " local package below $TMP (no request), abapGit online repository (the kit's package keeps its branch,
+    " the other tools follow it where their repository has it, else main), pull without
     " popups. Objects of the repository found in another local package (e.g. a copy in $TMP) are moved
     " by abapGit
     DATA(lt_tools) = kit_tools( ).
@@ -6321,7 +6330,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD tree_recording.
-    " as the root package: a local root (no recording, e.g. 2025) cannot be switched to recording
+    " as the root package: a local root (no recording) cannot be switched to recording
     " ("No change recording for local packages"), so the whole tree follows the root
     SELECT SINGLE korrflag FROM tdevc WHERE devclass = @p_all INTO @r.
   ENDMETHOD.
@@ -7193,10 +7202,10 @@ CLASS lcl_kit IMPLEMENTATION.
         " the API ends with a short dump (no exception) when the system default variant is missing or
         " broken: check it first and leave ATC out with a hint - a system setting, not the installation
         CAST if_satc_ac_config_ci( NEW cl_satc_ac_config_ci( ) )->get_ci_check_variant( IMPORTING e_name = DATA(lv_default) ).
-        " the system default first; when it is missing or broken (2025: ZABAP_CLOUD_DEVELOPMENT)
+        " the system default first; when it is missing or broken
         " the SAP variants that every system has - the row names the variant that ran
         " create_run_configuration itself reads the system default and ends with a short dump when it
-        " is missing or broken - whatever variant the kit sets (2025). So the default must be
+        " is missing or broken - whatever variant the kit sets. So the default must be
         " usable: otherwise ATC is left out with a row (a system setting, not the installation)
         DATA lo_variant TYPE REF TO cl_satc_api_check_variant.
         TRY.
@@ -7276,7 +7285,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD repo_catalog.
-    " installation order = order of the installation descriptor (ABAP-PRC: tools first - decoupled,
+    " installation order = order of the installation descriptor (e.g. tools first - decoupled,
     " nothing depends on them -, core, demos and tests); selected in the repository popup or S_REPO
     DATA(lv_step) = 0.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
@@ -7793,7 +7802,7 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
-      " same repository, not just a matching prefix (abap-prc-demo contains abap-prc)
+      " same repository, not just a matching prefix (zproj-core-demo contains zproj-core)
       DATA(lv_url_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
       DATA(lv_url_want) = replace( val = to_lower( ls_repo-url ) pcre = `(\.git)?/?$` with = `` ).
       IF lv_url_have <> lv_url_want.
@@ -8060,7 +8069,7 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
                                                       CHANGING lv_error.
     " abapGit refuses a package tree that mixes packages with and without change recording: name them
-    " (2025: two subpackages CTS created with recording below a local root)
+    " (e.g. subpackages CTS created with recording below a local root)
     IF lv_error CS 'Mix of transportable'.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_sub ) ).
@@ -8948,7 +8957,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD detect_uninstall.
-    " Uninstall (P_UNINST): repositories in reverse order of the installation descriptor (ABAP-PRC:
+    " Uninstall (P_UNINST): repositories in reverse order of the installation descriptor (e.g.
     " tests, demos, core, tools). A repository waits while repositories that depend on it are
     " installed. One step per repository and round: content (abapGit purge: objects, packages,
     " registration) -> left-over packages -> left-over registration. With all repositories also the
@@ -9065,7 +9074,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " objects outside the project use it: after the uninstall they cannot be activated, and a new
       " installation of the project fails on them
       " with the go S_GO = UNINST_USED the usages are still read and every one is named in a warning row
-      " (run log): they break after the uninstall (e.g. a foreign package using ABAP-PRC)
+      " (run log): they break after the uninstall (e.g. a foreign package using the project's classes)
       DATA(lv_used) = used_outside( i_package = ls_check-package i_all = lv_used_go ).
       IF lv_used IS NOT INITIAL AND lv_used_go = abap_true.
         add( i_prio = 1 i_kind = c_uninst i_category = 'UNINST_IGNORED' i_object = 'DEVC' i_name = lv_check_name
@@ -9850,7 +9859,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       " as in PURGE_REPO: a deleted package that records no changes may keep its directory entry
-      " R3TR DEVC without TDEVC (2025) - removed via the official API when no open request
+      " R3TR DEVC without TDEVC on some systems - removed via the official API when no open request
       " records the deletion (then the release removes it)
       DATA(lv_gone) = CONV sobj_name( lv_pack ).
       CHECK tadir_exists( i_object = 'DEVC' i_name = lv_gone ) = abap_true.
@@ -9950,7 +9959,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD find_foreign_locks.
     " objects of the installation locked in another open request than P_TRKORR (a task counts
     " for its request): one hint per request. Objects that exist outside the tree are not ours
-    " (e.g. a Z*_PRC_* object of another application) and are skipped
+    " (e.g. a ZPROJ_* object of another application) and are skipped
     CHECK s_pref[] IS NOT INITIAL.
     DATA lr_tree TYPE RANGE OF devclass.
     lr_tree = VALUE #( FOR lv_pack IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
@@ -10301,7 +10310,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " objects that use those users break with them (e.g. test classes using a class that uses
-    " PRC) - followed up to three steps, named as indirect
+    " the project) - followed up to three steps, named as indirect
     DO 3 TIMES.
       CHECK lt_next IS NOT INITIAL.
       lt_xkeys = lt_next.
