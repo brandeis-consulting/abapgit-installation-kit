@@ -61,10 +61,9 @@ Example: the descriptor of the
   `languageVersion`, default `AC` – it does not inherit its parent's: in a Standard ABAP tree, give every listed
   package (also one listed only for `stacks` or a parent) `"languageVersion": "NAC"`.
 - **Parents:** a package of the descriptor found without parent is moved below its parent (`PKG_PARENT`); one
-  below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package, an entry of
-  `packages` or a `fioriAuthContent` package that abapGit holds for another repository (or as an offline
-  repository) is never created or moved (`REPO_FOREIGN`); with a `fioriAuthContent` package held so, `FIORI_AUTH`
-  moves no content at all. An entry of `packages` that is not a repository package and lies below a package held
+  below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package or an entry of
+  `packages` that abapGit holds for another repository (or as an offline repository) is never created or moved
+  (`REPO_FOREIGN`). An entry of `packages` that is not a repository package and lies below a package held
   so, or below one in a namespace the system only receives that is not your project's own – in the system, or by
   its `parent` – is not your project's: the kit never creates, moves or changes it (`PKG_ATTR`, `PKG_LANG`,
   `PKG_TEXT`), never moves content out of it (`FIORI_AUTH`) and an uninstall never deletes it. So a `parent` that
@@ -92,7 +91,11 @@ Example: the descriptor of the
   delete the content on every pull. The kit creates these packages below the root when the descriptor does not list
   them (the `NAC` one below the `AC` one when both are set), and moves such content found elsewhere in the
   project's packages there (`FIORI_AUTH`). Objects a repository
-  delivers itself (in its files) stay where abapGit puts them.
+  delivers itself (in its files) stay where abapGit puts them. Choose `fioriAuthContent` packages that are your
+  project's own: when one (or the user's `P_FAC`, `P_FACNAC`) is held by another abapGit repository, is in a
+  namespace the system only receives that is not your project's own, or lies below such a package, the
+  installation stops before any change (error `REPO_FOREIGN`) until the user chooses another package or moves it
+  (SE21); when abapGit could not say who holds it, running again is enough.
 - **Without `fioriAuthContent`,** the kit stops when such content lies in a repository package (`FAC_MISSING`) and
   warns when the repositories contain service bindings.
 - **Packages for some releases only** (e.g. code that runs only on ABAP Platform 2025): list the package in
@@ -159,7 +162,8 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   never deletes them. When a selected repository's package has such a subpackage – or, when the whole project
   goes, another package of your project has one – the uninstall deletes nothing at all, no reference either
   (error `REPO_NAMESPACE`), until the user moves the subpackage out (SE21): keep packages that are not yours out
-  of your packages.
+  of your packages. When abapGit cannot say who holds a `fioriAuthContent` package or an entry of `packages`, an
+  uninstall of the whole project deletes nothing either (error `REPO_FOREIGN`) until a run where abapGit answers.
 
 ## Installation descriptor reference
 

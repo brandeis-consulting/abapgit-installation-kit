@@ -336,12 +336,17 @@ background job.
   package, or as an offline repository. When abapGit cannot answer for a package (it reports an error), the kit
   treats that package as not the project's for that run – the row then says abapGit could not say who holds it:
   an installation skips it like a held package, so a passing abapGit error can make it skip a repository. An
-  uninstall stops before any change instead when it is a selected repository's package (error `REPO_FOREIGN`,
-  referenced projects included, see [Uninstall](#uninstall)); an unselected one counts as installed, so the
-  uninstall is partial. Run again once abapGit answers. An entry of
-  `packages` or a `fioriAuthContent` package held so is not created or moved either (no `PKG_PARENT`, no
-  `PKG_REPARENT`), and when a `fioriAuthContent` package is held so, `FIORI_AUTH` moves no content at all – into
-  neither package. An entry of `packages` that is not a repository package and lies below a package held so, or
+  uninstall stops before any change instead when it is a selected repository's package, or, when the whole
+  project goes, an existing `fioriAuthContent` package or entry of `packages` (error `REPO_FOREIGN`, referenced
+  projects included, see [Uninstall](#uninstall)); an unselected repository counts as installed, so the
+  uninstall is partial. Run again once abapGit answers. An entry of `packages` held so is not created or moved
+  either (no `PKG_PARENT`, no `PKG_REPARENT`). A `fioriAuthContent` package (`P_FAC`, `P_FACNAC`) receives the
+  project's content – packages, launchpad catalogs and apps, moved objects – so it must be the project's: when
+  one is held so (also when abapGit could not say who holds it), is in a namespace this system only receives
+  that is not the project's own, or lies below a package that is either of these, an installation stops before
+  any change, the test run too (error `REPO_FOREIGN`, the row names the reason). Choose another package
+  (`P_FAC`, `P_FACNAC`) or move it (SE21), then run again; if abapGit could not say who holds it, just run
+  again. An entry of `packages` that is not a repository package and lies below a package held so, or
   below one in a namespace this system only receives that is not the project's own – in the system, or by its
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
   project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
@@ -363,7 +368,8 @@ background job.
   project the way an uninstall does (`REPO_NAMESPACE`, see [Uninstall](#uninstall)). An existing package in a
   namespace with the role *C* in `TRNSPACE` that is not the project's own (e.g. SAP's `/DMO/FLIGHT`) is never moved
   below the root or another parent (no `PKG_PARENT`, no `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or
-  `PKG_TEXT`. When the descriptor names it as a repository package and abapGit holds it for no repository, the
+  `PKG_TEXT`; a `fioriAuthContent` package in such a namespace stops the installation (error `REPO_FOREIGN`,
+  above). When the descriptor names it as a repository package and abapGit holds it for no repository, the
   safe step `REPO_MISSING` registers the repository on it (with the deletion of empty subpackages with change
   recording described in [Authorizations](#authorizations-of-the-installing-user)) and `REPO_PULL` pulls into
   it; objects there that the pull would overwrite, or same-named objects in other packages, are overwritten or
@@ -566,17 +572,26 @@ What the uninstall removes and checks:
     project's launchpad and authorization content and its references (`UNINST_REFKEPT`).
   - **A subpackage that is not the project's below a repository package** (`REPO_NAMESPACE`, error): below the
     repository's package lies a package in a namespace this system only receives or one another abapGit
-    repository holds (or abapGit cannot say who holds it); the row names it. abapGit's purge and the project's
-    root content would delete it with the repository. The run stops before any change – no referenced project
-    goes either (`P_UNREF`). Move it out of the repository package (SE21); the other blockers of that repository
-    are checked in the run after that.
+    repository holds (or abapGit cannot say who holds it); the row names it and, in brackets, why: the received
+    namespace (`received namespace /<NS>/`), the other repository's abapGit registration, or that abapGit could
+    not say who holds it. abapGit's purge and the project's root content would delete it with the repository.
+    The run stops before any change – no referenced project goes either (`P_UNREF`). Move it out of the
+    repository package (SE21); where abapGit could not say who holds it, just run again. The other blockers of
+    that repository are checked in the run after that.
   - **A subpackage that is not the project's below another package of the project** (`REPO_NAMESPACE`, error,
     only when the whole project goes): below an entry of `packages`, a `fioriAuthContent` package or a package
     below them lies a package in a namespace this system only receives or one another abapGit repository holds
     (or abapGit cannot say who holds it). The project's root content would have to delete the package of the
-    project and cannot take the subpackage along; the row names both packages. The run stops before any change,
-    referenced projects included. Move the subpackage out of that package (SE21) and run again. The kit checks
-    this only once no other blocker is left.
+    project and cannot take the subpackage along; the row names both packages and, in brackets, why (as above).
+    The run stops before any change, referenced projects included. Move the subpackage out of that package
+    (SE21) and run again; where abapGit could not say who holds it, just run again.
+  - **abapGit cannot say who holds another package of the project** (`REPO_FOREIGN`, error, only when the whole
+    project goes): for an existing `fioriAuthContent` package or entry of `packages`, abapGit reported an error
+    when the kit asked it. The kit would leave that package out and the run could end green while it and its
+    content stay, so the run stops before any change, referenced projects included; the row says "nothing is
+    uninstalled; run again when abapGit answers". Run again once abapGit answers. The kit checks this and the
+    blocker above only when the root package exists and no other blocker is left except a missing request
+    (`NO_REQUEST`).
   - **Missing `S_TABU_DIS`** (`NO_AUTH_DEV`): see
     [Authorizations](#authorizations-of-the-installing-user); the last steps of every uninstall need it.
   - **No request although packages record changes** (`NO_REQUEST`): enter a workbench request in "Record
