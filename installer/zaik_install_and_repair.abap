@@ -2072,6 +2072,17 @@ CLASS lcl_kit IMPLEMENTATION.
                                                i_timeout = lv_left
                                      IMPORTING e_json    = lv_json
                                                e_error   = ls_github-error ).
+          " no HTTPS to raw.githubusercontent.com (e.g. the certificate chain is missing in STRUST):
+          " through abapGit, as reading the descriptor does - within the same time budget
+          GET RUN TIME FIELD lv_now.
+          IF ls_github-error IS NOT INITIAL AND ( lv_now - lv_start ) DIV 1000000 < 5.
+            zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_url
+                                                         i_branch = COND #( WHEN ls_project-branch IS NOT INITIAL
+                                                                            THEN condense( CONV string( ls_project-branch ) )
+                                                                            ELSE `main` )
+                                               IMPORTING e_json   = lv_json
+                                                         e_error  = ls_github-error ).
+          ENDIF.
           FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES ls_github-version.
           IF ls_github-error IS NOT INITIAL AND ls_project-git_dest IS NOT INITIAL.
             ls_github-error = `private repository`.    " the SM59 login is not used for the list
