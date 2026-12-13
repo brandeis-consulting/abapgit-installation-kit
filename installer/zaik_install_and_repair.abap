@@ -674,6 +674,13 @@ ENDCLASS.
 
 CLASS lcl_kit DEFINITION FINAL.
   PUBLIC SECTION.
+    "! Rule of foreign_namespace without database: the namespace of the package when its role is C
+    "! (received) and no repository of the entry URL has its package in it
+    CLASS-METHODS namespace_verdict IMPORTING i_package   TYPE csequence
+                                              i_role      TYPE csequence
+                                              i_entry_url TYPE csequence
+                                              it_own      TYPE zcl_aik_descriptor=>ty_descriptor-repositories
+                                    RETURNING VALUE(r)    TYPE string.
     TYPES: BEGIN OF ty_issue,
              prio     TYPE i,
              status   TYPE c LENGTH 4,
@@ -9280,7 +9287,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_blocked = abap_false AND all_selected( ) = abap_true AND package_exists( p_all ) = abap_true.
       DATA(lt_root_tree) = subtree( p_all ).
       LOOP AT lt_root_tree INTO DATA(lv_tree_pkg) WHERE table_line <> p_all.
-        SELECT devclass FROM tdevc WHERE parentcl = @lv_tree_pkg INTO TABLE @DATA(lt_children).
+        DATA lt_children TYPE STANDARD TABLE OF devclass WITH EMPTY KEY.
+        SELECT devclass FROM tdevc WHERE parentcl = @lv_tree_pkg INTO TABLE @lt_children.
         LOOP AT lt_children INTO DATA(lv_child).
           CHECK NOT line_exists( lt_root_tree[ table_line = lv_child ] ).
           CHECK foreign_namespace( lv_child ) IS NOT INITIAL OR repo_foreign( lv_child ) IS NOT INITIAL.
@@ -9853,18 +9861,20 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
     FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
     CHECK sy-subrc = 0.
-    DATA lv_role TYPE trnspace-role.
-    TEST-SEAM namespace_role.
-      SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @lv_role.
-    END-TEST-SEAM.
-    CHECK lv_role = 'C'.
-    DATA lt_own LIKE zcl_aik_descriptor=>gs-repositories.
-    TEST-SEAM own_repositories.
-      lt_own = zcl_aik_descriptor=>gs-repositories.
-    END-TEST-SEAM.
-    LOOP AT lt_own INTO DATA(ls_entry).
-      CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` )
-          = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
+    SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
+    CHECK sy-subrc = 0.
+    r = namespace_verdict( i_package = lv_package i_role = lv_role i_entry_url = p_url
+                           it_own = zcl_aik_descriptor=>gs-repositories ).
+  ENDMETHOD.
+
+
+  METHOD namespace_verdict.
+    DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
+    FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
+    CHECK sy-subrc = 0 AND i_role = 'C'.
+    DATA(lv_entry) = replace( val = to_lower( condense( CONV string( i_entry_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
+    LOOP AT it_own INTO DATA(ls_entry).
+      CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` ) = lv_entry.
       IF to_upper( condense( ls_entry-package ) ) CP |{ lv_namespace }*|.
         RETURN.
       ENDIF.
@@ -12060,9 +12070,6 @@ START-OF-SELECTION.
     EXPORT real_run = abap_true TO MEMORY ID 'ZAIK_REAL_RUN'.
   ENDIF.
 
-CLASS ltc_foreign_namespace DEFINITION DEFERRED.
-CLASS lcl_kit DEFINITION LOCAL FRIENDS ltc_foreign_namespace.
-
 "! Received namespaces (TRNSPACE role C) are never the project's, except the entry repository's own
 CLASS ltc_foreign_namespace DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
@@ -12075,45 +12082,32 @@ ENDCLASS.
 
 CLASS ltc_foreign_namespace IMPLEMENTATION.
   METHOD received_is_foreign.
-    TEST-INJECTION namespace_role.
-      lv_role = 'C'.
-    END-TEST-INJECTION.
-    TEST-INJECTION own_repositories.
-      CLEAR lt_own.
-    END-TEST-INJECTION.
-    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>foreign_namespace( `/xyz/sub` ) exp = `/XYZ/` ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lcl_kit=>namespace_verdict( i_package = `/xyz/sub` i_role = `C` i_entry_url = `https://github.com/a/b`
+                                        it_own = VALUE #( ) )
+      exp = `/XYZ/` ).
   ENDMETHOD.
 
   METHOD own_namespace_is_kept.
-    p_url = `https://github.com/vendor/project.git`.
-    TEST-INJECTION namespace_role.
-      lv_role = 'C'.
-    END-TEST-INJECTION.
-    TEST-INJECTION own_repositories.
-      lt_own = VALUE #( ( url = `https://github.com/Vendor/project/` package = `/XYZ/MAIN` ) ).
-    END-TEST-INJECTION.
-    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `/XYZ/SUB` ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>namespace_verdict(
+      i_package = `/XYZ/SUB` i_role = `C` i_entry_url = `https://github.com/vendor/project.git`
+      it_own = VALUE #( ( url = `https://github.com/Vendor/project/` package = `/XYZ/MAIN` ) ) ) ).
   ENDMETHOD.
 
   METHOD other_entry_url_is_foreign.
-    p_url = `https://github.com/someone/else`.
-    TEST-INJECTION namespace_role.
-      lv_role = 'C'.
-    END-TEST-INJECTION.
-    TEST-INJECTION own_repositories.
-      lt_own = VALUE #( ( url = `https://github.com/vendor/project` package = `/XYZ/MAIN` ) ).
-    END-TEST-INJECTION.
-    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>foreign_namespace( `/XYZ/SUB` ) exp = `/XYZ/` ).
+    cl_abap_unit_assert=>assert_equals(
+      act = lcl_kit=>namespace_verdict( i_package = `/XYZ/SUB` i_role = `C` i_entry_url = `https://github.com/someone/else`
+              it_own = VALUE #( ( url = `https://github.com/vendor/project` package = `/XYZ/MAIN` ) ) )
+      exp = `/XYZ/` ).
   ENDMETHOD.
 
   METHOD not_received_is_kept.
-    TEST-INJECTION namespace_role.
-      lv_role = 'P'.
-    END-TEST-INJECTION.
-    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `/XYZ/SUB` ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>namespace_verdict(
+      i_package = `/XYZ/SUB` i_role = `P` i_entry_url = `https://github.com/a/b` it_own = VALUE #( ) ) ).
   ENDMETHOD.
 
   METHOD customer_package_is_kept.
-    cl_abap_unit_assert=>assert_initial( lcl_kit=>foreign_namespace( `ZPROJECT_SUB` ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>namespace_verdict(
+      i_package = `ZPROJECT_SUB` i_role = `C` i_entry_url = `https://github.com/a/b` it_own = VALUE #( ) ) ).
   ENDMETHOD.
 ENDCLASS.
