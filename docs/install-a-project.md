@@ -163,14 +163,16 @@ what happens, whether it is critical, reversible and transported.
    project (update, repair, uninstall) the kit proposes the root it is installed below – the first package above
    the project's own packages (when the repository packages differ, the one most of them are below); you can also
    leave the field empty, the run then finds that root itself. An installation, update or repair stops before
-   anything is changed when the
-   root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), is local (`$...`)
-   while a request is set (`ROOT_LOCAL`), or is itself a package of the project's descriptor – an entry of
-   `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package
-   above them), or is not the project's: held by another abapGit repository, in a namespace this system only
-   receives that is not the project's own, or below such a package (`REPO_FOREIGN`; when abapGit could not say
-   who holds it, just run again – a reference's own run below your root skips the namespace and the packages
-   above; an uninstall checks this one too). A repository package whose first package above the project's own packages is not the chosen
+   anything is changed when the root is empty or missing (`ROOT_MISSING`). It also stops when the root has
+   another language version (`ROOT_LANG`), or is local (`$...`) while a request is set (`ROOT_LOCAL`). It also
+   stops when the root is itself a package of the project's descriptor – an entry of `packages`, a repository
+   package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package above them). And it stops
+   when abapGit holds the root for another repository, or cannot say who holds it (`REPO_FOREIGN`): choose
+   another root package; if abapGit could not say, just run again. Only the root's own abapGit registration
+   counts: a root in a namespace this system only receives is fine (a vendor's own, or a reference's root below
+   its parent's root), and the packages above the root are not checked. A reference's own run is checked like
+   any run. An uninstall does not check the root at all: it removes only the project's own packages, wherever
+   the root lies. A repository package whose first package above the project's own packages is not the chosen
    root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is fine): a real run with a go
    moves the packages to where the descriptor expects them, below the chosen root (`PKG_REPARENT`, critical).
 3. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
@@ -351,7 +353,9 @@ background job.
   that is not the project's own, or lies below a package that is either of these, an installation stops before
   any change, the test run too (error `REPO_FOREIGN`, the row names the reason). Choose another package
   (`P_FAC`, `P_FACNAC`) or move it (SE21), then run again; if abapGit could not say who holds it, just run
-  again. The same holds for the root package (`P_ALL`) in every run, installation and uninstall alike. An entry of `packages` that is not a repository package and lies below a package held so, or
+  again. For the root package (`P_ALL`) an installation checks only its own abapGit registration (step 2 of
+  [Install, update or repair](#install-update-or-repair)); an uninstall does not check the root. An entry of
+  `packages` that is not a repository package and lies below a package held so, or
   below one in a namespace this system only receives that is not the project's own – in the system, or by its
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
   project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
