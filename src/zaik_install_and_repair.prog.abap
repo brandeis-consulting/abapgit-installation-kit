@@ -3131,8 +3131,10 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       IF p_uninst = abap_true AND ls_repo-package IS NOT INITIAL
          AND ( package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_false
-               OR repo_foreign( to_upper( ls_repo-package ) ) IS NOT INITIAL
+               OR ( repo_foreign( to_upper( ls_repo-package ) ) IS NOT INITIAL
+                    AND NOT repo_foreign( to_upper( ls_repo-package ) ) CS `abapGit could not say` )
                OR foreign_namespace( to_upper( ls_repo-package ) ) IS NOT INITIAL ).
+        " (abapGit could not say who holds it: counted as installed - the project content stays)
         CONTINUE.
       ENDIF.
       IF NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
@@ -9149,7 +9151,8 @@ CLASS lcl_kit IMPLEMENTATION.
       " abapGit could not say who holds the package: nothing is uninstalled on a guess (the project's own
       " repositories would look foreign and be left while the run counts them removed)
       IF repo_foreign( ls_check-package ) CS `abapGit could not say`.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC'
+        " a blocker (prio 0): the run stops before any change, references included
+        add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC'
              i_name = CONV #( ls_check-package ) i_error = abap_true
              i_info = |{ ls_check-name }: { repo_foreign( ls_check-package ) } - nothing is uninstalled; run again | &&
                       |when abapGit answers| ).
