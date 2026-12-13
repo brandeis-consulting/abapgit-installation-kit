@@ -102,8 +102,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   PLAN_WHAT") instead of single clicks
 * Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
   The project stays in **Installed projects** with the repositories that are left, also after several partial
-  uninstalls (every uninstall since the installation that ends `all fine` removes its checked repositories; one with a
-  warning, steps open or errors removes nothing, so the project stays listed with its repositories until such an
+  uninstalls (every uninstall since the installation that ends `all fine` or `done, N warning(s)` removes its
+  checked repositories, unless a row `UNINST_JOB_RUN` or `REPO_FOREIGN` says one stayed; such an uninstall, or one
+  with steps open or errors, removes nothing, so the project stays listed with its repositories until a clean
   uninstall or a new installation). The installation shown is the newest one a blocker did not stop
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
@@ -111,7 +112,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   too) – only when no other installed project names it in its `repositories` or `references`, its descriptor does
   not say `"uninstallable": false` and you have `S_DEVELOP` for its root package (else `UNINST_REFKEPT`; a project
   an uninstall removed only in part counts as installed, an unreadable descriptor counts as naming it while that
-  project's last real run was an installation). The child run gets no `S_GO`: usages outside stop it
+  project is listed in **Installed projects**). The child run gets no `S_GO`: usages outside stop it
   (`UNINST_USED`). The test run's `PLAN_WHAT` names the referenced projects that go; the confirmation adds "if the
   whole project goes, also referenced projects no other uses". Without the option the references stay, as before
 ! F3 in the result list of **Show result** returns to the screen (was: an empty SAP GUI)
@@ -122,7 +123,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   records the inactive objects in the request before activating them (`SAPSQL_DATA_LOSS`, also in 0.2.0); it now
   records the main object of such a sub-object (e.g. the BSP application), which was not recorded before
 ! **Installed projects**: the last real run shows `warnings` after a run that ended `done, N warning(s)` (was:
-  `fine`), so an uninstall with a warning (e.g. `UNINST_AUTH`) that keeps the project listed is visible
+  `fine`), so an uninstall with a warning that keeps the project listed (`UNINST_JOB_RUN`, `REPO_FOREIGN`) is
+  visible
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project

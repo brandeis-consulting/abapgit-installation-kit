@@ -356,12 +356,14 @@ background job.
 At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this
 client: the last real installation per entry repository in the [run log](#read-the-run-log) that a blocker did
 not stop, without the ones whose repositories the clean uninstalls since then removed completely and the ones
-whose root package is gone. Only a clean uninstall – its summary says `all fine` (verdict `G`, no warning) – removes
-its checked repositories from the list. An uninstall with a warning (`done, N warning(s)`, e.g. a repository that
-waits for a job, or `UNINST_AUTH` for authorization objects that stay), with steps still open (e.g. critical steps waiting for a go, or only the safe steps run) or with
-errors removes nothing, even if it removed some
-repositories: the run log keeps no result per repository, so the list keeps a project rather than drop it too
-early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
+whose root package is gone. A clean uninstall removes its checked repositories from the list: its summary says
+`all fine` or `done, N warning(s)` (verdict `G`), and it has no row that says a checked repository stayed –
+`UNINST_JOB_RUN` (a job runs its code) or `REPO_FOREIGN` (another abapGit repository holds its package). Other
+warnings, e.g. `UNINST_AUTH` for authorization objects that stay, `UNINST_REFKEPT` for a reference that stays or
+`KIT_OUTDATED`, do not keep the project listed. An uninstall with one of these two rows, with steps still open
+(e.g. critical steps waiting for a go, or only the safe steps run) or with errors removes nothing, even if it
+removed some repositories: the run log keeps no result per repository, so the list keeps a project rather than
+drop it too early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
 removes them or a new installation replaces the entry. A project of which clean uninstalls removed only some
 repositories – in one run or in several – stays in the list with the rest.
 Columns: project (the entry repository's name), state,
@@ -372,8 +374,8 @@ projects) and the last real run. A private repository (SM59 destination) is not 
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
 `descriptor not readable`), or `last run had errors`. The last real run shows date, time, `Install` or
 `Uninstall` and its result: `fine` (`all fine`), `warnings` (`done, N warning(s)`), `steps open` (also for ATC
-not verified) or `errors`. A project whose last real run is an uninstall with `warnings`, `steps open` or
-`errors` stays listed with all the repositories it had.
+not verified) or `errors`. A project whose last real run is an uninstall with `steps open` or `errors`, or with
+`warnings` among them `UNINST_JOB_RUN` or `REPO_FOREIGN`, stays listed with all the repositories it had.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
   state; the state names it as "last … blocked". A run still running is not counted until it ends.
@@ -395,8 +397,9 @@ their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `
 without a trailing `/` or `.git`. The newest of these runs is the project's last run – a run that ended not green
 and has an item with `PRIO` 0 (a blocker stopped it before any change) is skipped. From there it goes back to the
 newest `INSTALL` run that a blocker did not stop (`VERDICT` `G`, or no item with `PRIO` 0); a project without one
-is left out. An `UNINSTALL` run in between counts only with `VERDICT` `G` and `WARNINGS` 0: the repositories checked in its
-`REPOS` (`X`) are then taken as gone. Any other `UNINSTALL` run does not count, whatever it removed –
+is left out. An `UNINSTALL` run in between counts only with `VERDICT` `G` (`WARNINGS` may be above 0) and no item
+in `ZAIK_RUN_ITEM` with `CATEGORY` `UNINST_JOB_RUN` or `REPO_FOREIGN`: the repositories checked in its `REPOS` (`X`)
+are then taken as gone. Any other `UNINSTALL` run does not count, whatever it removed –
 the run log has no result per repository. Left are the
 repositories checked in the `REPOS` of the `INSTALL` run that no counted uninstall removed, and `REPOS` returns
 only these. When an uninstall counts, the project is left out if nothing is left, or if that uninstall or the
@@ -437,14 +440,14 @@ summary; red when the child run is red).
 
 A referenced project stays when another installed project names its entry repository in the `repositories` or
 `references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
-its descriptor exists – also a project an uninstall removed only in part, and a project that an uninstall with
-steps still open or with errors left in the list, as long as one of its repository packages still exists. A
-project whose descriptor cannot be read counts as naming it while its last real run was an installation, no
-longer after an uninstall (whatever its result; a run a blocker stopped is not taken as the last). Then a
+its descriptor exists – also a project an uninstall removed only in part, and a project that an uninstall which did
+not end clean (steps open, errors, or a row `UNINST_JOB_RUN` or `REPO_FOREIGN`) left in the list, as long as one of its repository packages still exists. A
+project whose descriptor cannot be read counts as naming it as long as it is listed in **Installed projects**
+(until a clean uninstall takes it off, see [See the installed projects](#see-the-installed-projects)). Then a
 warning row `UNINST_REFKEPT` names those projects. An unreadable descriptor is always the case for another installed
 project from a private repository: an SM59 destination routes only the private repositories of its own
-run, so the kit cannot read that project's descriptor here – while the last real run of such a project is an
-installation, `P_UNREF` uninstalls no reference at all. A referenced project also stays, with a warning row
+run, so the kit cannot read that project's descriptor here – while such a project is listed in **Installed
+projects**, `P_UNREF` uninstalls no reference at all. A referenced project also stays, with a warning row
 `UNINST_REFKEPT` that names the reason, when its own descriptor says `"uninstallable": false`, or when you have no
 `S_DEVELOP` for the root package it is installed in (its child run would need it – see
 [authorizations](#authorizations-of-the-installing-user)); both are checked before anything is deleted. A reference that is not installed (no repository package of
@@ -481,8 +484,8 @@ What the uninstall removes and checks:
   role with its user assignments and the business catalog's references to the project's apps stay. Pass
   `p_lpbas` or `p_lpusr` as `abap_true` (the other two buttons of the group as `space`) to remove them too, as in
   the example below.
-- Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`, a warning
-  that keeps the project in [Installed projects](#see-the-installed-projects)). The kit
+- Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`, a warning;
+  it does not keep the project in [Installed projects](#see-the-installed-projects)). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
@@ -513,8 +516,8 @@ What the uninstall removes and checks:
 - **Objects locked in another request of your own** (`UNINST_COLLECT`, critical): the kit merges that request into
   your request (`P_TRKORR`) like SE09 *Request/Task → Merge* – only when every entry of that request, sub-objects
   included, belongs to the project.
-- **A job of the project is running** (`UNINST_JOB_RUN`): the repository waits; start again when SM37 shows the
-  job finished.
+- **A job of the project is running** (`UNINST_JOB_RUN`, warning): the repository waits; start again when SM37
+  shows the job finished. Until then the project stays in [Installed projects](#see-the-installed-projects).
 - A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`).
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
 
@@ -544,15 +547,18 @@ SUBMIT zaik_install_and_repair
 On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) with `P_USEGO` does the same.
 
 **Check that it worked:** the summary of the real uninstall says `all fine` (green) or `done, N warning(s)`
-(yellow, e.g. `UNINST_AUTH` for authorization objects that stay, or `KIT_OUTDATED`) – no error, nothing open; the
-first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say `gone`;
-and your request holds the deletions. In [Installed projects](#see-the-installed-projects):
+(yellow, e.g. `UNINST_AUTH` for authorization objects that stay, `UNINST_REFKEPT` for a reference that stays, or
+`KIT_OUTDATED`) – no error, nothing open; the first row says "Deleted: …" with nothing still to delete; the plan
+rows of the removed repositories say `gone`; and your request holds the deletions. In
+[Installed projects](#see-the-installed-projects):
 
-- after `all fine` the project is gone from the list (or shows only the repositories that stay);
-- after `done, N warning(s)` the project stays listed with all the repositories it had, and its last real run
-  shows `Uninstall: warnings`. That is expected: check the plan rows `gone` and the request for what was removed.
-  The project leaves the list when a later uninstall ends `all fine` (for `UNINST_AUTH`: once the roles no longer
-  use the authorization objects) or a new installation replaces the entry.
+- after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN` or `REPO_FOREIGN`, the project is gone
+  from the list (or shows only the repositories that stay);
+- after `done, N warning(s)` with a row `UNINST_JOB_RUN` (a job runs its code) or `REPO_FOREIGN` (another abapGit
+  repository holds its package), the project stays listed with all the repositories it had, and its last real run
+  shows `Uninstall: warnings`. Check the plan rows `gone` and the request for what was removed. The project leaves
+  the list when a later uninstall ends without these rows (for `UNINST_JOB_RUN`: once SM37 shows the job finished)
+  or a new installation replaces the entry.
 
 An uninstall with steps still open (e.g. waiting for a go) or errors did not complete; it also keeps the project
 listed with all its repositories.
