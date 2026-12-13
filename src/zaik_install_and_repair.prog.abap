@@ -2627,10 +2627,10 @@ CLASS lcl_kit IMPLEMENTATION.
                   `behind. An installation is a repair of an empty system. The repositories are the check ` &&
                   `boxes above (after Load); a real run executes the SAFE steps.`.
         lv_critical = `The mode itself no. CRITICAL steps (column RISK) run only with "Run all steps" (P_FULL) or a click on the row.`.
-        lv_reversible = `Per step - column EXPLAIN of the result list.`.
+        lv_reversible = `Per step - in the details of each step of the result.`.
         lv_transport = `Changes to the project's objects and packages are recorded in the request (field "Record ` &&
                        `changes in request"); some are not (local kit tools, abapGit registration, business catalog, ` &&
-                       `gateway cache) - column EXPLAIN per step.`.
+                       `gateway cache) - in the details of each step.`.
       WHEN 'P_UNINST'.
         lv_what = `Removes the selected repositories in reverse order: launchpad content first, then all ` &&
                   `objects including table data (abapGit purge), the empty packages and the abapGit ` &&
@@ -2687,16 +2687,16 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Real run of the SAFE steps (official APIs; recorded in the request where SAP records them) in rounds until nothing ` &&
                   `is left - one run installs everything. CRITICAL steps (column RISK) stay open with GO NEEDED ` &&
                   `and run with a click on the row (dialog) or S_GO (without dialog).`.
-        lv_reversible = `Per step - column EXPLAIN.`.
-        lv_transport = `Changes to the project's objects and packages, in the request; what is not recorded: column EXPLAIN.`.
+        lv_reversible = `Per step - in the details of each step.`.
+        lv_transport = `Changes to the project's objects and packages, in the request; what is not recorded: the details of each step.`.
       WHEN 'S_GO'.
         lv_what = `Runs without dialog: CRITICAL categories (column RISK, e.g. UNINST_OBJ, LANG_DASH; patterns ` &&
                   `like UNINST_* allowed) that may run. Critical steps change tables directly where SAP has no ` &&
                   `API, delete data or uninstall; without a go they stay open with GO NEEDED. Read column ` &&
                   `EXPLAIN in a test run first. In dialog: "Run all steps" (P_FULL) or a click on the row.`.
         lv_critical = `Yes - this field is the go.`.
-        lv_reversible = `Per category - column EXPLAIN.`.
-        lv_transport = `Per category - column EXPLAIN.`.
+        lv_reversible = `Per category - in the details of each step.`.
+        lv_transport = `Per category - in the details of each step.`.
       WHEN 'P_NODISP'.
         lv_what = `No result list and no popups (for a SUBMIT from another program): the findings go to memory ID ` &&
                   `ZAIK_INSTALL_AND_REPAIR and to the run log ZAIK_RUN / ZAIK_RUN_ITEM (if it exists).`.
@@ -2809,17 +2809,17 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Run all steps in one run, without questions: the SAFE steps and every CRITICAL ` &&
                   `category of the chosen mode, except UNINST_USED and RELEASE_OBJ (they need S_GO naming them). Uninstall: deletes the selected ` &&
                   `repositories with their data in one go. Start a test run first to see what will happen.`.
-        lv_critical = `Yes - this is the explicit go for the CRITICAL steps (column RISK, EXPLAIN), except UNINST_USED ` &&
+        lv_critical = `Yes - this is the explicit go for the CRITICAL steps (Risk and details of the step), except UNINST_USED ` &&
                       `and RELEASE_OBJ.`.
         lv_reversible = `Per step, see EXPLAIN; an uninstall only by a new installation.`.
-        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: column EXPLAIN.`.
+        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: the details of each step.`.
       WHEN 'P_REPOS'.
         lv_what = `Repositories of the installation descriptor (read when the entry repository is entered). ` &&
                   `Install: the required ones always, optional ones by choice, plus what they depend on. ` &&
                   `Uninstall: the checked ones (the installed ones by default) plus what depends on them. ` &&
                   `Without dialog: S_REPO.`.
         lv_reversible = `Install: uninstall; uninstall: new installation.`.
-        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: column EXPLAIN.`.
+        lv_transport = `Changes to the project's objects and packages in P_TRKORR; what is not recorded: the details of each step.`.
       WHEN 'P_INIT'.
         lv_what = `Real installation: after the pulls and before the checks, the kit runs the init class each ` &&
                   `repository of this run names in the installation descriptor (key initClass) - a class of that ` &&
@@ -3477,12 +3477,12 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN (nothing changed)` ELSE `REAL RUN` ) }| &&
                  |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
-                                THEN `not complete - the red row NOT_FINISHED says why` &&
-                                     COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s) in the red rows| )
+                                THEN `not complete - the row NOT_FINISHED says why` &&
+                                     COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s)| )
                               WHEN lv_blocked = abap_true
-                                THEN |blocked, { lv_error } error(s) - the red row says what to do first|
-                              WHEN lv_error > 0 THEN |{ lv_error } error(s) - start with the red row { lv_first }: | &&
-                                                     |it says what to do (column EXPLAIN), then run again|
+                                THEN |blocked, { lv_error } error(s) - the error row says what to do first|
+                              WHEN lv_error > 0 THEN |{ lv_error } error(s) - start with the error { lv_first }: | &&
+                                                     |its details say what to do, then run again|
                               WHEN lv_restart IS NOT INITIAL THEN lv_restart
                               WHEN p_test = abap_true AND lv_steps > 0
                                 " the next action first: what to choose, then what it does
@@ -12320,7 +12320,7 @@ CLASS lcl_kit IMPLEMENTATION.
       add( i_prio = 1 i_kind = c_uninst i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
            i_warn = abap_true
            i_info = |Uninstall not complete: { concat_lines_of( table = lt_left sep = `, ` ) } still installed - | &&
-                    |{ lv_go } critical step(s) wait for your go: click their rows, or run again with "Run all steps"| ).
+                    |{ lv_go } critical step(s) wait for your go: click them (column Action (click)), or run again with "Run all steps"| ).
       RETURN.
     ENDIF.
     add( i_prio = 1 i_kind = c_uninst i_category = 'NOT_FINISHED' i_object = 'DEVC' i_name = CONV #( p_all )
@@ -12400,7 +12400,7 @@ CLASS lcl_kit IMPLEMENTATION.
          i_info = COND string(
            WHEN lt_steps IS NOT INITIAL
            THEN |Not complete - the kit cannot fix this by itself: { concat_lines_of( table = lt_steps sep = `; ` ) }. | &&
-                |What to do: read that step's row (EXPLAIN), fix the cause by hand, then run again| &&
+                |What to do: read that step's details, fix the cause by hand, then run again| &&
                 COND string( WHEN lv_pull = abap_true
                              THEN |. Likely cause: these files on GitHub are not written the way abapGit writes them | &&
                                   |back (line endings, byte order mark, missing fields such as PACKKIND) - serialize | &&
@@ -12494,7 +12494,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(ls_test) = <issue>.
     fix( EXPORTING i_test = abap_true CHANGING cs_issue = ls_test ).
 
-    DATA(lv_question) = |{ COND string( WHEN <issue>-risk = 'CRITICAL' THEN `CRITICAL (see EXPLAIN) - ` ) }| &&
+    DATA(lv_question) = |{ COND string( WHEN <issue>-risk = 'CRITICAL' THEN `CRITICAL (see its details) - ` ) }| &&
                         |{ <issue>-action }: { <issue>-object } { <issue>-obj_name }? Test run: { ls_test-result }|.
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
@@ -12680,6 +12680,21 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       APPEND VALUE #( grp = lv_grp label = lv_label index = lv_index ) TO lt_members.
     ENDLOOP.
+    " the verdict first: a node of its own, its details (numbers, run details) again with a double-click
+    READ TABLE mt_issues INTO DATA(ls_sum) WITH KEY category = 'SUMMARY'.
+    IF sy-subrc = 0.
+      DATA(lv_sum_index) = sy-tabix.
+      TRY.
+          DATA(lo_sum) = lo_nodes->add_node( related_node   = ''
+                                             relationship   = cl_gui_column_tree=>relat_last_child
+                                             data_row       = VALUE ty_tree_row( )
+                                             collapsed_icon = CONV #( ls_sum-status )
+                                             expanded_icon  = CONV #( ls_sum-status )
+                                             text           = CONV #( |Result: { ls_sum-info }| ) ).
+          INSERT VALUE #( node_key = lo_sum->get_key( ) index = lv_sum_index ) INTO TABLE mt_node_ref.
+        CATCH cx_salv_msg.
+      ENDTRY.
+    ENDIF.
     DO 4 TIMES.
       DATA(lv_g) = sy-index.
       DATA(lv_count) = REDUCE i( INIT n = 0 FOR ls_m IN lt_members WHERE ( grp = lv_g ) NEXT n = n + 1 ).
