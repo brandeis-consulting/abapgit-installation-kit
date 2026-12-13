@@ -4231,9 +4231,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
                                  `and DDDDLSRC like the kit's direct table changes) and registers again; PKG_RECORD creates them again ` &&
-                                 `after the pull. Long-term: the package is synchronized with GitHub. Reversible: remove ` &&
-                                 `the repository in abapGit (objects stay); deleted empty subpackages come back with PKG_RECORD once the ` &&
-                                 `registration works - if the retry still fails, the row names the ones already deleted.`
+                                 `after the pull. Only when every one can go: one with objects in or below it, or with a package ` &&
+                                 `that is not the project's below or above it, or no S_TABU_DIS - nothing is deleted, the row says ` &&
+                                 `what to align (SE21). A deletion that fails: no retry, the row names the deleted ones (take them ` &&
+                                 `out of the open request, SE01) and the failure. Long-term: the package is synchronized with GitHub. ` &&
+                                 `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages come back ` &&
+                                 `with PKG_RECORD once the registration works.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
@@ -8246,7 +8249,8 @@ CLASS lcl_kit IMPLEMENTATION.
             EXIT.
           ENDIF.
         ENDLOOP.
-        IF lv_content > 0 OR lv_foreign_in = abap_true.
+        " ... or above it (between it and the root): a package below a received namespace stays too
+        IF lv_content > 0 OR lv_foreign_in = abap_true OR foreign_above( ls_recording-devclass ) = abap_true.
           APPEND CONV string( ls_recording-devclass ) TO lt_mix_kept.
         ENDIF.
       ENDLOOP.
@@ -9189,8 +9193,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_root_desc) = root_own_kind( ).
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Nothing changed: root package { p_all } is or lies below a package of the project ({ lv_root_desc }) - | &&
-                    |give the package above the project's packages as root (P_ALL), or leave it empty| ).
+           i_info = |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
+                    |empty. Root { p_all } is or lies below a package of the project ({ lv_root_desc })| ).
     ENDIF.
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
