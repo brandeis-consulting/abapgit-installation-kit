@@ -37,7 +37,7 @@ Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/inst
    delete – a long row can be cut at 255 characters; the real run excludes only the folders it finds in that
    repository and says "Excluded before the first pull: …".
    A `REPO_DIFFSTAYS` warning after the real run means abapGit writes some files differently from what is in
-   your repository: double-click it for the files, bring them in line in Git (serialize them from the system or
+   your repository: click it for the files, bring them in line in Git (serialize them from the system or
    write them with the `abapgit-files` tool), otherwise every later run pulls that repository again.
 6. **Tell your users:** link to [Install a project](install-a-project.md), name your entry repository and the
    language version of the root package. Private repositories need a one-time setup per system:
