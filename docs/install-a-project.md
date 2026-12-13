@@ -354,7 +354,7 @@ background job. The result of a project's last real run: click its cell **Last r
 
 On the screen the result is a tree; a background job writes the same rows as a flat list to its spool (the screen
 shows the flat list only when the tree cannot be shown). The window title shows the verdict in short, e.g.
-`TEST RUN: 3 step(s) would run`. The tree starts with the node **Result** and the full verdict; when the result
+`TEST RUN: 3 step(s) would run`. The tree starts with the node **Result** and the verdict (a long one is cut there); when the result
 opens, and with a double-click on **Result**, the lower part shows the verdict with the next action, the numbers
 and the run details. Below it the tree has up to four groups, each with one node per repository, package or topic
 and its rows below:
@@ -362,8 +362,9 @@ and its rows below:
 - **Stops and errors** – what failed or stopped the run (open).
 - **Steps of this run** (test run: **Steps that would run**, uninstall test run: **Would be removed**) – the steps
   and their state (open).
-- **Notes** – the plan (`PLAN_WHAT` and the plan rows), hints and warnings (closed).
-- **In place** (test run: **In place / after the run**) – what is already as wanted, and what the run did without a
+- **Notes** – `PLAN_WHAT`, the plan rows of what the run changes, hints and warnings (closed).
+- **In place** (test run: **In place / after the run**) – what is already as wanted (with the plan rows of parts
+  already as wanted, e.g. `gone` after an uninstall), and what the run did without a
   step to click, e.g. the launchpad caches when they were cleared fully (closed). When a stop (priority 0, red) is
   among the rows, this group is **Not checked – the run stopped before** and its rows say `not checked`.
 
@@ -375,14 +376,15 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
 - **Plan** `PLAN_WHAT` (in the tree under **Notes**, in the flat list the first row): what the run installs or
   deletes, in one line – e.g. "Would install: repository Core, repository Tools, catalog ZABAP_PROCESSING_CENTER,
   launchpad app "Processing Center"", or for an uninstall "Would delete: 600 objects of Core, …, role
-  ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows below show each part; a part the run changes has
+  ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows show each part (in the tree under **Notes** what changes, under **In place** what is already as
+  wanted); a part the run changes has
   no info icon.
 - **Verdict:** a text in the node **Result** and its details (in short in the window title) – `all fine`,
-  `done, N warning(s)` or the next action. In the flat list and in the run log (`VERDICT`) it also has a colour:
+  `done, N warning(s)` or the next action. The node **Result**, the flat list and the run log (`VERDICT`) also give it a colour:
   **red** = at least one error (a failed step, a blocker that stopped the run, a run that did not complete),
   **yellow** = something waits for you (an open step, a critical step waiting for your go, or "start it again" when
   another run was active), the run is done with warnings, or ATC was not verified, **green** = nothing open, no
-  warning. A run done with warnings is yellow in the flat list, while its verdict in the run log stays `G`. A test
+  warning. A run done with warnings is yellow in the tree and the flat list, while its verdict in the run log stays `G`. A test
   run with steps to do is yellow: its next action names the real run to choose; a test run is green only when
   nothing is to do and nothing warns (`all fine, nothing to do`). The verdict starts with
   **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
@@ -514,7 +516,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   it did not run: a repository not complete yet runs its class with the next real run (not a step clicked in the
   result) that
   includes the completed repository; "not a
-  class of …" or "does not implement …" is an error of the project – report it there. To run a class again,
+  class of …" or "does not implement …" is an error of the project – report it there; a package that another
+  abapGit repository holds (`REPO_FOREIGN`) does not run it either. To run a class again,
   repeat the real installation or update. **The init class is code from the repository**, run with your
   authorizations, and its newest version runs with every update: install only projects you trust, read the class
   at the branch you install, or switch **Run init classes** off and run it yourself.
