@@ -424,6 +424,7 @@ DATA gv_mode_click TYPE abap_bool.    " the user switched the mode: the Fiori le
 DATA gv_kit_state TYPE c LENGTH 1.    " kit checked at the screen start: C current, O outdated, E not checked
 DATA gv_started TYPE abap_bool.       " the screen had its first PBO in this program run
 DATA gv_kit_reason TYPE string.       " why the kit version was not checked (status bar)
+DATA gv_lock_said TYPE abap_bool.     " the status bar said once why the screen is locked
 
 " All labels are set in INITIALIZATION (no text pool).
 " Order on the screen: the kit (version, GitHub, Update kit), project (entry repository, Load,
@@ -1543,7 +1544,9 @@ CLASS lcl_kit IMPLEMENTATION.
       t_kitnew = '@AH@ GitHub: changed - update first'.
     ENDIF.
     " the greyed fields alone did not say why (back from the result list after a push to the branch)
-    IF gv_kit_state = 'O'.
+    " once: on every PBO it overwrote messages of the user's action (e.g. why "Update kit" failed)
+    IF gv_kit_state = 'O' AND gv_lock_said = abap_false.
+      gv_lock_said = abap_true.
       MESSAGE `A newer kit is on GitHub: fields locked until "Update kit" (it keeps repository, destination, root, request)`
               TYPE 'S' DISPLAY LIKE 'W'.
     ENDIF.
@@ -2076,15 +2079,20 @@ CLASS lcl_kit IMPLEMENTATION.
           " through abapGit, as reading the descriptor does - within the same time budget
           GET RUN TIME FIELD lv_now.
           IF ls_github-error IS NOT INITIAL AND ( lv_now - lv_start ) DIV 1000000 < 5.
+            DATA(lv_https_error) = ls_github-error.
             zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_url
                                                          i_branch = COND #( WHEN ls_project-branch IS NOT INITIAL
                                                                             THEN condense( CONV string( ls_project-branch ) )
                                                                             ELSE `main` )
                                                IMPORTING e_json   = lv_json
                                                          e_error  = ls_github-error ).
+            " both failed: the certificate problem is the one the user can fix
+            IF ls_github-error IS NOT INITIAL AND lv_https_error CS `SSL`.
+              ls_github-error = `SSL`.
+            ENDIF.
           ENDIF.
           FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES ls_github-version.
-          IF ls_github-error IS NOT INITIAL AND ls_project-git_dest IS NOT INITIAL.
+          IF ls_github-error IS NOT INITIAL AND ls_github-error <> `SSL` AND ls_project-git_dest IS NOT INITIAL.
             ls_github-error = `private repository`.    " the SM59 login is not used for the list
           ENDIF.
         ENDIF.
@@ -2124,6 +2132,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                                             THEN `private repository`
                                                                                           WHEN ls_github-error CS `time limit`
                                                                                             THEN `time limit`
+                                                                                          WHEN ls_github-error = `SSL`
+                                                                                            THEN `SSL: import ISRG Root X1 into STRUST SSL client`
                                                                                           ELSE `descriptor not readable` ) }){ lv_blocked }|
                                           WHEN ls_github-version IS INITIAL
                                             THEN |{ COND string( WHEN lv_blocked IS INITIAL THEN `@5B@` ELSE `@5D@` ) } installed (no version){ lv_blocked }|
