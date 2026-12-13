@@ -76,9 +76,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   give that parameter a package below the root (installation) or leave it empty (uninstall – it would delete that
   package);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
-* The launchpad caches are cleared once per real run, after its last launchpad change (row `LP_CACHE`) – was:
-  after every single launchpad step, up to about 15 times in a run with 12 apps. A step clicked in the result
-  clears them right after it. Needs the app deployer of this kit version (`KIT_UPDATE`); an older one gives a
+* The kit asks the app deployer to clear the launchpad caches once per real run, after its last launchpad change
+  (row `LP_CACHE` says what was cleared) – was: after every single launchpad step, up to about 15 times in a run
+  with 12 apps. A step clicked in the result asks right after it. Needs the app deployer of this kit version (`KIT_UPDATE`); an older one gives a
   warning to run `/UI2/INVAL_CACHES`
 
 **Screen and result**

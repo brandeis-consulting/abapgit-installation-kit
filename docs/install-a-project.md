@@ -470,10 +470,12 @@ background job. The result of an older run of a project: click its cell **Last r
   pulled – otherwise the row says why it did not run. What the class does is up to the project: read the
   project's documentation before the real run.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
-  catalog, user assignment, or their deletion – the app deployer clears the launchpad caches once, at the end of
-  the run (`/UI2/INVALIDATE_GLOBAL_CACHES` if you are authorized, else the caches of your user and `P_USER`). A
-  step you click in the result does it right after the step. If the row is a warning, run transaction
-  `/UI2/INVAL_CACHES`.
+  catalog, user assignment, or their deletion – the kit asks the app deployer once, after the last launchpad
+  change of the run (before the checks), to clear the launchpad caches. A step you click in the result does it
+  right after the step. Read the row for what was cleared: all caches (`/UI2/INVALIDATE_GLOBAL_CACHES`), or only
+  those of your user and `P_USER` when you lack the authorization for the global report. When the row says the
+  caches were not (fully) cleared, only for some users, or is a warning (an older app deployer), run transaction
+  `/UI2/INVAL_CACHES` or have an administrator run it.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
   a pull of one can break the tests of another that uses it – and ATC of the repositories selected for the run. ATC
   uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot
