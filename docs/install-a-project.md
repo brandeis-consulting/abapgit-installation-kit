@@ -344,7 +344,7 @@ background job.
   an installation skips it like a held package, so a passing abapGit error can make it skip a repository. An
   uninstall stops before any change instead when it is a selected repository's package, or, when the whole
   project goes, an existing `fioriAuthContent` package or entry of `packages` that the kit does not keep anyway,
-  or a package above it up to the root (error `REPO_FOREIGN`, referenced
+  or a package between it and the root (error `REPO_FOREIGN`, referenced
   projects included, see [Uninstall](#uninstall)); an unselected repository counts as installed, so the
   uninstall is partial. Run again once abapGit answers. An entry of `packages` held so is not created or moved
   either (no `PKG_PARENT`, no `PKG_REPARENT`). A `fioriAuthContent` package (`P_FAC`, `P_FACNAC`) receives the
@@ -359,7 +359,13 @@ background job.
   below one in a namespace this system only receives that is not the project's own – in the system, or by its
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
   project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
-  `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall never deletes it. A repository package is
+  `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall never deletes it. The root package
+  itself never counts for "below a package held so or in such a namespace" (here and for `fioriAuthContent`
+  above): it is the parent you chose for the project, so the project's packages directly below it (entries with
+  `parent` `ROOT`, the `fioriAuthContent` packages) are the project's – installed there, and deleted by a
+  whole-project uninstall – even when abapGit holds the root for another repository (for example registered
+  after the installation) or the root is in a namespace this system only receives. Only the packages between
+  the root and an entry count. A repository package is
   the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, and an
   uninstall purges it like any repository package. When it is not listed in `packages`, the kit also moves it
   below its parent when it sits below another package (`PKG_REPARENT`, critical). When it is listed in

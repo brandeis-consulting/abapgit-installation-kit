@@ -81,7 +81,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`; no package held so is deleted by an uninstall. An entry of `packages`
   that is not a repository package and lies below a package held so or in a namespace this system only receives
   (in the system, or by its direct `parent` in the descriptor) is not the project's either: never created, moved,
-  changed, emptied by `FIORI_AUTH` or deleted (was: repaired, emptied and deleted as the project's). A repository
+  changed, emptied by `FIORI_AUTH` or deleted (was: repaired, emptied and deleted as the project's). The root
+  package itself never counts for this: the project's packages directly below it (entries with `parent` `ROOT`,
+  the `fioriAuthContent` packages) are the project's – installed there, and deleted by a whole-project uninstall
+  – even when abapGit holds the root for another repository or the root is in a namespace this system only
+  receives; only the packages between the root and an entry count. A repository
   package stays the project's by its abapGit registration wherever it lies: registered, pulled and purged by an
   uninstall. One not listed in `packages` is also moved below its parent (`PKG_REPARENT`); one listed in
   `packages` that lies below, or has as `parent`, a package held so or in a namespace this system only receives
