@@ -808,8 +808,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS repo_flags IMPORTING it_sel TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE char8.
     "! the list on the screen: fine rows of a category as one row, the verdict on top - the
     "! run log keeps every row (saved before)
-    " I_TREE: the dialog tree groups the rows itself - no merged rows there
-    METHODS compact_list IMPORTING i_tree TYPE abap_bool DEFAULT abap_false.
+    METHODS compact_list.
     "! F4 on P_GITDST: HTTP destinations to an external server (type G), GitHub first
     CLASS-METHODS f4_git_destination.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
@@ -980,11 +979,6 @@ CLASS lcl_kit DEFINITION FINAL.
     " a result read from the run log (Show result, Last real run): for reading - its steps would run
     " with the settings of the current screen, not those of that run
     DATA mv_read_only TYPE abap_bool.
-    " mode and project the tree header and groups name: of that run for a result from the run log,
-    " else of the screen
-    DATA mv_run_test   TYPE abap_bool.
-    DATA mv_run_uninst TYPE abap_bool.
-    DATA mv_run_url    TYPE string.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
@@ -1508,30 +1502,9 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS on_double_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row column.
     METHODS move_log_details.
     METHODS build_list IMPORTING io_parent TYPE REF TO cl_gui_container OPTIONAL.
-    " I_BODY: HTML of a group or repository node of the tree instead of a row
-    METHODS show_detail IMPORTING i_row TYPE i i_body TYPE string OPTIONAL.
-    " a step clicked in the result (list or tree): test it, confirm, run it, show the new state
+    METHODS show_detail IMPORTING i_row TYPE i.
+    " a step clicked in the result: test it, confirm, run it, show the new state
     METHODS run_step IMPORTING i_row TYPE i.
-    " result tree in the dialog: groups (stops and errors, steps, notes, in place), below them one node
-    " per repository or package, below that its rows. Each node points to its row of MT_ISSUES
-    TYPES: BEGIN OF ty_tree_row,
-             state  TYPE c LENGTH 12,
-             action TYPE c LENGTH 30,
-             risk   TYPE c LENGTH 8,
-             result TYPE c LENGTH 128,
-           END OF ty_tree_row.
-    TYPES: BEGIN OF ty_node_ref,
-             node_key TYPE salv_de_node_key,
-             index    TYPE i,         " row of MT_ISSUES; 0 = group or repository node
-             body     TYPE string,    " group or repository node: its rows for the details
-           END OF ty_node_ref.
-    DATA mo_tree     TYPE REF TO cl_salv_tree.
-    DATA mt_tree     TYPE STANDARD TABLE OF ty_tree_row WITH EMPTY KEY.
-    DATA mt_node_ref TYPE SORTED TABLE OF ty_node_ref WITH UNIQUE KEY node_key.
-    METHODS build_tree IMPORTING io_parent TYPE REF TO cl_gui_container.
-    METHODS fill_tree.
-    METHODS on_tree_link FOR EVENT link_click OF cl_salv_events_tree IMPORTING node_key columnname.
-    METHODS on_tree_double FOR EVENT double_click OF cl_salv_events_tree IMPORTING node_key columnname.
     "! the repository a package belongs to (its package or below, by TDEVC), else the package itself
     METHODS repo_label IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     CLASS-DATA go_list TYPE REF TO lcl_kit.    " the run whose result list is on screen 2000
@@ -2081,7 +2054,7 @@ CLASS lcl_kit IMPLEMENTATION.
     SELECT * FROM zaik_run_item WHERE run_id = @ls_run-run_id ORDER BY line_no INTO TABLE @DATA(lt_items).
     DATA(lo_list) = NEW lcl_kit( ).
     LOOP AT lt_items INTO DATA(ls_item).
-      " the run log keeps the status as a word (STATUS_TEXT): back to the icon the list and the tree compare
+      " the run log keeps the status as a word (STATUS_TEXT): back to the icon the list compares
       DATA(lv_status) = SWITCH char4( ls_item-status
                                       WHEN `DONE`    THEN c_done
                                       WHEN `TESTED`  THEN c_tested
@@ -2105,9 +2078,6 @@ CLASS lcl_kit IMPLEMENTATION.
       SPLIT ls_more-info AT `; ` INTO TABLE lo_list->mt_more.
       APPEND |Errors { ls_run-errors }, warnings { ls_run-warnings }, open steps { ls_run-open_steps }| TO lo_list->mt_more.
     ENDIF.
-    lo_list->mv_run_test = xsdbool( ls_run-test_run IS NOT INITIAL ).
-    lo_list->mv_run_uninst = xsdbool( ls_run-run_mode = `UNINSTALL` ).
-    lo_list->mv_run_url = condense( CONV string( ls_run-repo_url ) ).
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_warnings = ls_run-warnings.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
@@ -11986,7 +11956,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the result list may stay open for long: other runs may start meanwhile (a click locks again)
     unlock_run( ).
     move_log_details( ).
-    compact_list( i_tree = xsdbool( sy-batch = abap_false ) ).
+    compact_list( ).
     fill_rows( ).
     IF sy-batch = abap_true.
       build_list( ).    " background: the list alone (spool)
@@ -12003,15 +11973,14 @@ CLASS lcl_kit IMPLEMENTATION.
     IF mo_dock IS BOUND.
       mo_dock->free( EXCEPTIONS OTHERS = 1 ).
     ENDIF.
-    CLEAR: mo_dock, mo_html, mo_alv, mo_tree, mt_node_ref, go_list.
+    CLEAR: mo_dock, mo_html, mo_alv, go_list.
   ENDMETHOD.
 
 
   METHOD compact_list.
     " "nothing to do" buried the few rows that matter under ~60 green ones. Three or
     " more fine rows of one category (no step) become one row; its details list them all. Rows with
-    " something to do or to read are always shown. The dialog tree groups by itself: no merging there
-    IF i_tree = abap_false.
+    " something to do or to read are always shown
     TYPES: BEGIN OF ty_count,
              category TYPE ty_issue-category,
              count    TYPE i,
@@ -12124,7 +12093,6 @@ CLASS lcl_kit IMPLEMENTATION.
         ls_more-explain = lv_part.
         APPEND ls_more TO mt_issues.
       ENDLOOP.
-    ENDIF.
     ENDIF.
     " order as a story: the verdict; what needs attention (errors, warnings, open
     " steps, steps of the plan) by prio; then what is in place - repositories, apps, job catalogs,
@@ -12319,7 +12287,7 @@ CLASS lcl_kit IMPLEMENTATION.
                               side  = cl_gui_docking_container=>dock_at_top ratio = 95 ).
     DATA(lo_split) = NEW cl_gui_splitter_container( parent = go_list->mo_dock rows = 2 columns = 1 ).
     lo_split->set_row_height( EXPORTING id = 1 height = 60 EXCEPTIONS OTHERS = 1 ).
-    go_list->build_tree( lo_split->get_container( row = 1 column = 1 ) ).
+    go_list->build_list( lo_split->get_container( row = 1 column = 1 ) ).
     go_list->mo_html = NEW #( parent = lo_split->get_container( row = 2 column = 1 ) ).
     go_list->show_detail( line_index( go_list->mt_issues[ category = 'SUMMARY' ] ) ).
   ENDMETHOD.
@@ -12341,10 +12309,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF mo_html IS NOT BOUND.
       RETURN.
     ENDIF.
-    IF i_body IS NOT INITIAL.
-      lv_body = i_body.
-    ELSEIF i_row < 1 OR i_row > lines( mt_issues ).
-      lv_body = |<p>Double-click a row of the tree to see its details here.</p>|.
+    IF i_row < 1 OR i_row > lines( mt_issues ).
+      lv_body = |<p>Click a row of the list to see its details here.</p>|.
     ELSE.
       DATA(ls_issue) = mt_issues[ i_row ].
       DATA(lv_state) = SWITCH string( ls_issue-status
@@ -12719,10 +12685,7 @@ CLASS lcl_kit IMPLEMENTATION.
     save( ).
     unlock_run( ).
     fill_rows( ).
-    IF mo_tree IS BOUND.
-      fill_tree( ).
-      mo_tree->display( ).    " sends the changed nodes to the control (FRONTEND_UPDATE)
-    ELSEIF mo_alv IS BOUND.
+    IF mo_alv IS BOUND.
       mo_alv->refresh( ).
     ENDIF.
     show_detail( i_row ).
@@ -12746,242 +12709,6 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDDO.
-  ENDMETHOD.
-
-
-  METHOD build_tree.
-    " the dialog result: a tree instead of the flat list (the background run keeps the list). The
-    " verdict is the window title and the summary in the details below, not a row of the tree
-    CLEAR mt_tree.
-    IF mv_read_only = abap_false.
-      mv_run_test = p_test.
-      mv_run_uninst = p_uninst.
-      mv_run_url = condense( CONV string( p_url ) ).
-    ENDIF.
-    TRY.
-        cl_salv_tree=>factory( EXPORTING r_container = io_parent
-                               IMPORTING r_salv_tree = mo_tree
-                               CHANGING  t_table     = mt_tree ).
-      CATCH cx_salv_error.
-        CLEAR mo_tree.
-        build_list( io_parent ).    " no tree control: the list as before
-        RETURN.
-    ENDTRY.
-    DATA(lo_settings) = mo_tree->get_tree_settings( ).
-    lo_settings->set_hierarchy_header( 'Finding' ).
-    lo_settings->set_hierarchy_size( 75 ).
-    " the tree header: the project and the mode - the verdict is in the window title
-    DATA(lv_project) = replace( val = mv_run_url pcre = `(\.git)?/?$` with = `` ).
-    FIND PCRE `([^/]+)$` IN lv_project SUBMATCHES lv_project.
-    lo_settings->set_header( CONV #( |{ COND string( WHEN lv_project IS NOT INITIAL THEN |{ lv_project } - | ) }| &&
-                                     |{ COND string( WHEN mv_run_uninst = abap_true THEN `uninstall` ELSE `install` ) }, | &&
-                                     |{ COND string( WHEN mv_run_test = abap_true THEN `test run` ELSE `real run` ) }| ) ).
-    DATA(lo_columns) = mo_tree->get_columns( ).
-    lo_columns->set_optimize( abap_true ).
-    TRY.
-        DATA(lt_texts) = VALUE string_table( ( `STATE|State` ) ( `ACTION|Action (click)` ) ( `RISK|Risk` ) ( `RESULT|Result` ) ).
-        LOOP AT lt_texts INTO DATA(lv_text).
-          SPLIT lv_text AT '|' INTO DATA(lv_column) DATA(lv_label).
-          DATA(lo_column) = lo_columns->get_column( CONV #( lv_column ) ).
-          lo_column->set_long_text( CONV #( lv_label ) ).
-          lo_column->set_medium_text( CONV #( lv_label ) ).
-          lo_column->set_short_text( CONV #( lv_label ) ).
-        ENDLOOP.
-        " no row has a result (a test run): the column goes
-        IF NOT line_exists( mt_issues[ status = c_done ] ) AND NOT line_exists( mt_issues[ status = c_failed ] ).
-          lo_columns->get_column( 'RESULT' )->set_visible( abap_false ).
-        ENDIF.
-      CATCH cx_salv_not_found.
-    ENDTRY.
-    DATA(lo_events) = mo_tree->get_event( ).
-    SET HANDLER on_tree_link FOR lo_events.
-    SET HANDLER on_tree_double FOR lo_events.
-    fill_tree( ).
-    mo_tree->display( ).
-  ENDMETHOD.
-
-
-  METHOD fill_tree.
-    " groups in this order; the steps and the stops open, the rest closed. A stop (priority 0) means the
-    " run did not get to the rest: what is in place then counts as not checked, not as fine
-    TYPES: BEGIN OF ty_label,
-             package TYPE devclass,
-             label   TYPE string,
-           END OF ty_label.
-    DATA lt_labels TYPE HASHED TABLE OF ty_label WITH UNIQUE KEY package.
-    TYPES: BEGIN OF ty_member,
-             grp   TYPE i,
-             label TYPE string,
-             index TYPE i,
-           END OF ty_member.
-    DATA lt_members TYPE STANDARD TABLE OF ty_member WITH EMPTY KEY.
-    DATA(lo_nodes) = mo_tree->get_nodes( ).
-    TRY.
-        lo_nodes->delete_all( ).
-      CATCH cx_salv_error.
-    ENDTRY.
-    CLEAR mt_node_ref.
-    DATA(lv_stopped) = abap_false.
-    LOOP AT mt_issues INTO DATA(ls_stop) WHERE prio = 0 AND status <> c_done AND status <> c_ok AND category <> 'SUMMARY'
-                                           AND category <> 'KIT_RUNNING'.
-      lv_stopped = abap_true.
-      EXIT.
-    ENDLOOP.
-    " every row: its group and its repository or package
-    LOOP AT mt_issues INTO DATA(ls_issue).
-      DATA(lv_index) = sy-tabix.
-      CHECK ls_issue-category <> 'SUMMARY' AND ls_issue-category <> 'SUMMARY_MORE' AND ls_issue-category <> 'LOG_DETAIL'.
-      DATA(lv_icon) = VALUE #( mt_rows[ lv_index ]-status OPTIONAL ).
-      DATA(lv_grp) = COND i( WHEN lv_icon = c_failed OR is_error( ls_issue ) = abap_true THEN 1
-                             WHEN ls_issue-action IS NOT INITIAL OR ls_issue-status = c_tested OR ls_issue-status = c_open THEN 2
-                             WHEN ls_issue-status = c_hint OR ls_issue-status = c_warn THEN 3
-                             ELSE 4 ).
-      DATA(lv_pkg) = COND devclass( WHEN ls_issue-object = 'DEVC' THEN CONV devclass( ls_issue-obj_name )
-                                    ELSE ls_issue-devclass ).
-      DATA(lv_label) = ``.
-      IF lv_pkg IS NOT INITIAL.
-        READ TABLE lt_labels INTO DATA(ls_label) WITH TABLE KEY package = lv_pkg.
-        IF sy-subrc <> 0.
-          ls_label = VALUE #( package = lv_pkg label = repo_label( lv_pkg ) ).
-          INSERT ls_label INTO TABLE lt_labels.
-        ENDIF.
-        lv_label = ls_label-label.
-      ELSE.
-        lv_label = topic( ls_issue-category ).
-      ENDIF.
-      APPEND VALUE #( grp = lv_grp label = lv_label index = lv_index ) TO lt_members.
-    ENDLOOP.
-    " the verdict first: a node of its own, its details (numbers, run details) again with a double-click
-    READ TABLE mt_issues INTO DATA(ls_sum) WITH KEY category = 'SUMMARY'.
-    IF sy-subrc = 0.
-      DATA(lv_sum_index) = sy-tabix.
-      " warnings make a green result yellow, as in the flat list; the run log verdict stays G
-      DATA(lv_sum_icon) = COND salv_de_tree_image( WHEN ls_sum-status = c_green AND mv_warnings > 0 THEN c_yellow
-                                                    ELSE ls_sum-status ).
-      TRY.
-          DATA(lo_sum) = lo_nodes->add_node( related_node   = ''
-                                             relationship   = cl_gui_column_tree=>relat_last_child
-                                             data_row       = VALUE ty_tree_row( )
-                                             collapsed_icon = lv_sum_icon
-                                             expanded_icon  = lv_sum_icon
-                                             text           = CONV #( |Result: { ls_sum-info }| ) ).
-          INSERT VALUE #( node_key = lo_sum->get_key( ) index = lv_sum_index ) INTO TABLE mt_node_ref.
-        CATCH cx_salv_msg.
-      ENDTRY.
-    ENDIF.
-    DO 4 TIMES.
-      DATA(lv_g) = sy-index.
-      DATA(lv_count) = REDUCE i( INIT n = 0 FOR ls_m IN lt_members WHERE ( grp = lv_g ) NEXT n = n + 1 ).
-      CHECK lv_count > 0.
-      DATA(lv_title) = SWITCH string( lv_g
-        WHEN 1 THEN |Stops and errors ({ lv_count })|
-        WHEN 2 THEN COND #( WHEN mv_run_test = abap_true AND mv_run_uninst = abap_true THEN |Would be removed ({ lv_count })|
-                            WHEN mv_run_test = abap_true THEN |Steps that would run ({ lv_count })|
-                            ELSE |Steps of this run ({ lv_count })| )
-        WHEN 3 THEN |Notes ({ lv_count })|
-        ELSE COND #( WHEN lv_stopped = abap_true THEN |Not checked - the run stopped before ({ lv_count })|
-                     WHEN mv_run_test = abap_true THEN |In place / after the run ({ lv_count })|
-                     ELSE |In place ({ lv_count })| ) ).
-      DATA(lv_g_icon) = SWITCH salv_de_tree_image( lv_g WHEN 1 THEN '@5C@' WHEN 2 THEN '@5D@' WHEN 3 THEN '@0S@'
-                                                   ELSE COND #( WHEN lv_stopped = abap_true THEN '@BZ@' ELSE '@5B@' ) ).
-      TRY.
-          DATA(lo_group) = lo_nodes->add_node( related_node   = ''
-                                               relationship   = cl_gui_column_tree=>relat_last_child
-                                               data_row       = VALUE ty_tree_row( )
-                                               collapsed_icon = lv_g_icon
-                                               expanded_icon  = lv_g_icon
-                                               text           = CONV #( lv_title )
-                                               folder         = abap_true ).
-          DATA(lv_g_body) = ``.
-          " repository and package nodes in the order of their first row
-          DATA lt_seen TYPE string_table.
-          CLEAR lt_seen.
-          LOOP AT lt_members INTO DATA(ls_first) WHERE grp = lv_g.
-            CHECK NOT line_exists( lt_seen[ table_line = ls_first-label ] ).
-            APPEND ls_first-label TO lt_seen.
-            DATA(lv_worst) = 0.
-            DATA(lv_r_body) = ``.
-            LOOP AT lt_members INTO DATA(ls_m2) WHERE grp = lv_g AND label = ls_first-label.
-              DATA(lv_st) = mt_issues[ ls_m2-index ]-status.
-              lv_worst = nmax( val1 = lv_worst val2 = COND i( WHEN is_error( mt_issues[ ls_m2-index ] ) = abap_true
-                                                                   OR mt_rows[ ls_m2-index ]-status = c_failed THEN 3
-                                                              WHEN lv_st = c_open OR lv_st = c_warn OR lv_st = c_tested THEN 2
-                                                              ELSE 1 ) ).
-              lv_r_body = |{ lv_r_body }<li>{ escape( val = CONV string( mt_issues[ ls_m2-index ]-info ) format = cl_abap_format=>e_html_text ) }</li>|.
-            ENDLOOP.
-            DATA(lv_r_icon) = COND salv_de_tree_image( WHEN lv_g = 4 AND lv_stopped = abap_true THEN '@BZ@'
-                                                       WHEN lv_worst = 3 THEN '@5C@'
-                                                       WHEN lv_worst = 2 THEN '@5D@'
-                                                       ELSE '@5B@' ).
-            DATA(lo_repo) = lo_nodes->add_node( related_node   = lo_group->get_key( )
-                                                relationship   = cl_gui_column_tree=>relat_last_child
-                                                data_row       = VALUE ty_tree_row( )
-                                                collapsed_icon = lv_r_icon
-                                                expanded_icon  = lv_r_icon
-                                                text           = CONV #( ls_first-label )
-                                                folder         = abap_true ).
-            INSERT VALUE #( node_key = lo_repo->get_key( )
-                            body     = |<h3>{ escape( val = ls_first-label format = cl_abap_format=>e_html_text ) }</h3><ul>{ lv_r_body }</ul>| )
-                   INTO TABLE mt_node_ref.
-            lv_g_body = |{ lv_g_body }<p><b>{ escape( val = ls_first-label format = cl_abap_format=>e_html_text ) }</b></p><ul>{ lv_r_body }</ul>|.
-            LOOP AT lt_members INTO DATA(ls_member) WHERE grp = lv_g AND label = ls_first-label.
-              DATA(ls_row) = mt_issues[ ls_member-index ].
-              DATA(lv_leaf_icon) = CONV salv_de_tree_image( COND #( WHEN lv_g = 4 AND lv_stopped = abap_true THEN '@BZ@'
-                                                                    ELSE VALUE #( mt_rows[ ls_member-index ]-status OPTIONAL ) ) ).
-              DATA(lv_short) = short_finding( ls_row ).
-              IF strlen( lv_short ) > 125.
-                lv_short = |{ substring( val = lv_short len = 122 ) }...|.
-              ENDIF.
-              DATA(lo_leaf) = lo_nodes->add_node(
-                related_node   = lo_repo->get_key( )
-                relationship   = cl_gui_column_tree=>relat_last_child
-                data_row       = VALUE ty_tree_row(
-                                   state  = COND #( WHEN lv_g = 4 AND lv_stopped = abap_true THEN `not checked`
-                                                    ELSE SWITCH #( ls_row-status WHEN c_done THEN `done` WHEN c_ok THEN `in place`
-                                                                                 WHEN c_open THEN `open` WHEN c_failed THEN `error`
-                                                                                 WHEN c_warn THEN `warning` WHEN c_hint THEN `note`
-                                                                                 WHEN c_tested THEN `would run` ) )
-                                   action = ls_row-action
-                                   risk   = ls_row-risk
-                                   result = ls_row-result )
-                collapsed_icon = lv_leaf_icon
-                expanded_icon  = lv_leaf_icon
-                text           = CONV #( lv_short ) ).
-              IF ls_row-action IS NOT INITIAL AND ls_row-status <> c_done.
-                lo_leaf->get_item( 'ACTION' )->set_type( if_salv_c_item_type=>link ).
-              ENDIF.
-              INSERT VALUE #( node_key = lo_leaf->get_key( ) index = ls_member-index ) INTO TABLE mt_node_ref.
-            ENDLOOP.
-          ENDLOOP.
-          INSERT VALUE #( node_key = lo_group->get_key( )
-                          body     = |<h3>{ escape( val = lv_title format = cl_abap_format=>e_html_text ) }</h3>{ lv_g_body }| )
-                 INTO TABLE mt_node_ref.
-          IF lv_g <= 2.
-            lo_group->expand( complete_subtree = abap_true ).
-          ENDIF.
-        CATCH cx_salv_msg cx_salv_not_found.
-          CONTINUE.
-      ENDTRY.
-    ENDDO.
-  ENDMETHOD.
-
-
-  METHOD on_tree_link.
-    READ TABLE mt_node_ref INTO DATA(ls_ref) WITH TABLE KEY node_key = node_key.
-    CHECK sy-subrc = 0.
-    IF ls_ref-index > 0 AND columnname = 'ACTION'.
-      run_step( ls_ref-index ).
-    ELSE.
-      show_detail( i_row = ls_ref-index i_body = ls_ref-body ).
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD on_tree_double.
-    " any node: its details below - a row, or the rows of a group or repository
-    READ TABLE mt_node_ref INTO DATA(ls_ref) WITH TABLE KEY node_key = node_key.
-    CHECK sy-subrc = 0.
-    show_detail( i_row = ls_ref-index i_body = ls_ref-body ).
   ENDMETHOD.
 
 
