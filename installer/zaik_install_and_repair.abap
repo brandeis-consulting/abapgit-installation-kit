@@ -243,7 +243,8 @@
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted. An error that
 *&                stops the run before any change: an installation whose
-*&                root P_ALL is held so, or whose P_FAC / P_FACNAC is not
+*&                root P_ALL is held so or abapGit cannot say who holds
+*&                it, or whose P_FAC / P_FACNAC is not
 *&                the project's (held, received namespace, below such a
 *&                package); an uninstall when abapGit cannot say who holds
 *&                a selected repository's package or, in a whole-project
@@ -10064,7 +10065,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " deleted with the kit's own passes; without registration (or the root tree) only the latter
     DATA lt_messages TYPE string_table.
     DATA(lv_package)    = CONV devclass( i_name ).
-    DATA(lv_registered) = repo_registered( lv_package ).
+    " the root package is never purged with abapGit: a registration there is another repository's
+    " (the root is never a package of the project), and its purge would delete that whole repository
+    DATA(lv_registered) = xsdbool( lv_package <> p_all AND repo_registered( lv_package ) = abap_true ).
     DATA(lv_before)     = lines( release_content( lv_package ) ).
     IF i_test = abap_true.
       r = |{ COND string( WHEN lv_registered = abap_true THEN `abapGit purge` ELSE `abapGit delete` ) } | &&
