@@ -9953,10 +9953,10 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lv_root_why IS NOT INITIAL.
     add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
          i_error = abap_true
-         i_info = |Root package { p_all } is { lv_root_why } - nothing is changed. If that registration is | &&
-                  |not needed, remove it in abapGit (Remove, not Uninstall: objects stay) and run again; | &&
-                  |for a new installation you can also choose another root package (P_ALL); if abapGit could | &&
-                  |not say who holds it, just run again| ).
+         " remedy first: the run log keeps 255 characters
+         i_info = |Nothing changed: remove the abapGit registration of root { p_all } (Remove, not Uninstall) | &&
+                  |or, for a new installation, choose another root (P_ALL); if abapGit could not answer, run | &&
+                  |again. Root { p_all } is { lv_root_why }| ).
   ENDMETHOD.
 
 
