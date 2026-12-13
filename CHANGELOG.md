@@ -93,7 +93,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   a passing abapGit error can make it skip a repository. An uninstall stops before any change when it is a
   selected repository's package (error `REPO_FOREIGN`, a blocker: nothing is uninstalled, no referenced project
   either (`P_UNREF`), no repository counts as removed), and, when the whole project goes, when it is an existing
-  `fioriAuthContent` package or entry of `packages` (same error); an unselected repository abapGit cannot answer
+  `fioriAuthContent` package or entry of `packages`, or a package above it (same error); an unselected repository abapGit cannot answer
   for counts as installed, so the uninstall is partial and keeps the project's launchpad and authorization
   content and its references – run again when abapGit answers
 + A `fioriAuthContent` package (`P_FAC`, `P_FACNAC`) that another abapGit repository holds (or abapGit cannot say

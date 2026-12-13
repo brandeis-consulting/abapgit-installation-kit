@@ -586,8 +586,8 @@ What the uninstall removes and checks:
     The run stops before any change, referenced projects included. Move the subpackage out of that package
     (SE21) and run again; where abapGit could not say who holds it, just run again.
   - **abapGit cannot say who holds another package of the project** (`REPO_FOREIGN`, error, only when the whole
-    project goes): for an existing `fioriAuthContent` package or entry of `packages`, abapGit reported an error
-    when the kit asked it. The kit would leave that package out and the run could end green while it and its
+    project goes): for an existing `fioriAuthContent` package or entry of `packages`, or a package above it up to the
+    root, abapGit reported an error when the kit asked it. The kit would leave that package out and the run could end green while it and its
     content stay, so the run stops before any change, referenced projects included; the row says "nothing is
     uninstalled; run again when abapGit answers". Run again once abapGit answers. The kit checks this and the
     blocker above only when the root package exists and no other blocker is left except a missing request

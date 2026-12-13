@@ -162,7 +162,8 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   never deletes them. When a selected repository's package has such a subpackage – or, when the whole project
   goes, another package of your project has one – the uninstall deletes nothing at all, no reference either
   (error `REPO_NAMESPACE`), until the user moves the subpackage out (SE21): keep packages that are not yours out
-  of your packages. When abapGit cannot say who holds a `fioriAuthContent` package or an entry of `packages`, an
+  of your packages. When abapGit cannot say who holds a `fioriAuthContent` package or an entry of `packages` (or a package
+  above it), an
   uninstall of the whole project deletes nothing either (error `REPO_FOREIGN`) until a run where abapGit answers.
 
 ## Installation descriptor reference
