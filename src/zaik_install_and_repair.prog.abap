@@ -1306,7 +1306,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
-    CLASS-METHODS show_last_run.
+    " I_RUN_ID: this run (the last real run of a project in "Installed projects"), else the newest
+    CLASS-METHODS show_last_run IMPORTING i_run_id TYPE sysuuid_x16 OPTIONAL.
     TYPES: BEGIN OF ty_project_row,
              name      TYPE c LENGTH 40,    " the entry repository's name
              state     TYPE c LENGTH 80,
@@ -1334,8 +1335,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_projects.
     CLASS-METHODS project_rows.
     CLASS-METHODS fill_project IMPORTING i_row TYPE i.
-    CLASS-METHODS on_project_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row.
-    CLASS-METHODS on_project_link FOR EVENT link_click OF cl_salv_events_table IMPORTING row.
+    CLASS-METHODS on_project_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row column.
+    CLASS-METHODS on_project_link FOR EVENT link_click OF cl_salv_events_table IMPORTING row column.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
@@ -1874,6 +1875,15 @@ CLASS lcl_kit IMPLEMENTATION.
     " before the pull ("Press Load first" stopped it)
     CHECK p_kitonl = abap_false.
     " the result of the last run: always, also while the kit is outdated
+    " the last real run of a project clicked in "Installed projects": its result, like "Show result"
+    IF sscrfields-ucomm = 'KITPRS' AND sy-batch = abap_false.
+      DATA(lv_prs_ucomm) = sscrfields-ucomm.
+      IF gv_proj_row > 0 AND gv_proj_row <= lines( gt_projects ).
+        show_last_run( gt_projects[ gv_proj_row ]-last_run_id ).
+      ENDIF.
+      sscrfields-ucomm = lv_prs_ucomm.
+      RETURN.
+    ENDIF.
     IF sscrfields-ucomm = 'KITRES' AND sy-batch = abap_false.
       " the result list is selection screen 2000 inside this event: F3 there left its function code in
       " SSCRFIELDS, which screen 1000 then took as its own - back to an empty SAP GUI instead of here.
@@ -2003,11 +2013,19 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD show_last_run.
     " the result list of the newest run (the one of the line "Last run") from the run log - the same
     " list as after a run in the dialog, also for a background run
+    DATA lr_run TYPE RANGE OF sysuuid_x16.
+    IF i_run_id IS NOT INITIAL.
+      lr_run = VALUE #( ( sign = 'I' option = 'EQ' low = i_run_id ) ).
+    ENDIF.
     SELECT run_id, started_at, finished_at, summary, warnings FROM zaik_run
+      WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
     ENDSELECT.
-    IF sy-subrc <> 0.
+    IF sy-subrc <> 0 AND i_run_id IS NOT INITIAL.
+      MESSAGE `This run is no longer in the run log` TYPE 'S'.
+      RETURN.
+    ELSEIF sy-subrc <> 0.
       MESSAGE `No run yet` TYPE 'S'.
       RETURN.
     ENDIF.
@@ -2103,14 +2121,14 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_columns->set_optimize( abap_true ).
         DATA(lt_texts) = VALUE string_table( ( `NAME|Project` ) ( `STATE|State` ) ( `URL|Entry repository (double click: update)` )
                                              ( `ROOT|Root package` ) ( `INSTALLED|Installed` )
-                                             ( `GITHUB|On GitHub` ) ( `LAST_RUN|Last real run` ) ).
+                                             ( `GITHUB|On GitHub` ) ( `LAST_RUN|Last real run (click: result)` ) ).
         LOOP AT lt_texts INTO DATA(lv_text).
           SPLIT lv_text AT '|' INTO DATA(lv_column) DATA(lv_label).
           DATA(lo_column) = CAST cl_salv_column_table( lo_columns->get_column( CONV #( lv_column ) ) ).
           lo_column->set_long_text( CONV #( lv_label ) ).
           lo_column->set_medium_text( CONV #( lv_label ) ).
           lo_column->set_short_text( CONV #( lv_label ) ).
-          IF lv_column = 'URL' OR lv_column = 'NAME'.
+          IF lv_column = 'URL' OR lv_column = 'NAME' OR lv_column = 'LAST_RUN'.
             lo_column->set_cell_type( if_salv_c_cell_type=>hotspot ).
           ENDIF.
           IF lv_column = 'NAME'.
@@ -2118,7 +2136,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
         " at most 70 characters (LVC_TITLE): the longer text was cut
-        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - double click to update' ).
+        go_proj_alv->get_display_settings( )->set_list_header( 'Installed projects - click to update, last real run: its result' ).
         DATA(lo_events) = go_proj_alv->get_event( ).
         SET HANDLER on_project_click FOR lo_events.
         SET HANDLER on_project_link FOR lo_events.
@@ -2237,13 +2255,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD on_project_click.
     gv_proj_row = row.
-    cl_gui_cfw=>set_new_ok_code( 'KITPRJ' ).    " PAI of the selection screen: screen_check fills it
+    " PAI of the selection screen: screen_check fills the screen, or shows the last run's result
+    cl_gui_cfw=>set_new_ok_code( COND #( WHEN column = 'LAST_RUN' THEN 'KITPRS' ELSE 'KITPRJ' ) ).
   ENDMETHOD.
 
 
   METHOD on_project_link.
     gv_proj_row = row.
-    cl_gui_cfw=>set_new_ok_code( 'KITPRJ' ).
+    cl_gui_cfw=>set_new_ok_code( COND #( WHEN column = 'LAST_RUN' THEN 'KITPRS' ELSE 'KITPRJ' ) ).
   ENDMETHOD.
 
 

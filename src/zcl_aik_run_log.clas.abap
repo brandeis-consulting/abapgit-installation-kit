@@ -63,6 +63,7 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              last_verdict TYPE c LENGTH 1,     " G fine, Y steps open, R errors
              last_warnings TYPE i,             " warnings of the last real run
              last_run_at  TYPE timestampl,
+             last_run_id  TYPE sysuuid_x16,    " the last real run: its result list ("Show result" per project)
              blocked_mode TYPE c LENGTH 10,    " a newer real run a blocker stopped before any change
              blocked_at   TYPE timestampl,
            END OF ty_project,
@@ -270,6 +271,7 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
                       last_verdict = ls_last-verdict
                       last_warnings = ls_last-warnings
                       last_run_at  = ls_last-started_at
+                      last_run_id  = ls_last-run_id
                       blocked_mode = ls_blocked-run_mode
                       blocked_at   = ls_blocked-started_at ) TO rt.
     ENDLOOP.
