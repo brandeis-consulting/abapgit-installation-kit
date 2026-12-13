@@ -759,10 +759,12 @@ CLASS lcl_kit DEFINITION FINAL.
            END OF ty_issue,
            tt_issue TYPE STANDARD TABLE OF ty_issue WITH EMPTY KEY.
     "! Rules of the init class without database: needed when the run installs, pulls or takes over
-    "! the repository (a row REPO_MISSING, REPO_PULL or REPO_TAKEOVER of its package) or when forced
+    "! the repository (a row REPO_MISSING, REPO_PULL or REPO_TAKEOVER of its package), when it is still
+    "! pending from an earlier run (I_PENDING, from the run log) or when forced
     CLASS-METHODS init_class_needed IMPORTING it_issues  TYPE tt_issue
                                               i_package  TYPE csequence
                                               i_forced   TYPE abap_bool
+                                              i_pending  TYPE abap_bool DEFAULT abap_false
                                     RETURNING VALUE(r)   TYPE abap_bool.
     "! another step of the run (priority 1-2, with an action, not done) is still open
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
@@ -1318,6 +1320,8 @@ CLASS lcl_kit DEFINITION FINAL.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     " init classes of the repositories (descriptor key initClass, P_INIT): after the pulls, before VERIFY
     METHODS run_init_classes.
+    " run log: the repository changed in a real run after the class last ran successfully (DONE)
+    METHODS init_class_pending IMPORTING i_class TYPE sobj_name i_package TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
     METHODS init_class_run IMPORTING i_class TYPE sobj_name i_package TYPE devclass i_test TYPE abap_bool
                            RETURNING VALUE(r) TYPE string.
     " gates of an init class: empty E_REASON = may run; E_LEVEL E error, W warning, I note, O other
@@ -2852,8 +2856,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `repository that implements IF_OO_ADT_CLASSRUN (runnable with F9 in ADT, or from a report). What it ` &&
                   `does (e.g. start a translation, set up test data) is the repository's business; its output and ` &&
                   `errors go into the result (REPO_INITCLASS). A test run lists the classes that would run. Off: ` &&
-                  `no init class runs. It runs when the run installs, pulls or takes over its repository; S_GO ` &&
-                  `REPO_INITCLASS runs it anyway. A class must be safe to run again.`.
+                  `no init class runs. It runs when the run installs, pulls or takes over its repository, or when it ` &&
+                  `has not run successfully since the repository last changed; S_GO REPO_INITCLASS runs it anyway. A class must be safe to run again.`.
         lv_critical = `Yes - REPO_INITCLASS is CRITICAL: code of the repository with your user. It runs with ` &&
                       `"Run all steps" or a click on its row; "Run safe steps" waits for your go. The test run names ` &&
                       `every class first.`.
@@ -7564,11 +7568,13 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT s_go INTO DATA(ls_go) WHERE sign = 'I' AND option = 'EQ' AND low = 'REPO_INITCLASS'.
         lv_forced = abap_true.
       ENDLOOP.
-      IF init_class_needed( it_issues = mt_issues i_package = ls_repo-package i_forced = lv_forced ) = abap_false.
+      IF init_class_needed( it_issues = mt_issues i_package = ls_repo-package i_forced = lv_forced
+                            i_pending = init_class_pending( i_class = lv_name i_package = CONV #( ls_repo-package ) ) )
+         = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
              i_devclass = ls_repo-package i_ok = abap_true
-             i_info = |{ ls_repo-name }: init class { lv_name } not needed - nothing in this repository changes | &&
-                      |in this run (S_GO REPO_INITCLASS runs it anyway)| ).
+             i_info = |{ ls_repo-name }: init class { lv_name } not needed - it ran after the last change of the | &&
+                      |repository and nothing changes in this run| ).
         CONTINUE.
       ENDIF.
       IF p_test = abap_true.
@@ -7636,10 +7642,25 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD init_class_needed.
     DATA(lv_package) = CONV sobj_name( i_package ).
-    r = xsdbool( i_forced = abap_true
+    r = xsdbool( i_forced = abap_true OR i_pending = abap_true
               OR line_exists( it_issues[ category = 'REPO_PULL'     obj_name = lv_package ] )
               OR line_exists( it_issues[ category = 'REPO_TAKEOVER' obj_name = lv_package ] )
               OR line_exists( it_issues[ category = 'REPO_MISSING'  obj_name = lv_package ] ) ).
+  ENDMETHOD.
+
+
+  METHOD init_class_pending.
+    " the last real installation run that changed the repository (pull, takeover, registration done) -
+    " a click in its result is saved into the same run - against the last one whose init class was DONE
+    SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
+      WHERE r~test_run = @abap_false AND r~run_mode = 'INSTALL' AND i~obj_name = @i_package AND i~status = 'DONE'
+        AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER' OR i~category = 'REPO_MISSING' )
+      INTO @DATA(lv_changed).
+    SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
+      WHERE r~test_run = @abap_false AND r~run_mode = 'INSTALL' AND i~obj_name = @i_class AND i~status = 'DONE'
+        AND i~category = 'REPO_INITCLASS'
+      INTO @DATA(lv_ran).
+    r = xsdbool( lv_changed IS NOT INITIAL AND lv_changed > lv_ran ).
   ENDMETHOD.
 
 
@@ -13146,6 +13167,7 @@ CLASS ltc_init_class DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION S
     METHODS unchanged_is_not_needed FOR TESTING.
     METHODS pull_or_install_is_needed FOR TESTING.
     METHODS forced_is_needed FOR TESTING.
+    METHODS pending_is_needed FOR TESTING.
     METHODS other_package_is_not_needed FOR TESTING.
     METHODS open_critical_step_waits FOR TESTING.
     METHODS done_steps_do_not_wait FOR TESTING.
@@ -13168,6 +13190,12 @@ CLASS ltc_init_class IMPLEMENTATION.
 
   METHOD forced_is_needed.
     cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed( it_issues = VALUE #( ) i_package = `ZPKG` i_forced = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD pending_is_needed.
+    " e.g. the last change ran with "Run safe steps" and no click, or the class failed
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed( it_issues = VALUE #( ) i_package = `ZPKG`
+                                                                  i_forced = abap_false i_pending = abap_true ) ).
   ENDMETHOD.
 
   METHOD other_package_is_not_needed.
