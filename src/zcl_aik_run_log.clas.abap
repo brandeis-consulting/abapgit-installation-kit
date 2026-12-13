@@ -203,8 +203,9 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         " every green uninstall since that installation removed its checked repositories - not only the
         " newest (two partial uninstalls may remove all). One that did not end green may have removed
         " only some or none (safe steps only, repositories waiting): the run log keeps no per-repository
-        " result, so it removes nothing from the list - listed too long is safe, too short is not
-        CHECK ls_run-run_mode = 'UNINSTALL' AND ls_run-verdict = 'G'.
+        " result, so it removes nothing from the list - listed too long is safe, too short is not. A
+        " warning counts as not green here (a repository that waits for a job is a warning)
+        CHECK ls_run-run_mode = 'UNINSTALL' AND ls_run-verdict = 'G' AND ls_run-warnings = 0.
         IF ls_run-repos IS INITIAL.
           lv_noflags = abap_true.
         ENDIF.
