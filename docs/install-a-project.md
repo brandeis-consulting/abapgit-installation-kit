@@ -246,7 +246,8 @@ what happens, whether it is critical, reversible and transported.
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click in
      the column **Action (click)** of their row. Init classes (`initClass`) are critical too.
    - In a system that was changed by hand, you can also run single steps with a click in the column
-     **Action (click)** of the test run's result (not init classes: they run only in a real run).
+     **Action (click)** of the test run's result (not init classes: they run only in a real run; a click on `REF_PROJECT`
+     starts a real run of the referenced project, which runs its init classes unless **Run init classes** is off).
 
 **Critical steps** are: a pull that would overwrite objects changed in your system or move same-named objects from
 other packages (`REPO_TAKEOVER`, the row lists them); switching a repository to another branch (`REPO_BRANCH`);
@@ -519,7 +520,7 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
   Init classes run only in a real run: a click in the column **Action (click)** of its row in a test run's result shows a hint and leaves the row
-  as it is – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
+  as it is (a click on `REF_PROJECT` there starts a real run of the referenced project, with its init classes) – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
   runs the class only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
   complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
