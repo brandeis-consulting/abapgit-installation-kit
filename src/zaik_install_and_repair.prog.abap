@@ -958,6 +958,11 @@ CLASS lcl_kit DEFINITION FINAL.
     " a result read from the run log (Show result, Last real run): for reading - its steps would run
     " with the settings of the current screen, not those of that run
     DATA mv_read_only TYPE abap_bool.
+    " mode and project the tree header and groups name: of that run for a result from the run log,
+    " else of the screen
+    DATA mv_run_test   TYPE abap_bool.
+    DATA mv_run_uninst TYPE abap_bool.
+    DATA mv_run_url    TYPE string.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
@@ -2024,7 +2029,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_run_id IS NOT INITIAL.
       lr_run = VALUE #( ( sign = 'I' option = 'EQ' low = i_run_id ) ).
     ENDIF.
-    SELECT run_id, started_at, finished_at, summary, warnings FROM zaik_run
+    SELECT run_id, started_at, finished_at, summary, warnings, test_run, run_mode, repo_url FROM zaik_run
       WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
@@ -2051,6 +2056,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
     ENDLOOP.
     lo_list->mv_read_only = abap_true.
+    lo_list->mv_run_test = xsdbool( ls_run-test_run IS NOT INITIAL ).
+    lo_list->mv_run_uninst = xsdbool( ls_run-run_mode = `UNINSTALL` ).
+    lo_list->mv_run_url = condense( CONV string( ls_run-repo_url ) ).
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_warnings = ls_run-warnings.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
@@ -12566,6 +12574,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " the dialog result: a tree instead of the flat list (the background run keeps the list). The
     " verdict is the window title and the summary in the details below, not a row of the tree
     CLEAR mt_tree.
+    IF mv_read_only = abap_false.
+      mv_run_test = p_test.
+      mv_run_uninst = p_uninst.
+      mv_run_url = condense( CONV string( p_url ) ).
+    ENDIF.
     TRY.
         cl_salv_tree=>factory( EXPORTING r_container = io_parent
                                IMPORTING r_salv_tree = mo_tree
@@ -12579,11 +12592,11 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_settings->set_hierarchy_header( 'Finding' ).
     lo_settings->set_hierarchy_size( 75 ).
     " the tree header: the project and the mode - the verdict is in the window title
-    DATA(lv_project) = replace( val = condense( CONV string( p_url ) ) pcre = `(\.git)?/?$` with = `` ).
+    DATA(lv_project) = replace( val = mv_run_url pcre = `(\.git)?/?$` with = `` ).
     FIND PCRE `([^/]+)$` IN lv_project SUBMATCHES lv_project.
     lo_settings->set_header( CONV #( |{ COND string( WHEN lv_project IS NOT INITIAL THEN |{ lv_project } - | ) }| &&
-                                     |{ COND string( WHEN p_uninst = abap_true THEN `uninstall` ELSE `install` ) }, | &&
-                                     |{ COND string( WHEN p_test = abap_true THEN `test run` ELSE `real run` ) }| ) ).
+                                     |{ COND string( WHEN mv_run_uninst = abap_true THEN `uninstall` ELSE `install` ) }, | &&
+                                     |{ COND string( WHEN mv_run_test = abap_true THEN `test run` ELSE `real run` ) }| ) ).
     DATA(lo_columns) = mo_tree->get_columns( ).
     lo_columns->set_optimize( abap_true ).
     TRY.
@@ -12665,12 +12678,12 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK lv_count > 0.
       DATA(lv_title) = SWITCH string( lv_g
         WHEN 1 THEN |Stops and errors ({ lv_count })|
-        WHEN 2 THEN COND #( WHEN p_test = abap_true AND p_uninst = abap_true THEN |Would be removed ({ lv_count })|
-                            WHEN p_test = abap_true THEN |Steps that would run ({ lv_count })|
+        WHEN 2 THEN COND #( WHEN mv_run_test = abap_true AND mv_run_uninst = abap_true THEN |Would be removed ({ lv_count })|
+                            WHEN mv_run_test = abap_true THEN |Steps that would run ({ lv_count })|
                             ELSE |Steps of this run ({ lv_count })| )
         WHEN 3 THEN |Notes ({ lv_count })|
         ELSE COND #( WHEN lv_stopped = abap_true THEN |Not checked - the run stopped before ({ lv_count })|
-                     WHEN p_test = abap_true THEN |In place / after the run ({ lv_count })|
+                     WHEN mv_run_test = abap_true THEN |In place / after the run ({ lv_count })|
                      ELSE |In place ({ lv_count })| ) ).
       DATA(lv_g_icon) = SWITCH salv_de_tree_image( lv_g WHEN 1 THEN '@5C@' WHEN 2 THEN '@5D@' WHEN 3 THEN '@0S@'
                                                    ELSE COND #( WHEN lv_stopped = abap_true THEN '@BZ@' ELSE '@5B@' ) ).
