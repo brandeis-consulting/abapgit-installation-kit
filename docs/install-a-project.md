@@ -184,7 +184,8 @@ what happens, whether it is critical, reversible and transported.
    client); the user assignment is user master data and is never transported.
 6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The list starts with
    a plan (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is
-   critical, reversible and transported. Read the critical rows (`GO NEEDED` in the summary) before the real run.
+   critical, reversible and transported. Read the critical steps before the real run: the summary
+   names them (`N CRITICAL: …`), a click on a row shows the step and its risk (`CRITICAL`).
    A test run is one round: its steps and the step count in its summary are what a real run starts with. A real
    run repeats in rounds (up to 16) while it makes progress, so it can run more steps than the test run counts –
    the first row `PLAN_WHAT` names everything the run installs or deletes.
@@ -300,7 +301,7 @@ background job.
   real run to choose; a test run is green only when nothing is to do and nothing warns
   (`all fine, nothing to do`). Title and summary start with
   **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
-  `next - run again with "Run all steps" (2 step(s), 1 CRITICAL: delete launchpad content (api))`.
+  `next - run again with "Run all steps" (3 step(s), 1 CRITICAL: pull and overwrite) or click single rows (column ACTION)`.
 - **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
   the run once (plan rows, steps by status, log rows).
 - **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
@@ -441,8 +442,8 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   launchpad content, then scheduled jobs, application logs, objects and packages, one step per repository and
   round; a repository that others use waits until they are gone (row `UNINST_WAITING`, "waits: the repositories
   that use it are uninstalled first"). The test run lists the steps of the first round only, and the step count
-  in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content; further rounds remove
-  the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
+  in its summary counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content (api); further rounds
+  remove the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the first row `PLAN_WHAT` ("Would delete: …").
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
   (`UNINST_AUTH`, `REPO_FOREIGN`); a referenced project it lists (`P_UNREF`) goes by its child run, which
   `UNINST_USED` can stop. A click on a row runs that one step only – do not remove a project row by row.
@@ -557,8 +558,8 @@ pasted into `$TMP` updates itself the same way: its next run pulls `$ZAIK`, and 
 
 The kit runs the same without SAP GUI: `SUBMIT zaik_install_and_repair ... AND RETURN` from your own code or as a
 background job. Start with a test run, read the result, then the real run: `P_SAFE` first; `P_FULL` only when the
-test run lists critical steps (`GO NEEDED`) you want to run – or give them one by one in `S_GO`. The screen's
-questions do not stop such a call; they come back as rows (e.g. `NO_REQUEST`).
+test run lists critical steps (`N CRITICAL: …` in `SUMMARY`, `RISK` = `CRITICAL` in `ZAIK_RUN_ITEM`) you want to
+run – or give them one by one in `S_GO`. The screen's questions do not stop such a call; they come back as rows (e.g. `NO_REQUEST`).
 
 ```abap
 SUBMIT zaik_install_and_repair
