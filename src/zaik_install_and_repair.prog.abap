@@ -53,7 +53,7 @@
 *&    offers no API, delete data, or uninstall. They run only when they
 *&    have an explicit go (P_FULL, click on the row, S_GO).
 *&    Without that they stay open with result "GO NEEDED". Column
-*&    EXPLAIN states for every category what is done, how it reaches a
+*&    EXPLAIN states for every step category what is done, how it reaches a
 *&    transport system, the long-term effect and whether it is
 *&    reversible - read it in the test run before giving the go.
 *&  - Execution mode (radio buttons): P_TEST test run (default), P_SAFE
@@ -242,6 +242,10 @@
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted
+*&  REPO_NAMESPACE uninstall: the package is in a namespace the system only
+*&                receives (TRNSPACE role C) - kept; an error when such a
+*&                package (or a foreign one) lies below a repository
+*&                package: the whole uninstall stops, nothing changed
 *&  REF_PROJECT   another project of references[] (own descriptor):
 *&                installed or updated by its own kit run as a child of
 *&                this run (P_PARENT); CRITICAL - its go runs all steps of
@@ -4030,8 +4034,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `installed projects all the same. To remove it, use abapGit (Uninstall) and SE80 ` &&
                                  `yourself. Changes nothing. As an error: such a package (or one another abapGit ` &&
                                  `repository holds) lies below a repository package of the project - the abapGit purge ` &&
-                                 `would delete it with the repository, so the repository stays; move the package out ` &&
-                                 `(SE21) and run again.`
+                                 `would delete it with the repository, so the whole uninstall stops before any change; ` &&
+                                 `move the package out (SE21) and run again.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
                                  `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
@@ -6990,13 +6994,16 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_fiori_auth.
     " Fiori and authorization content - service groups, SU22 values, technical catalogs, launchpad
-    " apps, object types - is in no repository (decision 18.11.): in a repository tree abapGit would
+    " apps, object types - is in no repository: in a repository tree abapGit would
     " try to delete it on every pull. It belongs into P_FAC / P_FACNAC; found anywhere else in the
     " root tree (also in packages of an earlier name, e.g. *_MANUAL) it is moved there
     DATA lr_tree TYPE RANGE OF devclass.
     lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line <> p_fac AND table_line <> p_facnac AND table_line <> p_all )
                        ( sign = 'I' option = 'EQ' low = lv_pack ) ).
     CHECK lr_tree IS NOT INITIAL.
+    " a target package another abapGit repository holds is not the project's: nothing is moved into it
+    CHECK ( p_fac IS INITIAL OR repo_foreign( p_fac ) IS INITIAL )
+      AND ( p_facnac IS INITIAL OR repo_foreign( p_facnac ) IS INITIAL ).
     SELECT object, obj_name, devclass FROM tadir
       WHERE pgmid = 'R3TR' AND object IN ('G4BA','SUSH','UIAC','UIAD','NONT','RONT')
         AND devclass IN @lr_tree AND delflag = @space
@@ -8154,6 +8161,8 @@ CLASS lcl_kit IMPLEMENTATION.
           WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
           INTO @DATA(lv_content).
         CHECK lv_content = 0.
+        " not the project's (received namespace, another abapGit repository): never deleted
+        CHECK foreign_namespace( ls_recording-devclass ) IS INITIAL AND repo_foreign( ls_recording-devclass ) IS INITIAL.
         " deleting packages (CTS API) is gated like the direct table changes: authorization gate
         IF direct_tables_allowed( ) = abap_false.
           lv_error = |{ lv_error } - NO_AUTH_DEV: deleting the empty recording package { ls_recording-devclass } | &&
@@ -9128,6 +9137,24 @@ CLASS lcl_kit IMPLEMENTATION.
       " kept packages (REPO_FOREIGN, REPO_NAMESPACE) are not deleted: nothing of theirs can block
       CHECK repo_foreign( ls_check-package ) IS INITIAL AND foreign_namespace( ls_check-package ) IS INITIAL.
       DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
+      " a subpackage that is not the project's (received namespace, another abapGit repository): the
+      " abapGit purge of this repository, and the root step after it, would delete it with the rest -
+      " the whole uninstall stops before any change
+      DATA(lv_kept_sub) = ``.
+      LOOP AT subtree( ls_check-package ) INTO DATA(lv_sub_pkg) WHERE table_line <> ls_check-package.
+        IF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
+          lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg }|.
+        ENDIF.
+      ENDLOOP.
+      IF lv_kept_sub IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_check_name
+             i_error = abap_true
+             i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, which is not the | &&
+                      |project's (received namespace or another abapGit repository) and would be deleted with it - | &&
+                      |nothing is uninstalled. Move it out of { ls_check-package } first (SE21), then run again| ).
+        lv_blocked = abap_true.
+        CONTINUE.
+      ENDIF.
       " objects locked in another open request: CTS would refuse the deletion object by object. Only
       " your own requests (other users' requests are an error): merged into
       " P_TRKORR first (UNINST_COLLECT, CRITICAL), the deletion follows in the next round
@@ -9237,24 +9264,6 @@ CLASS lcl_kit IMPLEMENTATION.
                         |system only receives - not uninstalled (delete it in abapGit and SE80 if wanted)| ).
         ENDIF.
         CONTINUE.
-      ENDIF.
-      " a subpackage that is not the project's (received namespace, another abapGit repository): the
-      " abapGit purge of this repository would delete it with the rest - the repository stays
-      IF ls_repo-selected = abap_true AND lv_exists = abap_true.
-        DATA(lv_kept_sub) = ``.
-        LOOP AT subtree( ls_repo-package ) INTO DATA(lv_sub_pkg) WHERE table_line <> ls_repo-package.
-          IF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
-            lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg }|.
-          ENDIF.
-        ENDLOOP.
-        IF lv_kept_sub IS NOT INITIAL.
-          add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_name
-               i_error = abap_true
-               i_info = |{ ls_repo-name }: not uninstalled - below { ls_repo-package } lies { lv_kept_sub }, which | &&
-                        |is not the project's (received namespace or another abapGit repository) and would be deleted | &&
-                        |with it. Move it out of { ls_repo-package } first (SE21), then run again| ).
-          CONTINUE.
-        ENDIF.
       ENDIF.
 
       IF ls_repo-selected = abap_false.
@@ -9834,6 +9843,11 @@ CLASS lcl_kit IMPLEMENTATION.
         IF lv_found = abap_true.
           r = `registered in abapGit as an offline repository (ZIP import)`.
         ENDIF.
+      ENDIF.
+      " abapGit could not answer: not the project's for this run (never deleted on a guess), not cached
+      IF r IS INITIAL AND lv_error IS NOT INITIAL.
+        r = |not known to be the project's - abapGit could not say who holds it ({ lv_error })|.
+        RETURN.
       ENDIF.
     ENDIF.
     APPEND |{ lv_package }\|{ r }| TO mt_foreign.
