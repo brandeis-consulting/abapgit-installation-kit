@@ -72,16 +72,18 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   align the change recording (SE21), then run again. When the repository package records changes, nothing is
   deleted: the row asks you to give its subpackages the same change recording (SE21), then run again. The kit
   checks `S_TABU_DIS` as above; without it nothing is deleted and the row says so (`NO_AUTH_DEV`; or align the
-  change recording). The first deletion that fails stops the deletions (the rest stays); there is no retry and the
-  repository is not registered: the subpackages already deleted stay deleted in your request; those that are
-  folders of the repository come back only once a later run registers it, packages of the descriptor in the next
-  run; the row asks you to align the change
-  recording (SE21), names the deleted subpackages (take them out of the open request, SE01) and ends with the
-  failure. The test run names the subpackages that may be deleted at the start of its row when the tree mixes change
-  recording below a
-  repository package without recording. If every deletion works but the registration still fails, the row names
-  the deleted subpackages and asks you to align the change recording (SE21) or take their names out of the open
-  request (SE01), then run again. When neither the repository package nor a subpackage records changes: give the
+  change recording). The test run names the subpackages that may be deleted at the start of its row when the tree
+  mixes change recording below a repository package without recording. The first deletion that fails stops the
+  deletions (the rest stays) and the repository is not registered: the row asks you to align the change recording
+  (SE21), names the subpackages already deleted (they stay deleted in your request; take them out of the open
+  request, SE01) and ends with the failure. If every deletion works but the registration still fails, the row
+  names the deleted subpackages and asks you to align the change recording (SE21) or take their names out of the
+  open request (SE01), then run again. The deletion runs at most once per repository package in a run: in both
+  cases a later round of the same run creates the deleted packages of the descriptor again (`PKG_MISSING`) and
+  deletes nothing again; when abapGit still refuses, the row says that deleting was already tried in this run and
+  asks you to align the change recording of the repository package, its subpackages and the root package (SE21),
+  then run again. Deleted folders of the repository come back with the pull once the registration works. When
+  neither the repository package nor a subpackage records changes: give the
   repository package, its subpackages and the root package the same change recording (SE21). abapGit's own text
   comes last.
   The deletion uses abapGit and CTS, no direct table change.
@@ -256,8 +258,9 @@ or below it, also none with the deletion flag of an open request, and none is, h
 the root package a package in a namespace this system only receives, one another abapGit repository holds or one
 abapGit cannot say who holds; each goes with its empty subpackages; those that are folders of the repository
 come back with the pull once the registration works, packages of the descriptor in a later round (`PKG_MISSING`),
-others do not – the first deletion that fails stops the
-deletions and leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test
+others do not – the first deletion that fails stops the deletions and leaves the ones already deleted in your
+request; it runs at most once per repository package in a run, a later round deletes nothing again, see
+"Authorizations of the installing user"; the test
 run names these subpackages at the start of
 its row when the tree mixes change recording below a repository package without recording, since only abapGit's
 answer in the real run decides), and install

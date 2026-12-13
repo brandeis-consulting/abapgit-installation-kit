@@ -37,25 +37,25 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   step `REPO_MISSING` the kit deletes them, each with its empty subpackages – only when the repository package
   records no changes and every one of them can go; its test run names them at the start of its row – in your request
   (`P_TRKORR`, through abapGit and CTS; never the repository package itself), registers the repository again; the
-  pull (or
-  `PKG_RECORD`) creates again those that are folders of the repository, a later round (`PKG_MISSING`) those that
-  are packages of the descriptor; others do not come back. When one of
-  them must stay (an object entry in it or below it, also one with the deletion flag of an open request, or it, a
-  package below it or one above it up to the root package is in a namespace this system only receives, held by
-  another abapGit repository or one abapGit cannot say who holds), nothing is deleted: the row names the subpackages
-  that must stay and asks you to align the change
-  recording (SE21). When the repository package records changes, nothing is deleted: the row asks you to give its
-  subpackages the same change recording (SE21). Without `S_TABU_DIS` nothing is deleted either and the row says
-  so (or align the change recording). The first deletion that fails stops the deletions (the rest stays); there
-  is no retry and no registration: the subpackages already deleted stay deleted in your request (those that are
-  folders of the repository come back only once a later run registers it, packages of the descriptor in the next
-  run); the row asks you to align the change
-  recording (SE21), names them (take them out of the open request, SE01) and ends with the failure. If every
-  deletion works but the registration still fails, the row names the deleted subpackages and asks you to align
-  the change recording (SE21) or take their names out of the open request (SE01). When neither the repository package
-  nor a subpackage
-  records changes: give the repository package, its subpackages and the root the same change recording (SE21).
-  abapGit's own text comes last. `PKG_RECORD` is a red row instead of a step when the tree records no
+  pull (or `PKG_RECORD`) creates again those that are folders of the repository, a later round (`PKG_MISSING`)
+  those that are packages of the descriptor; others do not come back. When one of them must stay (an object entry
+  in it or below it, also one with the deletion flag of an open request, or it, a package below it or one above it
+  up to the root package is in a namespace this system only receives, held by another abapGit repository or one
+  abapGit cannot say who holds), nothing is deleted: the row names the subpackages that must stay and asks you to
+  align the change recording (SE21). When the repository package records changes, nothing is deleted: the row asks
+  you to give its subpackages the same change recording (SE21). Without `S_TABU_DIS` nothing is deleted either and
+  the row says so (or align the change recording). The first deletion that fails stops the deletions (the rest
+  stays) and the repository is not registered: the row asks you to align the change recording (SE21), names the
+  subpackages already deleted (they stay deleted in your request; take them out of the open request, SE01) and ends
+  with the failure. If every deletion works but the registration still fails, the row names the deleted
+  subpackages and asks you to align the change recording (SE21) or take their names out of the open request (SE01).
+  The deletion runs at most once per repository package in a run: in both cases a later round of the same run
+  creates the deleted packages of the descriptor again (`PKG_MISSING`) and deletes nothing again; when abapGit
+  still refuses, the row says that deleting was already tried in this run and asks you to align the change
+  recording of the repository package, its subpackages and the root (SE21), then run again. Deleted folders of the
+  repository come back with the pull once the registration works. When neither the repository package nor a
+  subpackage records changes: give the repository package, its subpackages and the root the same change recording
+  (SE21). abapGit's own text comes last. `PKG_RECORD` is a red row instead of a step when the tree records no
   changes and the repository is not registered yet: register it first (`REPO_MISSING`), then run again
 ! With an empty root package, a re-run, repair or uninstall takes the first package above the project's own
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
@@ -79,8 +79,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
-  installation `REPO_MISSING`, whose test-run row also mentions them, after any subpackages it may delete; the
-  real run excludes only the folders it finds in that repository). Needs folder logic
+  installation `REPO_MISSING`, whose test-run row says it excludes their folders, after any subpackages it may
+  delete; the real run excludes only the folders it finds in that repository). Needs folder logic
   FULL in the repository and works on the releases the kit maps (`SAP_BASIS` 7.55 to 7.58, 8.16, 8.17); on others
   every package is installed (kit 0.2 rejects the key)
 * Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with
