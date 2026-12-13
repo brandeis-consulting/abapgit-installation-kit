@@ -150,7 +150,7 @@ what happens, whether it is critical, reversible and transported.
 1. **Project – Entry repository (GitHub):** e.g. `https://github.com/brandeis-consulting/abap-prc` (no default),
    then **Load** (or Enter). Until then, and again after the URL or the destination changed, the other fields are
    read-only and Execute is not offered. The kit reads the installation descriptor and shows one check box per
-   repository with its state (installed with N objects / not installed). Required ones are always installed;
+   repository with its state (`installed, N object(s)` / `only empty packages` / `not installed`). Required ones are always installed;
    installed optional ones are checked (an unchecked one stays as it is and is not updated); check the other
    optional ones you want (e.g. demos). For a private repository the field **Private repo: SM59 destination**
    appears below the URL when the descriptor cannot be read without it ([one-time setup](private-repositories.md)):
@@ -364,7 +364,8 @@ warnings, e.g. `UNINST_AUTH` for authorization objects that stay, `UNINST_REFKEP
 (e.g. critical steps waiting for a go, or only the safe steps run) or with errors removes nothing, even if it
 removed some repositories: the run log keeps no result per repository, so the list keeps a project rather than
 drop it too early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
-removes them or a new installation replaces the entry. A project of which clean uninstalls removed only some
+removes them or a new installation replaces the entry – not for a repository whose package another abapGit
+repository holds: see [Check that it worked](#uninstall) in Uninstall. A project of which clean uninstalls removed only some
 repositories – in one run or in several – stays in the list with the rest.
 Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
@@ -409,8 +410,9 @@ these values.
 
 ## Uninstall
 
-The same report in mode **Uninstall**. The screen shows for every repository whether it is installed; installed
-ones are checked. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
+The same report in mode **Uninstall**. The screen shows for every repository whether it is installed
+(`installed, N object(s)`, `only empty packages` or `not installed`); every repository whose package exists is
+checked, also one with only empty packages. Uncheck what should stay: to remove only an optional part (e.g. the demos), check only that one.
 A repository that depends on a removed one goes as well (row `UNINST_ADDED`). A partial uninstall removes the
 launchpad apps and job catalogs (SU24 values) of the removed repositories; the catalogs, the business catalog, the
 role and the packages for Fiori and authorization content go only when no repository of the project stays
@@ -516,9 +518,12 @@ What the uninstall removes and checks:
 - **Objects locked in another request of your own** (`UNINST_COLLECT`, critical): the kit merges that request into
   your request (`P_TRKORR`) like SE09 *Request/Task → Merge* – only when every entry of that request, sub-objects
   included, belongs to the project.
-- **A job of the project is running** (`UNINST_JOB_RUN`, warning): the repository waits; start again when SM37
-  shows the job finished. Until then the project stays in [Installed projects](#see-the-installed-projects).
-- A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`).
+- **A job of the project is running** (`UNINST_JOB_RUN`, warning): the repository waits and stays installed, so a
+  run that executes steps ends red with the error `NOT_FINISHED` (a warning instead while critical steps still wait
+  for your go), and [Installed projects](#see-the-installed-projects) shows the project with `last run had errors`.
+  Start the uninstall again when SM37 shows the jobs finished.
+- A repository that is still installed at the end of an uninstall is an error (`NOT_FINISHED`) – except one whose
+  package another abapGit repository holds (`REPO_FOREIGN`): the kit never uninstalls it (below).
 - Jobs and logs of other clients and systems are not transported – uninstall there too.
 
 The go for usages outside the project, from your own code:
@@ -554,11 +559,17 @@ rows of the removed repositories say `gone`; and your request holds the deletion
 
 - after `all fine`, or `done, N warning(s)` without a row `UNINST_JOB_RUN` or `REPO_FOREIGN`, the project is gone
   from the list (or shows only the repositories that stay);
-- after `done, N warning(s)` with a row `UNINST_JOB_RUN` (a job runs its code) or `REPO_FOREIGN` (another abapGit
-  repository holds its package), the project stays listed with all the repositories it had, and its last real run
-  shows `Uninstall: warnings`. Check the plan rows `gone` and the request for what was removed. The project leaves
-  the list when a later uninstall ends without these rows (for `UNINST_JOB_RUN`: once SM37 shows the job finished)
-  or a new installation replaces the entry.
+- after `done, N warning(s)` with a row `REPO_FOREIGN` (another abapGit repository holds its package), the project
+  stays listed with all the repositories it had, and its last real run shows `Uninstall: warnings`. Check the plan
+  rows `gone` and the request for what was removed. The kit never uninstalls that repository, so no uninstall takes
+  the project off the list while the other registration exists: with the repository checked, the uninstall writes
+  `REPO_FOREIGN` again; with it unchecked, it stays in the list. A new installation does not help either: it checks
+  the repository again, because its package exists. As long as the project is listed and a repository package of
+  it exists, it counts as installed for `P_UNREF` of other projects (above). Only once the other repository is no
+  longer registered in abapGit (e.g. removed there by whoever installed it) does the kit treat the package as the
+  project's: the next uninstall deletes it with the rest – check the test run's plan first;
+- after a row `UNINST_JOB_RUN` (a job runs its code), the run ends red (`NOT_FINISHED`, above) and the project
+  stays listed with `last run had errors` until an uninstall started after SM37 shows the jobs finished ends clean.
 
 An uninstall with steps still open (e.g. waiting for a go) or errors did not complete; it also keeps the project
 listed with all its repositories.

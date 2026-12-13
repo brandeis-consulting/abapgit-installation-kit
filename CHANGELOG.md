@@ -105,7 +105,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   uninstalls (every uninstall since the installation that ends `all fine` or `done, N warning(s)` removes its
   checked repositories, unless a row `UNINST_JOB_RUN` or `REPO_FOREIGN` says one stayed; such an uninstall, or one
   with steps open or errors, removes nothing, so the project stays listed with its repositories until a clean
-  uninstall or a new installation). The installation shown is the newest one a blocker did not stop
+  uninstall or a new installation; a repository whose package another abapGit repository holds keeps the project
+  listed as long as that registration exists). The installation shown is the newest one a blocker did not stop
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
@@ -123,8 +124,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   records the inactive objects in the request before activating them (`SAPSQL_DATA_LOSS`, also in 0.2.0); it now
   records the main object of such a sub-object (e.g. the BSP application), which was not recorded before
 ! **Installed projects**: the last real run shows `warnings` after a run that ended `done, N warning(s)` (was:
-  `fine`), so an uninstall with a warning that keeps the project listed (`UNINST_JOB_RUN`, `REPO_FOREIGN`) is
-  visible
+  `fine`), so an uninstall with a warning that keeps the project listed (`REPO_FOREIGN`) is visible
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project
