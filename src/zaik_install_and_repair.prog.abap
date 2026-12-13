@@ -99,7 +99,7 @@
 *&                rootLanguageVersion of the descriptor (default AC):
 *&                stop - the kit never changes the root package
 *&  ROOT_IN_DESC  root package is or lies below a package of the
-*&                descriptor: stop, in every mode
+*&                descriptor or P_FAC / P_FACNAC: stop, in every mode
 *&  ABAPGIT_ABSENT abapGit developer version not installed
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
@@ -4050,8 +4050,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Not transported; reversible: delete the class in SE24.`
       WHEN 'ROOT_LOCAL'     THEN `Stop: the chosen root package is local ($...) but a request is set - packages below a local ` &&
                                  `package cannot be transported. Choose a transportable root package, or run without request.`
-      WHEN 'ROOT_IN_DESC' THEN `Stop: the chosen root package is, or lies below, a package of the installation descriptor ` &&
-                                 `(packages, a repository package or fioriAuthContent). The root is only the parent of ` &&
+      WHEN 'ROOT_IN_DESC' THEN `Stop, in every mode including uninstall: the chosen root package is, or lies below, a ` &&
+                                 `package of the installation descriptor (packages, a repository package or ` &&
+                                 `fioriAuthContent) or the run's P_FAC / P_FACNAC. The root is only the parent of ` &&
                                  `the project's packages; choose or create a package above them. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
@@ -8285,9 +8286,10 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
         WHEN lv_mix_fail IS NOT INITIAL
-          THEN |Mixed change recording: deletion failed ({ lv_mix_fail }){ COND string( WHEN lv_removed IS NOT INITIAL
-                 THEN |, deleted before: { lv_removed }| ) } - align the recording (SE21) or take the deleted | &&
-               |names out of the open request (SE01), run again|
+          THEN |Mixed change recording, a deletion failed: align the recording of { lv_mix_list } (SE21)| &&
+               |{ COND string( WHEN lv_removed IS NOT INITIAL
+                   THEN |; take the deleted { lv_removed } out of the open request (SE01)| ) }; run again. | &&
+               |Failure: { lv_mix_fail }|
         WHEN lv_removed IS NOT INITIAL
           THEN |Mixed change recording, retry failed after deleting { lv_removed }: align the recording of | &&
                |{ ls_repo-package }, its subpackages and the root (SE21) or take the deleted names out of the | &&
