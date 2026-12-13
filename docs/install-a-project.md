@@ -248,7 +248,8 @@ what happens, whether it is critical, reversible and transported.
      new real run offers them again as long as they have not run since their repository changed.
    - In a system that was changed by hand, you can also run single steps with a click in the column
      **Action (click)** of the test run's result (not init classes: they run only in a real run; a click on `REF_PROJECT`
-     starts a real run of the referenced project, which offers its init classes as below unless **Run init classes** is off).
+     starts a real run of the referenced project, with all its steps – its init classes run too, without a go of their own, unless **Run init classes** is
+     off; read the referenced project's test run first).
 
 **Critical steps** are: a pull that would overwrite objects changed in your system or move same-named objects from
 other packages (`REPO_TAKEOVER`, the row lists them); switching a repository to another branch (`REPO_BRANCH`);
@@ -521,10 +522,11 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   result of a real run; with **Run safe steps** it waits for your go. When other steps of the run are still
   open or failed (e.g. `REF_PROJECT` waiting for its go), the class waits for them (with **Run all steps**: red,
   `Not run - other steps …`): run or repeat them by a click, then click **Action (click)** of the init class row
-  in the same result – or start a new real run. A test run names the class as a step, without checking it; a
+  in the same result – or start a new real run. When the pull or takeover of its own repository is still open,
+  the row is a warning without a click: complete the repository, then start a new real run. A test run names the class as a step, without checking it; a
   click in the column **Action (click)** of its row in a test run's result shows a hint and runs nothing (a click
-  on `REF_PROJECT` there starts a real run of the referenced project, with its init classes as described here,
-  unless **Run init classes** is off). **Run init classes** (`P_INIT`) off skips the classes for one run.
+  on `REF_PROJECT` there starts a real run of the referenced project with all its steps – its init classes run too,
+  without a go of their own, unless **Run init classes** is off). **Run init classes** (`P_INIT`) off skips the classes for one run.
   The row's result shows `Output: ` and up to 245 characters of the output (longer: the first 242 and `...`;
   `No output` when it writes nothing). When the class raises an exception, the row is red and names it – report
   it to the project; a click in **Action (click)** of the row, or the next real run, runs it again. The open
@@ -940,7 +942,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: a real run that installs, pulls or takes over a repository – or after which its class has not run yet – offers its init class (`initClass`) after the pulls as a critical step (`REPO_INITCLASS`: it runs with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
+| `P_INIT` | Run init classes | Default on: a real run that installs, pulls or takes over a repository – and every later real run until its class has run successfully since then – offers its init class (`initClass`) after the pulls as a critical step (`REPO_INITCLASS`: it runs with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
