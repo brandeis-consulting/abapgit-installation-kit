@@ -1542,6 +1542,11 @@ CLASS lcl_kit IMPLEMENTATION.
     IF gv_kit_state = 'O' AND t_kitnew NS 'update first'.
       t_kitnew = '@AH@ GitHub: changed - update first'.
     ENDIF.
+    " the greyed fields alone did not say why (back from the result list after a push to the branch)
+    IF gv_kit_state = 'O'.
+      MESSAGE `A newer kit is on GitHub: fields locked until "Update kit" (it keeps repository, destination, root, request)`
+              TYPE 'S' DISPLAY LIKE 'W'.
+    ENDIF.
     screen_last_run( ).
     screen_projects( ).
     IF gv_started = abap_false.
@@ -2355,7 +2360,9 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     EXPORT old_version = c_version TO MEMORY ID c_restart_memory.
-    SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url WITH p_all = p_all.
+    " the project fields stay: a private repository needs its destination again to load
+    SUBMIT (sy-repid) VIA SELECTION-SCREEN WITH p_url = p_url WITH p_all = p_all
+                                           WITH p_gitdst = p_gitdst WITH p_trkorr = p_trkorr.
   ENDMETHOD.
 
 
