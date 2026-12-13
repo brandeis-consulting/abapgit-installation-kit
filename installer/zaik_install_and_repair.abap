@@ -930,6 +930,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_ref        TYPE string_table.  " references of this run: <NAME>|TEST or DONE|<status>|<text>
     DATA mv_critical   TYPE abap_bool.   " a critical repair with go is running
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
+    " repository packages whose mixed-recording deletion ran in this run: never again in a later round
+    DATA mt_mix_tried  TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.
     DATA ms_content       TYPE ty_content.
     DATA mv_content_read  TYPE abap_bool.
     DATA mv_content_error TYPE string.
@@ -4057,7 +4059,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `package of the installation descriptor (packages, a repository package or ` &&
                                  `fioriAuthContent) or the run's P_FAC / P_FACNAC. The root is only the parent of ` &&
                                  `the project's packages; choose or create a package above them, or for an installed project leave ` &&
-                                 `P_ALL empty. When the row names P_FAC / P_FACNAC: is it the package the content is or was installed ` &&
+                                 `P_ALL empty. When the row names P_FAC / P_FACNAC: if it is the package the content is or was installed ` &&
                                  `in, give a root above it (or for an uninstall leave P_ALL empty); otherwise give it a package ` &&
                                  `below the root (installation) or leave it empty (uninstall: it would delete that package). ` &&
                                  `Nothing is changed.`
@@ -6052,7 +6054,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND string( WHEN lv_own = `P_FAC` OR lv_own = `P_FACNAC`
-                      THEN |Is { lv_own } right, give a root above it (P_ALL); otherwise give { lv_own } a package below | &&
+                      THEN |If { lv_own } is right, give a root above it (P_ALL); otherwise give { lv_own } a package below | &&
                            |the root or leave it empty. Root package { p_all } is or lies below the run's { lv_own }|
                       ELSE |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
                            |package above the project's packages as root (P_ALL), a new one with { lv_text }| ) ).
@@ -8289,7 +8291,10 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_fail) = ``.
       " deleting recording subpackages only helps below a repository package without recording
       SELECT SINGLE korrflag FROM tdevc WHERE devclass = @ls_repo-package INTO @DATA(lv_mix_repo_rec).
-      IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true AND lv_mix_repo_rec = abap_false.
+      " once per run: a later round would create the deleted ones again (PKG_MISSING) and delete them again
+      DATA(lv_mix_again) = xsdbool( line_exists( mt_mix_tried[ table_line = ls_repo-package ] ) ).
+      IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true AND lv_mix_repo_rec = abap_false AND lv_mix_again = abap_false.
+        INSERT ls_repo-package INTO TABLE mt_mix_tried.
         LOOP AT lt_recording INTO ls_recording.
           DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
           IF package_exists( ls_recording-devclass ) = abap_true.
@@ -8321,6 +8326,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_error) = lv_error.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
+        WHEN lv_mix_again = abap_true
+          THEN |Mixed change recording: deleting already tried in this run - align the recording of | &&
+               |{ ls_repo-package }, its subpackages and the root (SE21), run again|
         WHEN lv_mix_repo_rec = abap_true
           THEN |Mixed change recording: { ls_repo-package } records changes, some of its subpackages do not - give | &&
                |them the same recording (SE21, check the subpackages of { ls_repo-package }), run again|
@@ -9123,9 +9131,9 @@ CLASS lcl_kit IMPLEMENTATION.
           " the test run cannot read the remote file list of an unregistered repository: it names what it can
           DATA(lt_test_other) = other_release_packages( ).
           " after the register text: its deletion candidates come first (the run log keeps 255 characters)
-          lv_result = |{ lv_result }. Excludes before the first pull folders for other releases (_YYYY| &&
+          lv_result = |{ lv_result }. Excludes before the first pull folders for a newer release (_YYYY)| &&
                       |{ COND string( WHEN lt_test_other IS NOT INITIAL
-                                      THEN |, { concat_lines_of( table = lt_test_other sep = `, ` ) }| ) })|.
+                                      THEN | and of { concat_lines_of( table = lt_test_other sep = `, ` ) }| ) }|.
         ENDIF.
       WHEN 'TADIR_DELFLAG'.
         lv_result = clear_deletion_flag( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
@@ -9234,7 +9242,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND string( WHEN lv_root_desc = `P_FAC` OR lv_root_desc = `P_FACNAC`
-                      THEN |Nothing changed: is { lv_root_desc } the project's content package, give a root above it | &&
+                      THEN |Nothing changed: if { lv_root_desc } is the project's content package, give a root above it | &&
                            |(P_ALL) or leave P_ALL empty; otherwise leave { lv_root_desc } empty. Root { p_all } is or | &&
                            |lies below the run's { lv_root_desc }|
                       ELSE |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
@@ -10042,7 +10050,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_kind = `fioriAuthContent`.
       ENDIF.
       " the packages for Fiori and authorization content of this run (a SUBMIT may set other ones): named
-      " as the parameter, since leaving P_ALL empty does not help there - the parameter must change
+      " as the parameter, so the row can tell a right parameter (change the root) from a wrong one
       IF lv_kind IS NOT INITIAL.
         " a descriptor package (also the default of P_FAC/P_FACNAC): the root is to change
       ELSEIF p_fac IS NOT INITIAL AND p_fac = lv_at.
