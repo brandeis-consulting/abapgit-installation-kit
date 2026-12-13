@@ -477,11 +477,14 @@ names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
 - **Init classes** (`REPO_INITCLASS`): a repository whose descriptor names an init class (`initClass`) gets it run
-  once per real run, after the pulls and before the checks. The row shows the class's output as its result, or
-  the exception text in red (the class's changes are rolled back). A test run names the class it would run;
-  **Run init classes** (`P_INIT`) off skips them for one run. The class is the project's code: it runs only when it
-  lies in the repository's package tree and implements `IF_OO_ADT_CLASSRUN`, and only when the repository is
-  completely pulled.
+  once in every real installation or update that includes the repository, after the pulls and before the checks
+  – with your user and your authorizations (in a job: the job's user). The row shows the first 242 characters of
+  the class's output as its result, or the exception text in red; the database changes the class has not
+  committed itself are rolled back. A test run names the class it would run, without checking it; **Run init
+  classes** (`P_INIT`) off skips them for one run. The kit runs a class only when it is a class of the
+  repository's package tree that implements `IF_OO_ADT_CLASSRUN`, and only when the repository is completely
+  pulled – otherwise the row says why it did not run. What the class does is up to the project: read the
+  project's documentation before the real run.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
   catalog, user assignment, or their deletion – the app deployer clears the launchpad caches once, at the end of
   the run (`/UI2/INVALIDATE_GLOBAL_CACHES` if you are authorized, else the caches of your user and `P_USER`). A
@@ -873,7 +876,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: a real run runs the init classes of the repositories (`initClass`) after the pulls; off skips them for this run |
+| `P_INIT` | Run init classes | Default on: a real installation or update runs the init classes of its repositories (`initClass`) after the pulls; off skips them for this run |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |

@@ -89,10 +89,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 * A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`)
 
 **Descriptor**
-+ Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real run calls once
-  after the pulls and before the checks, e.g. for sample data (row `REPO_INITCLASS`: its output, or its exception
-  with its changes rolled back). A test run names it; `P_INIT` (**Run init classes**, default on) switches it off
-  for a run. Kit 0.2 rejects the key
++ Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real installation or
+  update calls once after the pulls and before the checks, e.g. for sample data (row `REPO_INITCLASS`: its output,
+  or its exception, with its uncommitted database changes rolled back). A test run names it without checking it;
+  `P_INIT` (**Run init classes**, default on) switches it off for a run. Kit 0.2 rejects the key
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
   installation `REPO_MISSING`, whose test-run row says it excludes their folders, after any subpackages it may
