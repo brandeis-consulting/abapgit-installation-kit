@@ -242,8 +242,8 @@
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted. An error that
-*&                stops the run before any change: an installation whose
-*&                P_FAC / P_FACNAC is not the project's (held, received
+*&                stops the run before any change: any run whose root P_ALL,
+*&                an installation whose P_FAC / P_FACNAC is not the project's (held, received
 *&                namespace, below such a package); an uninstall when
 *&                abapGit cannot say who holds a selected repository's
 *&                package or, in a whole-project uninstall, a P_FAC /
@@ -4089,7 +4089,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `say who holds a package (an error), the package is treated as not the project's for that ` &&
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
-                                 `Also an error, stopping the run before any change: an installation whose package for ` &&
+                                 `Also an error, stopping the run before any change: any run whose root package (P_ALL), or ` &&
+                                 `an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
                                  `received namespace or below such a package - choose another package or move it (SE21) - ` &&
                                  `or that abapGit could not answer for - run again; ` &&
