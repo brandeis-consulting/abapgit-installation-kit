@@ -78,7 +78,7 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
 
 - **Root package:** you choose it for a new installation; for an installed project the kit proposes the root it is
   installed below. A missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`), a local root together
-  with a request (`ROOT_LOCAL`), a root that is itself a package of the project (`ROOT_IN_DESC`) or a root that
+  with a request (`ROOT_LOCAL`), a root that is or lies below a package of the project (`ROOT_IN_DESC`) or a root that
   abapGit holds for another repository or cannot say who holds (`REPO_FOREIGN`) stops an installation, update or
   repair before anything is changed. For `REPO_FOREIGN`: if that registration is not needed, remove it in abapGit
   (*Remove*, not *Uninstall* – the objects stay) and run again – for an installed project the only way; a new

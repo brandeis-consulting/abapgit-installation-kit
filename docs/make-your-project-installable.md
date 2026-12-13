@@ -44,10 +44,10 @@ Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/inst
 
 - **Root package:** a precondition. Your users create it with the language version of `rootLanguageVersion` and
   enter it on the screen (`P_ALL`); for an installed project the kit proposes the root it is installed below. The
-  kit never creates or changes it: a missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`), a
-  local root with a request (`ROOT_LOCAL`) or a root that is itself a package of your descriptor – in `packages`,
-  a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`) – stops the run before anything is
-  changed. The root is only the parent:
+  kit never creates or changes it: a missing root (`ROOT_MISSING`), another language version (`ROOT_LANG`) or a
+  local root with a request (`ROOT_LOCAL`) stops an installation, update or repair before anything is changed; a
+  root that is or lies below a package of your descriptor – in `packages`, a repository package or a
+  `fioriAuthContent` package (`ROOT_IN_DESC`) – stops every run, the uninstall too. The root is only the parent:
   the kit creates only the packages the descriptor names below it – or, with the parent `NONE`, as a
   top package. An uninstall removes them with every package below them; a package there that another abapGit
   repository holds or that is in a namespace this system only receives stops it before any change

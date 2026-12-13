@@ -172,10 +172,10 @@ what happens, whether it is critical, reversible and transported.
    leave the field empty, the run then finds that root itself. An installation, update or repair stops before
    anything is changed when the root is empty or missing (`ROOT_MISSING`). It also stops when the root has
    another language version (`ROOT_LANG`), or is local (`$...`) while a request is set (`ROOT_LOCAL`). It also
-   stops when the root is itself a package of the project's descriptor – an entry of `packages`, a repository
-   package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package above them). And it stops
-   when abapGit holds the root for another repository, or cannot say who holds it (`REPO_FOREIGN`). If that
-   registration is not needed, remove it in abapGit (*Remove*, not *Uninstall* – the objects stay) and run
+   stops when the root is, or lies below, a package of the project's descriptor – an entry of `packages`, a
+   repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package above them).
+   And it stops when abapGit holds the root for another repository, or cannot say who holds it (`REPO_FOREIGN`).
+   If that registration is not needed, remove it in abapGit (*Remove*, not *Uninstall* – the objects stay) and run
    again – for an installed project the only way; a new installation can also choose another root package. If
    abapGit could not say who holds the root, just run again. Only the root's
    own abapGit registration counts: a root in a namespace this system only receives is fine (a vendor's own,
