@@ -517,8 +517,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
-  The kit runs the class – in a real run and with a click, also in a test run's result – only when the class
-  is a class of the repository's package tree that implements
+  A click on its row in a test run's result does not run it: the row names the gate that stops it. The kit runs
+  the class only in a real run, and only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
   complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
   or "does not implement …" is an error of the project – report it there; a package that another abapGit
