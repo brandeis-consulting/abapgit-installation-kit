@@ -12,7 +12,8 @@ syntax and a trivial JSON shape, not the abapGit XML and file-name conventions.
 - Reads `.abapgit.xml` (`STARTING_FOLDER`, `FOLDER_LOGIC` `FULL`/`PREFIX`,
   `MASTER_LANGUAGE`, `I18N_LANGUAGES`, `USE_LXE`) to find the folder of a package.
 - Existing objects: only what the JSON says is changed; every other XML field,
-  translation (`.po`) and `.baseinfo` file stays byte-identical.
+  translation (`.po`) and `.baseinfo` file stays byte-identical. One exception: a class
+  or interface source with an ABAP Doc shorttext also sets its description (below).
 - New objects: XML is generated with the values abapGit would write; the ABAP
   language version is derived deterministically from the package (see
   [ABAP language version](#abap-language-version)) - never guessed.
@@ -201,7 +202,9 @@ system keeps the two equal, so any other description would differ from every pul
 It is written as `DESCRIPT` into the XML and as the English text of the `.po`
 entry, with `&quot;`, `&apos;`, `&lt;`, `&gt;` and `&amp;` decoded. A new class or
 interface then needs no `description`; an explicit `description` that differs is
-replaced, with a `WARN`.
+replaced, with a `WARN`. An existing object whose description changes this way without
+an explicit `description` gets a `WARN` too, and so does a shorttext longer than 60
+characters (the description field holds 60: shorten it, or every pull differs).
 
 `descriptionDe` (CLAS, INTF, DDLS) writes the German description into the XML and the
 `.po` file (only when the repo uses LXE translations with `DE`). When the English
