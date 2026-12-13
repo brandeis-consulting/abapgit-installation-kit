@@ -157,8 +157,9 @@ what happens, whether it is critical, reversible and transported.
    enter the destination and press **Load** again. On a system without abapGit user exit yet, create it first (same
    page).
 2. **Project – Root package (all below):** for a new installation, the root package you created. For an installed
-   project (update, repair, uninstall) the kit proposes the root it is installed below; you can also leave the
-   field empty, the run then finds that root itself. The run stops before anything is changed when the
+   project (update, repair, uninstall) the kit proposes the root it is installed below – the first package above
+   the project's own packages (when the repository packages differ, the one most of them are below); you can also
+   leave the field empty, the run then finds that root itself. The run stops before anything is changed when the
    root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), is local (`$...`)
    while a request is set (`ROOT_LOCAL`), or is itself a package of the project's descriptor – an entry of
    `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package
@@ -353,9 +354,10 @@ background job.
 ## See the installed projects
 
 At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this
-client: the last real installation per entry repository in the [run log](#read-the-run-log), without the ones a
-later uninstall removed completely and the ones whose root package is gone. A project of which an uninstall removed
-only some repositories stays in the list with the rest. Columns: project (the entry repository's name), state,
+client: the last real installation per entry repository in the [run log](#read-the-run-log), without the ones whose
+repositories the real uninstalls since then removed completely and the ones whose root package is gone. A project
+of which uninstalls removed only some repositories – in one run or in several – stays in the list with the rest.
+Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
 `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version` on branch `main` of the entry repository,
 also for a project installed with `P_BRANCH`; read once when the screen opens, about 5 seconds at most for all
@@ -380,11 +382,14 @@ real installation it is in the list.
 their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `GIT_DEST`, `REPOS`, `STAGE`,
 `TRKORR`, last run) – use it rather than your own SQL. What it does: it reads the rows of `ZAIK_RUN` with
 `TEST_RUN` empty, `RUN_MODE` `INSTALL` or `UNINSTALL` and an end time, per `REPO_URL` compared without case and
-without a trailing `/` or `.git`. The newest of these runs decides – a run that ended not green and has an item
-with `PRIO` 0 (a blocker stopped it) is skipped: the project counts as installed when that run is an installation,
-an uninstall that ended red, or an uninstall that left some of the installed repositories (compare `REPOS`). The
-settings come from the newest `INSTALL` run, branch and commit from the newest `INSTALL` run that recorded a
-commit; a project whose root package no longer exists is left out. To update one, call the kit with `SUBMIT` and
+without a trailing `/` or `.git`. The newest of these runs is the project's last run – a run that ended not green
+and has an item with `PRIO` 0 (a blocker stopped it before any change) is skipped. From there it goes back to the
+newest `INSTALL` run; a project without one is left out. Every `UNINSTALL` run in between counts, unless it ended
+red (`VERDICT` `R`) or a blocker stopped it: the repositories checked in its `REPOS` (`X`) are gone. Left are the
+repositories checked in the `REPOS` of the `INSTALL` run that no counted uninstall removed, and `REPOS` returns
+only these. When an uninstall counts, the project is left out if nothing is left, or if that uninstall or the
+installation has no `REPOS` (runs before kit 0.2). The settings come from that `INSTALL` run, branch and commit
+from the newest `INSTALL` run that recorded a commit; a project whose root package no longer exists is left out. To update one, call the kit with `SUBMIT` and
 these values.
 
 ## Uninstall
@@ -540,7 +545,9 @@ with GitHub when the screen opens (5 seconds at most), and again at F8:
 - **GitHub: 0.3.0 – update first** (or **changed – update first** for a newer state of the same version, with the
   branch when it is not `main`): the kit is outdated and the rest of the screen is locked – only **Update kit**
   works. It pulls the kit's repository `$ZAIK` and its tools (`KIT_UPDATE`) and starts the kit again on the new
-  version; a message says what happened (updated from X to Y, already up to date, or failed). If the update fails,
+  version. The kit's repository stays on the branch it is registered on in abapGit (else `main`); each other tool
+  is pulled from that branch where its repository has it, else from `main`. A message says what happened (updated
+  from X to Y, already up to date, or failed). If the update fails,
   the message names the reason and the screen stays locked; update by hand in abapGit (repository of package
   `$ZAIK`, Pull).
 
