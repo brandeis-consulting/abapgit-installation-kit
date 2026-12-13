@@ -87,6 +87,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
     "! Category of the blocker (row with prio 0) that stopped a run before any change; empty = none
     CLASS-METHODS blocker IMPORTING i_run_id TYPE sysuuid_x16 RETURNING VALUE(r) TYPE string.
+    "! The run unregistered at least one repository (UNINST_REPO done): an uninstall that removed something
+    CLASS-METHODS removed_repos IMPORTING i_run_id TYPE sysuuid_x16 RETURNING VALUE(r) TYPE abap_bool.
     "! Parent package of the package abapGit registered for the repository (URL lower case, without .git)
     CLASS-METHODS abapgit_root IMPORTING i_url_key TYPE string RETURNING VALUE(r) TYPE devclass.
   PRIVATE SECTION.
@@ -199,11 +201,11 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
           ls_inst = ls_run.
           EXIT.
         ENDIF.
-        " every real uninstall since that installation that did not end red removed its checked
-        " repositories - not only the newest (two partial uninstalls may remove all); a blocked one
-        " changed nothing
+        " every real uninstall since that installation that did not end red and really unregistered
+        " repositories removed its checked ones - not only the newest (two partial uninstalls may remove
+        " all); a blocked one, safe steps only or one whose repositories wait changed nothing of them
         CHECK ls_run-verdict <> 'R'.
-        CHECK ls_run-verdict = 'G' OR blocker( ls_run-run_id ) IS INITIAL.
+        CHECK ls_run-verdict = 'G' OR removed_repos( ls_run-run_id ) = abap_true.
         IF ls_run-repos IS INITIAL.
           lv_noflags = abap_true.
         ENDIF.
@@ -264,6 +266,18 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
                       blocked_mode = ls_blocked-run_mode
                       blocked_at   = ls_blocked-started_at ) TO rt.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD removed_repos.
+    CHECK available( ) = abap_true.
+    TRY.
+        SELECT SINGLE @abap_true FROM (c_item_tab)
+          WHERE run_id = @i_run_id AND category = 'UNINST_REPO' AND status = 'DONE'
+          INTO @r.
+      CATCH cx_sy_dynamic_osql_error.
+        CLEAR r.
+    ENDTRY.
   ENDMETHOD.
 
 

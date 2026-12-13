@@ -4116,8 +4116,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
                                  `excludes packages for newer releases. When abapGit refuses a package tree that mixes packages with ` &&
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
-                                 `in P_TRKORR; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L and DDDDLSRC ` &&
-                                 `like the kit's direct table changes, although it uses the CTS API) and registers again; PKG_RECORD creates them again ` &&
+                                 `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
+                                 `and DDDDLSRC like the kit's direct table changes) and registers again; PKG_RECORD creates them again ` &&
                                  `after the pull. Long-term: the package is synchronized with GitHub. Reversible: remove ` &&
                                  `the repository in abapGit (objects stay); deleted empty subpackages come back with PKG_RECORD.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
