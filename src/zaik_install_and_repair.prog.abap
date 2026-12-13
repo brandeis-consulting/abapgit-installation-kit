@@ -12684,12 +12684,15 @@ CLASS lcl_kit IMPLEMENTATION.
     READ TABLE mt_issues INTO DATA(ls_sum) WITH KEY category = 'SUMMARY'.
     IF sy-subrc = 0.
       DATA(lv_sum_index) = sy-tabix.
+      " warnings make a green result yellow, as in the flat list; the run log verdict stays G
+      DATA(lv_sum_icon) = COND salv_de_tree_image( WHEN ls_sum-status = c_green AND mv_warnings > 0 THEN c_yellow
+                                                    ELSE ls_sum-status ).
       TRY.
           DATA(lo_sum) = lo_nodes->add_node( related_node   = ''
                                              relationship   = cl_gui_column_tree=>relat_last_child
                                              data_row       = VALUE ty_tree_row( )
-                                             collapsed_icon = CONV #( ls_sum-status )
-                                             expanded_icon  = CONV #( ls_sum-status )
+                                             collapsed_icon = lv_sum_icon
+                                             expanded_icon  = lv_sum_icon
                                              text           = CONV #( |Result: { ls_sum-info }| ) ).
           INSERT VALUE #( node_key = lo_sum->get_key( ) index = lv_sum_index ) INTO TABLE mt_node_ref.
         CATCH cx_salv_msg.
