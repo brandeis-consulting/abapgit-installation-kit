@@ -218,7 +218,8 @@ what happens, whether it is critical, reversible and transported.
    pulls, activation, launchpad content and SU24 values all go into it, so a transport landscape gets the same
    state. Not in a request: the direct table changes (see
    [Authorizations](#authorizations-of-the-installing-user)), deleted jobs and logs, the business catalog, the user
-   assignment and the cleanup of the whole system's gateway cache (below, after the critical steps). A real run
+   assignment, the cleanup of the whole system's gateway cache (below, after the critical steps) and what an init
+   class (`REPO_INITCLASS`) changes, unless the class records it itself. A real run
    without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
    packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
    a local `$` package records none), and a test run without a request warns with `NO_REQUEST` and names the
@@ -516,7 +517,9 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
-  The kit offers the step only when the class is a class of the repository's package tree that implements
+  A click on its row in a **test run's** result runs the class as it is in the system now, before any pull, and
+  checks only that it implements `IF_OO_ADT_CLASSRUN` – run init classes only from a real run's result. In a real
+  run, the kit offers the step only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
   complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
   or "does not implement …" is an error of the project – report it there; a package that another abapGit

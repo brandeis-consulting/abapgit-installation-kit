@@ -25,7 +25,7 @@ the standalone version alone the kit stops with "abapGit developer version missi
 3. **Start `ZAIK_INSTALL_AND_REPAIR`:** entry repository (e.g. `https://github.com/brandeis-consulting/abap-prc`),
    **Load**, your root package, your workbench request, F8. The test run changes nothing except its run log and
    lists every step.
-4. **Run it:** read the critical steps of the test run (its summary names them, e.g. `1 CRITICAL: pull and
+4. **Run it:** read the critical steps of the test run (its verdict, the node **Result**, names them, e.g. `1 CRITICAL: pull and
    overwrite`; a double-click on a row shows the step and its risk). If you agree, choose
    **Run all steps – including critical ones**, F8 again; otherwise choose **Run safe steps** and click **Action (click)** of the critical
    rows you want. Green = installed; yellow = read the node **Result** – a warning (under **Notes**), or steps that still wait
