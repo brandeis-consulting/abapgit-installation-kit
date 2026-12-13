@@ -2479,7 +2479,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `it for a new installation (F4); a re-run, repair or uninstall proposes the first package above the ` &&
                   `project's own packages (those the descriptor names). The descriptor names no root. The kit never creates or changes it; it ` &&
                   `must exist and may not be local ($) when a request is set; for an installation it may not be held ` &&
-                  `in abapGit for another repository (REPO_FOREIGN). ` &&
+                  `in abapGit for another repository, nor one abapGit cannot answer for (REPO_FOREIGN). ` &&
                   `An installed project below another ` &&
                   `root is reported (warning ROOT_PARENTS); moving its packages (PKG_REPARENT) is CRITICAL and needs ` &&
                   `a go. The packages of the descriptor are created below it; the leftover checks also look at ` &&
@@ -4080,7 +4080,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
                                  `Also an error, stopping the run before any change: an installation whose root package (P_ALL) ` &&
-                                 `abapGit holds for another repository, or whose package for ` &&
+                                 `abapGit holds for another repository or cannot answer for - choose another root, or ` &&
+                                 `run again when abapGit answers; an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
                                  `received namespace or below such a package - choose another package or move it (SE21) - ` &&
                                  `or that abapGit could not answer for - run again; ` &&
