@@ -9202,7 +9202,8 @@ CLASS lcl_kit IMPLEMENTATION.
              i_error = abap_true
              i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, which is not the | &&
                       |project's (received namespace or another abapGit repository) and would be deleted with it - | &&
-                      |nothing is uninstalled. Move it out of { ls_check-package } first (SE21), then run again| ).
+                      |nothing is uninstalled. Move it out of { ls_check-package } first (SE21), then run again. If | &&
+                      |abapGit could not say who holds it (REPO_FOREIGN error row), just run again| ).
         lv_blocked = abap_true.
         CONTINUE.
       ENDIF.
@@ -9300,7 +9301,7 @@ CLASS lcl_kit IMPLEMENTATION.
                i_error = abap_true
                i_info = |Below { lv_tree_pkg } lies { lv_child }, which is not the project's (received namespace or | &&
                         |another abapGit repository) - nothing is uninstalled. Move it out of { lv_tree_pkg } first | &&
-                        |(SE21), then run again| ).
+                        |(SE21), then run again. If abapGit could not say who holds it, just run again| ).
           lv_blocked = abap_true.
         ENDLOOP.
       ENDLOOP.
