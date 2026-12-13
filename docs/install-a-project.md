@@ -348,6 +348,21 @@ background job. The result of an older run of a project: click its cell **Last r
 
 ## Read the result
 
+On the screen the result is a tree; a background job (spool) shows the same rows as a flat list. The verdict is
+in the window title and, with the run details, in the lower part when the result opens. The tree has up to four
+groups, each with one node per repository or package and its rows below:
+
+- **Stops and errors** – what failed or stopped the run (open).
+- **Steps of this run** (test run: **Steps that would run**, uninstall test run: **Would be removed**) – the steps
+  and their state (open).
+- **Notes** – hints and warnings (closed).
+- **In place** – what is already as wanted (closed). When a stop (priority 0) ended the run before the rest was
+  checked, this group is **Not checked – the run stopped before** and its rows say `not checked`.
+
+Double-click a row for its details below; double-click a group or repository node for all its rows. A click in
+the column **Action (click)** runs that step, as in the list. When a run has exactly one warning, the verdict
+names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
+
 - **First row** `PLAN_WHAT`: what the run installs or deletes, in one line – e.g. "Would install: repository Core,
   repository Tools, catalog ZABAP_PROCESSING_CENTER, launchpad app "Processing Center"", or for an uninstall
   "Would delete: 600 objects of Core, …, role ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows
@@ -367,7 +382,8 @@ background job. The result of an older run of a project: click its cell **Last r
 - **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
   then what is in place – repositories, apps, job catalogs, catalog, authorizations, launchpad –, unit tests, ATC
   and translations; then rows about the kit itself (`KIT_*`); the run details last.
-- **Short list:** three or more rows of one topic that are all fine show as one row – click it for the full list.
+- **Short list (background list only):** three or more rows of one topic that are all fine show as one row – click
+  it for the full list.
   Translation files that were not imported are one row with the count per repository. Rows with something to do
   or to read always show on their own.
 - **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
