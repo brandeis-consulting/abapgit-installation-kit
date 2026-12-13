@@ -1003,7 +1003,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`, or the run that installed or uninstalled a referenced project) |
 | `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori level, test run |
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
-| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow in the flat list |
+| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow on the screen (node **Result**, flat list) |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
 | `BRANCH`, `COMMIT_SHA` | branch and commit of the entry repository the descriptor was read from; `BRANCH` keeps 60 characters (`P_BRANCH` takes 100), a longer name is cut here and in **Installed projects** |
