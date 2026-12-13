@@ -337,7 +337,8 @@ background job.
   treats that package as not the project's for that run – the row then says abapGit could not say who holds it:
   an installation skips it like a held package, so a passing abapGit error can make it skip a repository. An
   uninstall stops before any change instead when it is a selected repository's package, or, when the whole
-  project goes, an existing `fioriAuthContent` package or entry of `packages` (error `REPO_FOREIGN`, referenced
+  project goes, an existing `fioriAuthContent` package or entry of `packages` that the kit does not keep anyway,
+  or a package above it up to the root (error `REPO_FOREIGN`, referenced
   projects included, see [Uninstall](#uninstall)); an unselected repository counts as installed, so the
   uninstall is partial. Run again once abapGit answers. An entry of `packages` held so is not created or moved
   either (no `PKG_PARENT`, no `PKG_REPARENT`). A `fioriAuthContent` package (`P_FAC`, `P_FACNAC`) receives the
@@ -346,7 +347,7 @@ background job.
   that is not the project's own, or lies below a package that is either of these, an installation stops before
   any change, the test run too (error `REPO_FOREIGN`, the row names the reason). Choose another package
   (`P_FAC`, `P_FACNAC`) or move it (SE21), then run again; if abapGit could not say who holds it, just run
-  again. An entry of `packages` that is not a repository package and lies below a package held so, or
+  again. The same holds for the root package (`P_ALL`) in every run, installation and uninstall alike. An entry of `packages` that is not a repository package and lies below a package held so, or
   below one in a namespace this system only receives that is not the project's own – in the system, or by its
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
   project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
