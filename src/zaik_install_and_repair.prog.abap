@@ -8270,7 +8270,8 @@ CLASS lcl_kit IMPLEMENTATION.
           RETURN.
         ENDIF.
       ENDIF.
-      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @lt_recording.
+      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
+        INTO TABLE @lt_recording.
       lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
                  |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
                  |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
