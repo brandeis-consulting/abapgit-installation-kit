@@ -26,10 +26,10 @@ the standalone version alone the kit stops with "abapGit developer version missi
    **Load**, your root package, your workbench request, F8. The test run changes nothing except its run log and
    lists every step.
 4. **Run it:** read the critical steps of the test run (its summary names them, e.g. `1 CRITICAL: pull and
-   overwrite`; a click on a row shows the step and its risk). If you agree, choose
-   **Run all steps – including critical ones**, F8 again; otherwise choose **Run safe steps** and click the critical
-   rows you want. Green = installed; yellow = read the yellow rows – a warning, or steps that still wait for your
-   go.
+   overwrite`; a double-click on a row shows the step and its risk). If you agree, choose
+   **Run all steps – including critical ones**, F8 again; otherwise choose **Run safe steps** and click **Action (click)** of the critical
+   rows you want. Green = installed; yellow = read the node **Result** – a warning (under **Notes**), or steps that still wait
+   for your go.
 
 Details: [Install a project](docs/install-a-project.md). Your own project:
 [Make your project installable](docs/make-your-project-installable.md).

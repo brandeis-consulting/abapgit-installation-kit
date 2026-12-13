@@ -83,8 +83,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 
 **Screen and result**
 * The result on the screen is a tree: the verdict (node **Result**), stops and errors, the steps of the run, notes
-  and what is in place, each by repository; steps and stops open, the rest closed. After a stop the rest says
-  `not checked`. A background job keeps the flat list. Texts of the result point to the details of a step and the
+  and what is in place, each by repository; steps and stops open, the rest closed. After a stop the group of what is in
+  place becomes **Not checked – the run stopped before** (state `not checked`). A background job keeps the flat list. Texts of the result point to the details of a step and the
   column **Action (click)** instead of the column `EXPLAIN` and red rows
 + **Installed projects:** a click on **Last real run** opens the result of exactly that run, for reading
 * A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`); the

@@ -278,7 +278,9 @@ reported, not repaired: release that request yourself.
 clears the gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models and proxies, not only the
 project's) and recalculates the UI5 app index of the project's apps (`/UI5/APP_INDEX_CALCULATE`), row `GW_CACHE`.
 No objects change and nothing is transported; the first service calls of other applications afterwards are
-slower.
+slower. After a launchpad change the same holds for the launchpad caches (`LP_CACHE`; with the authorization
+globally, all users in all clients). Init classes of the project (`REPO_INITCLASS`) are not of this kind: they are
+critical steps.
 
 **Check that it worked:**
 
@@ -303,9 +305,10 @@ demo project that builds on the ABAP Processing Center). The test run shows it a
 and lists the other project's test run in the run log as a child run (`PARENT_ID` = your run). With its go – a
 click in the column **Action (click)** or **Run all steps** – the kit installs or updates that project in its own run:
 without dialog and
-**with all its steps, the critical ones included** (and its init classes, unless **Run init classes** is off), from
+**with all its steps, the critical ones included**, from
 the branch the descriptor names for it (or `P_BRANCH` where
-that project has it), below the root package it is installed in, else below yours, recorded in your request. Read
+that project has it), below the root package it is installed in, else below yours, recorded in your request (its init classes run too, unless **Run init classes** is
+off – what an init class changes is not in your request). Read
 the child's test run before you give the go. The child run runs inside your run and is not stopped by
 `KIT_RUNNING`. It installs only the required repositories of that project, at the Fiori level **Developer**: its
 optional repositories, role and role assignment need a run of their own with its entry repository. A reference
@@ -528,8 +531,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   those of your user and `P_USER` when you lack the authorization for the global report (`S_PB_CHIP`, `CHIP_NAME`
   `X-SAP-UI2*`, `ACTVT` `06`). The global clearing affects all users in all clients: their next launchpad start is slower; the UI5 resources
   are reloaded for all users in either case. A
-  clearing that was only partial or failed, or an older app deployer, gives a warning row (in the tree under
-  **Notes**): run transaction `/UI2/INVAL_CACHES` or have an administrator run it.
+  clearing that was only partial or failed, or an older app deployer (then [update the kit](#update-the-kit)), gives a warning row (in the
+  tree under **Notes**): run transaction `/UI2/INVAL_CACHES` or have an administrator run it.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
   a pull of one can break the tests of another that uses it – and ATC of the repositories selected for the run. ATC
   uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot
