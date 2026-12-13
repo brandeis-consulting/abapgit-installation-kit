@@ -313,8 +313,8 @@ click in the column **Action (click)** or **Run all steps** – the kit installs
 without dialog and
 **with all its steps, the critical ones included**, from
 the branch the descriptor names for it (or `P_BRANCH` where
-that project has it), below the root package it is installed in, else below yours, recorded in your request (its init classes too, by the rules under [Read the result](#read-the-result), unless **Run init classes** is
-off – what an init class changes is in a request only if the class records it there). Read
+that project has it), below the root package it is installed in, else below yours, recorded in your request. Its init classes run too, by the rules under [Read the result](#read-the-result), unless
+**Run init classes** is off; what they change is in a request only if the class records it there. Read
 the child's test run before you give the go. The child run runs inside your run and is not stopped by
 `KIT_RUNNING`. It installs only the required repositories of that project, at the Fiori level **Developer**: its
 optional repositories, role and role assignment need a run of their own with its entry repository. A reference
@@ -522,7 +522,9 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   result of a real run; with **Run safe steps** it waits for your go. When other steps of the run are still
   open or failed (e.g. `REF_PROJECT` waiting for its go), the class waits for them (with **Run all steps**: red,
   `Not run - other steps …`): run or repeat them by a click, then click **Action (click)** of the init class row
-  in the same result – or start a new real run. When the pull or takeover of its own repository is still open,
+  in the same result – or start a new real run. Every other open or failed step of the run blocks the class,
+  also in a new real run and with `S_GO` `REPO_INITCLASS`: a step you choose not to run keeps the init class
+  from running. When the pull or takeover of its own repository is still open,
   the row is a warning without a click: complete the repository, then start a new real run. A test run names the class as a step, without checking it; a
   click in the column **Action (click)** of its row in a test run's result shows a hint and runs nothing (a click
   on `REF_PROJECT` there starts a real run of the referenced project with all its steps – its init classes run too,
@@ -941,7 +943,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_TEST` | Test run | Changes nothing except the run log (default) |
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
-| `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
+| `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ`; `REPO_INITCLASS` also runs an init class that is not needed (not passed to the runs of referenced projects) |
 | `P_INIT` | Run init classes | Default on: a real run that installs, pulls or takes over a repository – and every later real run until its class has run successfully since then – offers its init class (`initClass`) after the pulls as a critical step (`REPO_INITCLASS`: it runs with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
