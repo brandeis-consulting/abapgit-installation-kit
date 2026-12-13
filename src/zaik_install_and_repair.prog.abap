@@ -992,6 +992,8 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
+    "! Root package held by another abapGit repository, in a received namespace or below such a package
+    METHODS check_root_foreign.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
     METHODS find_role_request.
@@ -3644,25 +3646,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " Prio 0 - precondition: root package exists with rootLanguageVersion of the descriptor (+ abapGit)
     check_root( ).
-    " the root package takes the project's packages (and loses them in an uninstall): a root that is not
-    " the project's stops every run before any change
-    IF p_all IS NOT INITIAL.
-      DATA(lv_root_why) = COND string(
-        " a child run (reference) below its parent's root: the parent's namespace is its root's, not foreign
-        WHEN p_parent IS INITIAL AND foreign_namespace( p_all ) IS NOT INITIAL
-          THEN |in the received namespace { foreign_namespace( p_all ) }|
-        WHEN repo_foreign( p_all ) IS NOT INITIAL THEN repo_foreign( p_all )
-        " (the parent run checked what lies above its root)
-        WHEN p_parent IS INITIAL AND foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
-                                                     `received namespace, or abapGit could not say)` ).
-      IF lv_root_why IS NOT INITIAL.
-        add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
-             i_error = abap_true
-             i_info = |Root package { p_all } is not known to be the project's ({ lv_root_why }) - nothing is | &&
-                      |changed. Choose another root package (P_ALL) or move it (SE21); if abapGit could not say who | &&
-                      |holds it, just run again| ).
-      ENDIF.
-    ENDIF.
+    check_root_foreign( ).
     " the packages for Fiori and authorization content receive the project's content (packages, catalogs,
     " apps, moved objects): one that is not the project's stops an installation before any change
     IF p_uninst = abap_false.
@@ -9158,6 +9142,7 @@ CLASS lcl_kit IMPLEMENTATION.
     find_kit( ).
     " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
     find_role_request( ).
+    check_root_foreign( ).
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
     ENDIF.
@@ -9936,6 +9921,30 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     r = |{ ls_ref-name }: { lv_text }|.
+  ENDMETHOD.
+
+
+  METHOD check_root_foreign.
+    " the root package takes the project's packages (and loses them in an uninstall): a root that is not
+    " the project's stops every run - installation, update, repair and uninstall - before any change
+    IF p_all IS NOT INITIAL.
+      DATA(lv_root_why) = COND string(
+        " a child run (reference) below its parent's root: the parent's namespace is its root's, not foreign
+        WHEN p_parent IS INITIAL AND foreign_namespace( p_all ) IS NOT INITIAL
+          THEN |in the received namespace { foreign_namespace( p_all ) }|
+        WHEN repo_foreign( p_all ) IS NOT INITIAL THEN repo_foreign( p_all )
+        " (the parent run checked what lies above its root)
+        WHEN p_parent IS INITIAL AND foreign_above( p_all ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
+                                                     `received namespace, or abapGit could not say)` ).
+      IF lv_root_why IS NOT INITIAL.
+        add( i_prio = 0 i_kind = COND #( WHEN p_uninst = abap_true THEN c_uninst ELSE c_struct ) i_category = 'REPO_FOREIGN'
+             i_object = 'DEVC' i_name = CONV #( p_all )
+             i_error = abap_true
+             i_info = |Root package { p_all } is not known to be the project's ({ lv_root_why }) - nothing is | &&
+                      |changed. Choose another root package (P_ALL) or move it (SE21); if abapGit could not say who | &&
+                      |holds it, just run again| ).
+      ENDIF.
+    ENDIF.
   ENDMETHOD.
 
 
