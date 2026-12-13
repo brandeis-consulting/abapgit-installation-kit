@@ -222,7 +222,8 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
 change recording that block abapGit's registration of a repository (`REPO_MISSING`, created again after the pull;
-never one in a namespace this system only receives or one another abapGit repository holds),
+never one that is, or has below it, a package in a namespace this system only receives, one another abapGit
+repository holds or one abapGit cannot say who holds),
 and install a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers
