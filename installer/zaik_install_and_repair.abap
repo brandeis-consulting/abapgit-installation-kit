@@ -7650,10 +7650,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD init_class_pending.
-    " the last real installation run that changed the repository (pull, takeover, registration done) -
-    " a click in its result is saved into the same run - against the last one whose init class was DONE
+    " the last installation run that changed the repository (pull, takeover, registration DONE) - also a
+    " test run: there a step is DONE only by a click, saved into that run - against the last DONE init class
     SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
-      WHERE r~test_run = @abap_false AND r~run_mode = 'INSTALL' AND i~obj_name = @i_package AND i~status = 'DONE'
+      WHERE r~run_mode = 'INSTALL' AND i~obj_name = @i_package AND i~status = 'DONE'
         AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER' OR i~category = 'REPO_MISSING' )
       INTO @DATA(lv_changed).
     SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
