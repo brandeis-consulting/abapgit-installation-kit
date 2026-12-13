@@ -40,8 +40,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   in a namespace this system only receives, held by another abapGit repository or one abapGit cannot say who
   holds), nothing is deleted: the row names the subpackages that must stay and asks you to align the change
   recording (SE21). Without `S_TABU_DIS` nothing is deleted either and the row says so (or align the change
-  recording). When a deletion fails, there is no retry: the row gives the first failure and
-  any subpackages already deleted. If the registration still fails
+  recording). When a deletion fails, there is no retry: the row asks you to align the change
+  recording (SE21), names the subpackages that were deleted (take them out of the open request, SE01) and ends
+  with the first failure. If the registration still fails
   after the deletion, the row names the deleted subpackages and asks
   you to align the change recording (SE21) or take their names out of the open request (SE01). When no subpackage
   records changes: give the repository package, its subpackages and the root the same change recording (SE21).
@@ -57,7 +58,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   only receives or held by another abapGit repository stops the uninstall, `REPO_NAMESPACE`). The root, objects
   directly in it and other packages below the root stay
 ! A root package that is, or lies below, a package of the descriptor (an entry of `packages`, a repository package
-  or a `fioriAuthContent` package) stops every installation, update, repair and uninstall, the test run too, before
+  or a `fioriAuthContent` package) or the run's `P_FAC`/`P_FACNAC` stops every installation, update, repair and uninstall, the test run too, before
   anything is changed (`ROOT_IN_DESC`): give the package above the project's packages as root, or for a re-run,
   repair or uninstall leave the field empty (the kit then finds the root);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
