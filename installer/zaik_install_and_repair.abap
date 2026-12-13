@@ -2029,7 +2029,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_run_id IS NOT INITIAL.
       lr_run = VALUE #( ( sign = 'I' option = 'EQ' low = i_run_id ) ).
     ENDIF.
-    SELECT run_id, started_at, finished_at, summary, errors, warnings, open_steps, test_run, run_mode, repo_url
+    SELECT run_id, started_at, finished_at, summary, verdict, errors, warnings, open_steps, test_run, run_mode, repo_url
       FROM zaik_run
       WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
@@ -2051,7 +2051,19 @@ CLASS lcl_kit IMPLEMENTATION.
     SELECT * FROM zaik_run_item WHERE run_id = @ls_run-run_id ORDER BY line_no INTO TABLE @DATA(lt_items).
     DATA(lo_list) = NEW lcl_kit( ).
     LOOP AT lt_items INTO DATA(ls_item).
-      APPEND VALUE #( prio = ls_item-prio status = ls_item-status kind = ls_item-kind category = ls_item-category
+      " the run log keeps the status as a word (STATUS_TEXT): back to the icon the list and the tree compare
+      DATA(lv_status) = SWITCH char4( ls_item-status
+                                      WHEN `DONE`    THEN c_done
+                                      WHEN `TESTED`  THEN c_tested
+                                      WHEN `ERROR`   THEN c_failed
+                                      WHEN `HINT`    THEN c_hint
+                                      WHEN `OK`      THEN c_ok
+                                      WHEN `WARNING` THEN c_warn
+                                      WHEN `SUMMARY` THEN SWITCH #( ls_run-verdict WHEN 'R' THEN c_red
+                                                                                   WHEN 'Y' THEN c_yellow
+                                                                                   ELSE c_green )
+                                      ELSE c_open ).
+      APPEND VALUE #( prio = ls_item-prio status = lv_status kind = ls_item-kind category = ls_item-category
                       object = ls_item-object obj_name = ls_item-obj_name devclass = ls_item-devclass
                       info = ls_item-info action = ls_item-action result = ls_item-result_text risk = ls_item-risk
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
