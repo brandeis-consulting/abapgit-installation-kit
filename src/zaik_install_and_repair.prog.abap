@@ -1921,7 +1921,9 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
       DATA(lv_at) = sy-tabix - 1.
       CHECK lv_at < 8.
-      IF repo_foreign( ls_repo-package ) IS NOT INITIAL OR foreign_namespace( ls_repo-package ) IS NOT INITIAL.
+      " (abapGit could not say who holds it: not known to be gone - stays as it was chosen)
+      IF ( repo_foreign( ls_repo-package ) IS NOT INITIAL AND NOT repo_foreign( ls_repo-package ) CS `abapGit could not say` )
+         OR foreign_namespace( ls_repo-package ) IS NOT INITIAL.
         r+lv_at(1) = 'X'.
       ENDIF.
     ENDLOOP.
