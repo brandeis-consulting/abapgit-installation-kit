@@ -83,12 +83,14 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
                               RETURNING VALUE(r) TYPE i.
     "! The projects installed with the kit in this client, newest first: per entry repository
     "! the last real installation, without projects whose repositories the real uninstalls since then
-    "! removed altogether (only uninstalls with verdict G and no warning count; the installation is the newest
+    "! removed altogether (only uninstalls with verdict G and no row UNINST_JOB_RUN or REPO_FOREIGN count; the installation is the newest
     "! INSTALL a blocker did not stop) or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
     "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
     CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
     "! Category of the blocker (row with prio 0) that stopped a run before any change; empty = none
     CLASS-METHODS blocker IMPORTING i_run_id TYPE sysuuid_x16 RETURNING VALUE(r) TYPE string.
+    "! An uninstall row says a checked repository stayed (UNINST_JOB_RUN, REPO_FOREIGN)
+    CLASS-METHODS repo_stayed IMPORTING i_run_id TYPE sysuuid_x16 RETURNING VALUE(r) TYPE abap_bool.
     "! Parent package of the package abapGit registered for the repository (URL lower case, without .git)
     CLASS-METHODS abapgit_root IMPORTING i_url_key TYPE string RETURNING VALUE(r) TYPE devclass.
   PRIVATE SECTION.
@@ -206,8 +208,10 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         " newest (two partial uninstalls may remove all). One that did not end green may have removed
         " only some or none (safe steps only, repositories waiting): the run log keeps no per-repository
         " result, so it removes nothing from the list - listed too long is safe, too short is not. A
-        " warning counts as not green here (a repository that waits for a job is a warning)
-        CHECK ls_run-run_mode = 'UNINSTALL' AND ls_run-verdict = 'G' AND ls_run-warnings = 0.
+        " green one with a warning that a repository stayed (a job runs its code, held by another
+        " abapGit repository) does not count either; other warnings (e.g. a reference kept) do not
+        " mean a checked repository stayed
+        CHECK ls_run-run_mode = 'UNINSTALL' AND ls_run-verdict = 'G' AND repo_stayed( ls_run-run_id ) = abap_false.
         IF ls_run-repos IS INITIAL.
           lv_noflags = abap_true.
         ENDIF.
@@ -269,6 +273,18 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
                       blocked_mode = ls_blocked-run_mode
                       blocked_at   = ls_blocked-started_at ) TO rt.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD repo_stayed.
+    CHECK available( ) = abap_true.
+    TRY.
+        SELECT SINGLE @abap_true FROM (c_item_tab)
+          WHERE run_id = @i_run_id AND ( category = 'UNINST_JOB_RUN' OR category = 'REPO_FOREIGN' )
+          INTO @r.
+      CATCH cx_sy_dynamic_osql_error.
+        CLEAR r.
+    ENDTRY.
   ENDMETHOD.
 
 

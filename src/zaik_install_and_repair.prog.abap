@@ -88,7 +88,8 @@
 *&  NO_UNINSTALL  uninstall requested, but the descriptor says
 *&                uninstallable false: stop, nothing changed
 *&  ROOT_MISSING  root package P_ALL does not exist (the customer creates
-*&                it as ABAP for Cloud Development; new packages take its
+*&                it with the descriptor's rootLanguageVersion; new
+*&                packages take its
 *&                software component and transport layer)
 *&  ROOT_LOCAL    root package P_ALL is local ($...) but P_TRKORR is set:
 *&                stop (the root is selectable)
@@ -2561,7 +2562,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `no other installed project names its entry repository in its repositories or references ` &&
                   `(installed: in the run log and a repository package of its descriptor exists, also after a ` &&
                   `partial uninstall; a descriptor that cannot be read, e.g. of a private project, counts as naming ` &&
-                  `it while that project's last real run was an installation). A reference stays (row UNINST_REFKEPT) ` &&
+                  `it while that project is in the installed projects). A reference stays (row UNINST_REFKEPT) ` &&
                   `when it is used elsewhere, its descriptor says uninstallable false, or the user lacks S_DEVELOP ` &&
                   `for its root package. The test run plans it (row UNINST_REF). Default off: references stay installed.`.
         lv_critical = `Yes - UNINST_REF is CRITICAL: the go runs every uninstall step of the other project.`.
@@ -4262,8 +4263,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_AUTH'      THEN `Warning (uninstall): these authorization objects of the repository stay because a ` &&
                                  `role or SU24 values outside the repositories use them - deleting them would break those ` &&
                                  `roles. They go with the next uninstall once the roles no longer use them (PFCG; the ` &&
-                                 `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over. As a warning it keeps ` &&
-                                 `the project in the installed projects until an uninstall ends all fine.`
+                                 `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
       WHEN 'ROLE_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
                                  `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), authorizations from the SU24 ` &&
@@ -9474,8 +9474,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                              ELSE CONV string( ls_project-branch ) )
                                 IMPORTING es = DATA(ls_desc) e_error = DATA(lv_error) ).
       " a descriptor that cannot be read may name it: the reference stays (never removed on a guess)
-      " (a project whose last real run was an uninstall: not counted then)
-      DATA(lv_named) = xsdbool( lv_error IS NOT INITIAL AND ls_project-last_mode = 'INSTALL' ).
+      " (as long as the project is in the installed projects: only a clean uninstall takes it off)
+      DATA(lv_named) = xsdbool( lv_error IS NOT INITIAL ).
       IF lv_error IS INITIAL.
         DATA(lv_project_installed) = abap_false.
         LOOP AT ls_desc-repositories INTO DATA(ls_own) WHERE package IS NOT INITIAL.
