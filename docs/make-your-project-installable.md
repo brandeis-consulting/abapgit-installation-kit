@@ -63,7 +63,8 @@ Example: the descriptor of the
 - **Parents:** a package of the descriptor found without parent is moved below its parent (`PKG_PARENT`); one
   below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package, an entry of
   `packages` or a `fioriAuthContent` package that abapGit holds for another repository (or as an offline
-  repository) is never created or moved (`REPO_FOREIGN`). An existing package in a namespace the system only
+  repository) is never created or moved (`REPO_FOREIGN`); with a `fioriAuthContent` package held so, `FIORI_AUTH`
+  moves no content at all. An existing package in a namespace the system only
   receives (role C in `TRNSPACE`, e.g. `/DMO/FLIGHT`) that is not your project's own is never moved either – but
   when it is a repository package and abapGit holds it for no repository, the installation registers your
   repository on it and pulls into it; objects the pull would overwrite or move from other packages need the user's
@@ -139,9 +140,9 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   and with a raw descriptor URL or `P_DESC` no such namespace is your project's own): both stay as they are. The
   same holds for an entry of `packages` or a `fioriAuthContent` package held so or in such a namespace (e.g.
   `/DMO/FLIGHT`), and for such a package below them with every package below it: an uninstall of your project
-  never deletes them. A repository whose package has such a subpackage is not uninstalled (error
-  `REPO_NAMESPACE`) until the user moves the subpackage out (SE21): keep packages that are not yours out of your
-  repository packages.
+  never deletes them. When a selected repository's package has such a subpackage, the uninstall deletes nothing at
+  all (error `REPO_NAMESPACE`) until the user moves the subpackage out (SE21): keep packages that are not yours out
+  of your repository packages.
 
 ## Installation descriptor reference
 

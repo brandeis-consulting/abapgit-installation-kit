@@ -34,7 +34,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
   (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`), registers the repository and
-  creates them again after it (`PKG_RECORD`). When it cannot delete them (a subpackage with objects, or no
+  creates them again after it (`PKG_RECORD`). It never deletes one in a namespace this system only receives or one
+  another abapGit repository holds. When it cannot delete them (a subpackage with objects, such a package, or no
   `S_TABU_DIS`), the registration fails and the row names the packages with change recording and the remedy: delete
   the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
   again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
@@ -74,10 +75,13 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   asks abapGit this for every package, not only for repository packages: an entry of `packages`, a
   `fioriAuthContent` package or a subpackage that abapGit holds for a repository other than the descriptor's
   repository for that package, or as an offline repository, is someone else's – an entry of `packages` or a
-  `fioriAuthContent` package held so is never created or moved, and no package held so, nor any package below it,
+  `fioriAuthContent` package held so is never created or moved (with a `fioriAuthContent` package held so,
+  `FIORI_AUTH` moves no content at all), and no package held so, nor any package below it,
   gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. `PKG_OBSOLETE` does not list an empty
   package with a package below it that another abapGit repository holds or that is in a namespace this system only
-  receives (was: deleted with it)
+  receives (was: deleted with it). When abapGit cannot answer for a package (an error), the kit treats it as not
+  the project's for that run (`REPO_FOREIGN`: not pulled, not registered, not deleted): a passing abapGit error can
+  make a run skip a repository
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
@@ -128,10 +132,12 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   not name it; left unchecked, it does not make the uninstall partial (like a `REPO_FOREIGN` one). An entry of
   `packages` in such a namespace (e.g. `/DMO/FLIGHT`) stays too, and so does a subpackage of the project's
   packages in such a namespace or held by another abapGit repository, with every package below it: the project's
-  root content never takes them, in no round. A repository whose package has such a subpackage is not uninstalled,
-  since abapGit's purge would delete the subpackage with it: error `REPO_NAMESPACE` names the subpackage (also
-  when another abapGit repository holds it); move it out of the repository package (SE21) and run again. A kept repository (`REPO_FOREIGN`, `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`,
-  `UNINST_ROUTE`, `UNINST_USED`, `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
+  root content never takes them, in no round. When a selected repository's package has such a subpackage, the
+  uninstall deletes nothing at all, since abapGit's purge and the root content would delete the subpackage with
+  it: error `REPO_NAMESPACE` names the subpackage (also when another abapGit repository holds it); move it out of
+  the repository package (SE21) and run again. A repository whose own package the kit keeps (`REPO_FOREIGN`,
+  `REPO_NAMESPACE`) runs no uninstall blocker check (`UNINST_LOCKED`, `UNINST_ROUTE`, `UNINST_USED`,
+  `UNINST_COLLECT`). `P_UNREF` takes a reference as installed only through a
   repository package outside such a namespace
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
