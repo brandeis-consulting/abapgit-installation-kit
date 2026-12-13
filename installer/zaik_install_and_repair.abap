@@ -7645,7 +7645,8 @@ CLASS lcl_kit IMPLEMENTATION.
     r = xsdbool( i_forced = abap_true OR i_pending = abap_true
               OR line_exists( it_issues[ category = 'REPO_PULL'     obj_name = lv_package ] )
               OR line_exists( it_issues[ category = 'REPO_TAKEOVER' obj_name = lv_package ] )
-              OR line_exists( it_issues[ category = 'REPO_MISSING'  obj_name = lv_package ] ) ).
+              OR line_exists( it_issues[ category = 'REPO_MISSING'  obj_name = lv_package ] )
+              OR line_exists( it_issues[ category = 'REPO_BRANCH'   obj_name = lv_package ] ) ).
   ENDMETHOD.
 
 
@@ -7654,7 +7655,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " test run: there a step is DONE only by a click, saved into that run - against the last DONE init class
     SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
       WHERE r~run_mode = 'INSTALL' AND i~obj_name = @i_package AND i~status = 'DONE'
-        AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER' OR i~category = 'REPO_MISSING' )
+        AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER' OR i~category = 'REPO_MISSING'
+              OR i~category = 'REPO_BRANCH' )
       INTO @DATA(lv_changed).
     SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
       WHERE r~test_run = @abap_false AND r~run_mode = 'INSTALL' AND i~obj_name = @i_class AND i~status = 'DONE'
@@ -7675,23 +7677,35 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD init_class_gate.
+    " order: foreign, stop, open steps (the row stays a step), repository not complete, own class - a
+    " class that only comes with an open step (e.g. a branch switch waiting for its go) is not judged yet
     CLEAR: e_reason, e_level.
     IF repo_foreign( i_package ) IS NOT INITIAL.
       e_reason = |package { i_package } belongs to another repository (REPO_FOREIGN)|.
       e_level  = 'I'.
       RETURN.
     ENDIF.
-    " the repository is complete: same gate as the checks after the installation
-    LOOP AT mt_issues TRANSPORTING NO FIELDS
-         WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING' )
-           AND obj_name = CONV sobj_name( i_package ) AND status <> c_done.
-      e_reason = `the repository is not complete yet`.
-      EXIT.
-    ENDLOOP.
     " a stop of the run (not another run's lock)
     LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE prio = 0 AND category <> 'KIT_RUNNING' AND category <> 'SUMMARY'
                                               AND status <> c_done AND status <> c_ok.
       e_reason = `the run stopped before`.
+      e_level  = 'W'.
+      RETURN.
+    ENDLOOP.
+    " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps",
+    " also the repository's own pull or branch switch): the row stays a step, a click runs it after them
+    IF init_class_waits( mt_issues ) = abap_true.
+      e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
+      e_level  = 'O'.
+      RETURN.
+    ENDIF.
+    " the repository is complete: same gate as the checks after the installation (rows without a step,
+    " e.g. REPO_WAITING for another repository)
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING'
+                 OR category = 'REPO_BRANCH' )
+           AND obj_name = CONV sobj_name( i_package ) AND status <> c_done.
+      e_reason = `the repository is not complete yet`.
       EXIT.
     ENDLOOP.
     IF e_reason IS INITIAL AND ( package_exists( i_package ) = abap_false OR repo_registered( i_package ) = abap_false ).
@@ -7724,13 +7738,6 @@ CLASS lcl_kit IMPLEMENTATION.
     IF sy-subrc <> 0.
       e_reason = `it does not implement IF_OO_ADT_CLASSRUN (active)`.
       e_level  = 'E'.
-      RETURN.
-    ENDIF.
-    " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps"):
-    " the class runs after them - the row stays a step, a click runs it once they are done
-    IF init_class_waits( mt_issues ) = abap_true.
-      e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
-      e_level  = 'O'.
     ENDIF.
   ENDMETHOD.
 
@@ -13186,6 +13193,8 @@ CLASS ltc_init_class IMPLEMENTATION.
       it_issues = VALUE #( ( prio = 2 category = 'REPO_MISSING' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
       it_issues = VALUE #( ( prio = 2 category = 'REPO_TAKEOVER' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_BRANCH' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
   ENDMETHOD.
 
   METHOD forced_is_needed.
