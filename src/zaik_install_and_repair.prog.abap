@@ -932,6 +932,9 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS resolve_packages.
     METHODS root_tree RETURNING VALUE(rt) TYPE tt_devclass.
     METHODS subtree IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE tt_devclass.
+    "! REPOS of the run log: the chosen repositories; an uninstall adds the ones it keeps as not the
+    "! project's (REPO_FOREIGN, REPO_NAMESPACE), so they never keep the project in Installed projects
+    METHODS run_repo_flags RETURNING VALUE(r) TYPE char8.
     " release-dependent packages (suffix _YYYY) and transport routes
     METHODS system_release RETURNING VALUE(r) TYPE i.
     " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
@@ -1905,6 +1908,19 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_list->mv_warnings = ls_run-warnings.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
     lo_list->display( ).
+  ENDMETHOD.
+
+
+  METHOD run_repo_flags.
+    r = repo_flags( mt_repo_sel ).
+    CHECK p_uninst = abap_true.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      DATA(lv_at) = sy-tabix - 1.
+      CHECK lv_at < 8.
+      IF repo_foreign( ls_repo-package ) IS NOT INITIAL OR foreign_namespace( ls_repo-package ) IS NOT INITIAL.
+        r+lv_at(1) = 'X'.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -6122,11 +6138,13 @@ CLASS lcl_kit IMPLEMENTATION.
       " otherwise a deleted package would count as left forever (UNINST_PKG NOT_FINISHED)
       LOOP AT expected_packages( ) INTO DATA(ls_named) WHERE devclass <> p_all.
         CHECK NOT line_exists( rt[ table_line = ls_named-devclass ] ).
-        " held by another abapGit repository: not the project's tree (REPO_FOREIGN)
+        " held by another abapGit repository or in a namespace the system only receives: not the
+        " project's tree (REPO_FOREIGN, REPO_NAMESPACE) - never read, purged or deleted as the root's
         CHECK repo_foreign( ls_named-devclass ) IS INITIAL.
+        CHECK foreign_namespace( ls_named-devclass ) IS INITIAL.
         CHECK package_exists( ls_named-devclass ) = abap_true.
         LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
-          IF NOT line_exists( rt[ table_line = lv_branch ] ).
+          IF NOT line_exists( rt[ table_line = lv_branch ] ) AND foreign_namespace( lv_branch ) IS INITIAL.
             APPEND lv_branch TO rt.
           ENDIF.
         ENDLOOP.
@@ -9074,6 +9092,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_blocked) = abap_false.
     LOOP AT lt_catalog INTO DATA(ls_check) WHERE selected = abap_true.
       CHECK package_exists( ls_check-package ) = abap_true.
+      " kept packages (REPO_FOREIGN, REPO_NAMESPACE) are not deleted: nothing of theirs can block
+      CHECK repo_foreign( ls_check-package ) IS INITIAL AND foreign_namespace( ls_check-package ) IS INITIAL.
       DATA(lv_check_name) = CONV sobj_name( ls_check-package ).
       " objects locked in another open request: CTS would refuse the deletion object by object. Only
       " your own requests (other users' requests are an error): merged into
@@ -9438,13 +9458,14 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     LOOP AT zcl_aik_descriptor=>gs-references INTO DATA(ls_ref).
       DATA(lv_name) = CONV sobj_name( to_upper( condense( ls_ref-name ) ) ).
-      " installed: a repository package of its descriptor exists and no other abapGit repository holds it
+      " installed: a repository package of its descriptor exists outside a namespace this system only
+      " receives (SAP's /DMO/ in a reference proves nothing - the safe side: not taken along)
       zcl_aik_descriptor=>read( EXPORTING i_url = ls_ref-url i_json = `` i_branch = branch_for( ls_ref-url )
                                 IMPORTING es = DATA(ls_desc) ).
       DATA(lv_installed) = abap_false.
       LOOP AT ls_desc-repositories INTO DATA(ls_ref_repo) WHERE package IS NOT INITIAL.
         DATA(lv_ref_pkg) = CONV devclass( to_upper( condense( ls_ref_repo-package ) ) ).
-        IF package_exists( lv_ref_pkg ) = abap_true.
+        IF package_exists( lv_ref_pkg ) = abap_true AND foreign_namespace( lv_ref_pkg ) IS INITIAL.
           lv_installed = abap_true.
           EXIT.
         ENDIF.
@@ -9700,6 +9721,11 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK sy-subrc = 0.
     SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
     CHECK sy-subrc = 0 AND lv_role = 'C'.
+    " the root chosen for the project in that namespace: the project's own as well (a descriptor read
+    " from a file or P_DESC has no entry repository to compare)
+    IF to_upper( condense( CONV string( p_all ) ) ) CP |{ lv_namespace }*|.
+      RETURN.
+    ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_entry).
       CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` )
           = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
@@ -9713,7 +9739,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD repo_foreign.
     " a package another abapGit repository holds is not the project's: never pulled, registered a
-    " second time, moved or deleted by the kit (/DMO on the trials: SAP's
+    " second time, moved or deleted by the kit (/DMO on a trial system: SAP's
     " own registration, or an offline ZIP import). The same repository under another owner name
     " (GitHub forwards a moved repository, e.g. SAP -> SAP-samples) is foreign too: someone else
     " registered it, the kit never takes it over
@@ -9740,7 +9766,7 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
         " the same repository under another owner (GitHub forwards SAP -> SAP-samples) is a registration
         " someone else made - e.g. SAP's own /DMO on a trial: left as it is, never taken over or moved
-        " (SAP repositories on the trials hold only the backend part; no takeover of SAP content)
+        " (SAP repositories on trial systems hold only the backend part; no takeover of SAP content)
         IF lv_have <> lv_want.
           r = COND #( WHEN replace( val = lv_have pcre = `^.*/` with = `` ) = replace( val = lv_want pcre = `^.*/` with = `` )
                       THEN |registered in abapGit for { lv_url } (the same repository under another owner: | &&
@@ -10874,7 +10900,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  trkorr      = p_trkorr
                                  " what "Installed projects" fills the screen with
                                  root_package = p_all
-                                 repos       = repo_flags( mt_repo_sel )
+                                 repos       = run_repo_flags( )
                                  git_dest    = p_gitdst
                                  version     = zcl_aik_descriptor=>gs-version
                                  " only what the system now has: not when the entry repository still waits
