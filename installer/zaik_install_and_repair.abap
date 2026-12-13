@@ -1315,6 +1315,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Namespace of the package if this system only receives it (TRNSPACE role C, e.g. SAP's /DMO/) and
     "! the entry repository does not live in it: never deleted by an uninstall; empty = not such
     CLASS-METHODS foreign_namespace IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! A package above it (TDEVC parents) is not the project's: held by another abapGit repository or in a
+    "! received namespace - then the package belongs to that tree, not to the project
+    METHODS foreign_above IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
     METHODS delete_packages IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
@@ -4034,7 +4037,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `stay) and run again: the kit registers the repository and pulls it. Changes nothing. The project ` &&
                                  `leaves the installed projects all the same: the package is not the project's. When abapGit could not ` &&
                                  `say who holds a package (an error), the package is treated as not the project's for that ` &&
-                                 `run; an uninstall then stops before any change (error) - run again when abapGit answers.`
+                                 `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
+                                 `again when abapGit answers; an unselected one counts as installed (partial uninstall).`
       WHEN 'REPO_NAMESPACE' THEN `Warning (uninstall): the repository's package is in a namespace this system only ` &&
                                  `receives (TRNSPACE role C, e.g. SAP's /DMO/ demo content) and the project's entry ` &&
                                  `repository does not live in it. An uninstall never deletes it, whether or not abapGit ` &&
@@ -6160,6 +6164,8 @@ CLASS lcl_kit IMPLEMENTATION.
         CHECK repo_foreign( ls_named-devclass ) IS INITIAL.
         CHECK foreign_namespace( ls_named-devclass ) IS INITIAL.
         CHECK package_exists( ls_named-devclass ) = abap_true.
+        " below a package that is not the project's: part of that tree
+        CHECK foreign_above( ls_named-devclass ) = abap_false.
         " a subpackage that is not the project's takes its whole subtree with it
         DATA lt_kept TYPE tt_devclass.
         CLEAR lt_kept.
@@ -6343,6 +6349,12 @@ CLASS lcl_kit IMPLEMENTATION.
       " a repository package listed here that another abapGit repository holds: never created, moved
       " or deleted (REPO_FOREIGN)
       CHECK repo_foreign( ls_package-name ) IS INITIAL.
+      " below a package that is not the project's (today, or by the descriptor's parent): never the project's
+      CHECK foreign_above( ls_package-name ) = abap_false.
+      IF ls_package-parent <> `ROOT` AND to_upper( ls_package-parent ) <> `NONE`.
+        CHECK repo_foreign( ls_package-parent ) IS INITIAL AND foreign_namespace( ls_package-parent ) IS INITIAL
+          AND foreign_above( ls_package-parent ) = abap_false.
+      ENDIF.
       APPEND VALUE #( devclass = ls_package-name
                       " ROOT = the chosen root; the descriptor rejects the default root's name
                       " NONE = a top package without parent, e.g. a namespace package /DMO/FLIGHT
@@ -9174,7 +9186,8 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       IF lv_kept_sub IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_check_name
+        " a blocker (prio 0): the run stops before any change, references included
+        add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
              i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, which is not the | &&
                       |project's (received namespace or another abapGit repository) and would be deleted with it - | &&
@@ -9261,6 +9274,24 @@ CLASS lcl_kit IMPLEMENTATION.
                       |enter it as request| ).
         lv_blocked = abap_true.
       ENDIF.
+    ENDIF.
+    " the root step of a whole-project uninstall deletes the packages of the root tree: one with a
+    " subpackage that is not the project's could not go (and must not take it along) - stop up front
+    IF lv_blocked = abap_false AND all_selected( ) = abap_true AND package_exists( p_all ) = abap_true.
+      DATA(lt_root_tree) = subtree( p_all ).
+      LOOP AT lt_root_tree INTO DATA(lv_tree_pkg) WHERE table_line <> p_all.
+        SELECT devclass FROM tdevc WHERE parentcl = @lv_tree_pkg INTO TABLE @DATA(lt_children).
+        LOOP AT lt_children INTO DATA(lv_child).
+          CHECK NOT line_exists( lt_root_tree[ table_line = lv_child ] ).
+          CHECK foreign_namespace( lv_child ) IS NOT INITIAL OR repo_foreign( lv_child ) IS NOT INITIAL.
+          add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = CONV #( lv_tree_pkg )
+               i_error = abap_true
+               i_info = |Below { lv_tree_pkg } lies { lv_child }, which is not the project's (received namespace or | &&
+                        |another abapGit repository) - nothing is uninstalled. Move it out of { lv_tree_pkg } first | &&
+                        |(SE21), then run again| ).
+          lv_blocked = abap_true.
+        ENDLOOP.
+      ENDLOOP.
     ENDIF.
     IF lv_blocked = abap_true OR lv_no_request = abap_true.
       RETURN.
@@ -9797,6 +9828,22 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     r = |{ ls_ref-name }: { lv_text }|.
+  ENDMETHOD.
+
+
+  METHOD foreign_above.
+    DATA(lv_at) = CONV devclass( to_upper( condense( CONV string( i_package ) ) ) ).
+    DO 30 TIMES.
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_at INTO @DATA(lv_up).
+      IF sy-subrc <> 0 OR lv_up IS INITIAL OR lv_up = p_all.
+        RETURN.
+      ENDIF.
+      IF repo_foreign( lv_up ) IS NOT INITIAL OR foreign_namespace( lv_up ) IS NOT INITIAL.
+        r = abap_true.
+        RETURN.
+      ENDIF.
+      lv_at = lv_up.
+    ENDDO.
   ENDMETHOD.
 
 
