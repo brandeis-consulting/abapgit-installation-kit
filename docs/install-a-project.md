@@ -380,7 +380,7 @@ the column **Action (click)** runs that step: it tests the step, asks for your c
 result opened from the run log is for reading: there it runs nothing). When a run has exactly one warning, the
 verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
 
-- **Plan** `PLAN_WHAT` (in the tree under **Notes**, in the flat list the first row): what the run installs or
+- **Plan** `PLAN_WHAT` (in the tree under **Notes**, in the flat list after the rows that need attention): what the run installs or
   deletes, in one line – e.g. "Would install: repository Core, repository Tools, catalog ZABAP_PROCESSING_CENTER,
   launchpad app "Processing Center"", or for an uninstall "Would delete: 600 objects of Core, …, role
   ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows show each part (in the tree under **Notes** what changes, under **In place** what is already as
@@ -679,7 +679,7 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   that use it are uninstalled first"). The test run lists the steps of the first round only, and the step count
   in its verdict counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content (api); further rounds
   remove the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the row `PLAN_WHAT` (under **Notes**; flat
-  list: the first row) ("Would delete: …").
+  list: after the rows that need attention) ("Would delete: …").
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists (not what an init class did outside the project's objects), except what a
   row says stays
   (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run,
