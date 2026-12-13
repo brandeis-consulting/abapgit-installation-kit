@@ -48,8 +48,10 @@ Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/inst
   local root with a request (`ROOT_LOCAL`) or a root that is itself a package of your descriptor – in `packages`,
   a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`) – stops the run before anything is
   changed. The root is only the parent:
-  the kit creates and removes only the packages the descriptor names below it – or, with the parent `NONE`, as a
-  top package.
+  the kit creates only the packages the descriptor names below it – or, with the parent `NONE`, as a
+  top package. An uninstall removes them with every package below them; a package there that another abapGit
+  repository holds or that is in a namespace this system only receives stops it before any change
+  (`REPO_NAMESPACE`).
 - **No `rootPackage` key:** the descriptor names no root package. In `packages`, a package directly below the root
   has the parent `ROOT`. An older descriptor that still has `rootPackage` is read, the key is ignored with the hint
   `DESC_ROOT`; a package whose parent is that old root name is rejected – write `ROOT`.

@@ -53,10 +53,10 @@ interrupted run.
   another package, installing a referenced project with all its steps, roles, business catalogs and user
   assignments – run only with an explicit go. "Safe" means only "not in the
   list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
-  longer exist, delete empty subpackages that block abapGit's registration of a repository (never one that
-  is, or has below it, a package in a namespace the system only receives, one another abapGit repository
-  holds or one abapGit cannot say who holds), and install a missing tool of the kit (on a kit 0.2 system
-  this uninstalls the app deployer's old
+  longer exist, delete empty subpackages that block abapGit's registration of a repository (only when every one
+  of them can go – none is, or has below it, a package in a namespace the system only receives, one another
+  abapGit repository holds or one abapGit cannot say who holds), and install a missing tool of the kit (on a
+  kit 0.2 system this uninstalls the app deployer's old
   package `$ZAFD`). The checks also
   look for leftovers of the project's object names outside the root package (directory entries without object,
   sources without directory entry) and repair them there. After a pull or uninstall every real run clears the

@@ -60,16 +60,17 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   of a test run's list (`UNINST_*`) also needs `S_TABU_DIS`; without it the step is not run (`NO_AUTH_DEV`).
 - **The safe step `REPO_MISSING`, only when it must delete empty subpackages:** when abapGit refuses to register a
   repository because its package tree mixes packages with and without change recording, the kit deletes the empty
-  subpackages with recording (for example left by an uninstall), registers the repository and creates them again
-  after the pull (`PKG_RECORD`). A subpackage with objects stays, and so does an empty one when it or any package
-  below it is in a namespace this system only receives, is held by another abapGit repository, or abapGit cannot
-  say who holds it (deleting it would take that package along). When subpackages with change recording are left
-  (with objects, with such a package below, or not deletable), the registration fails and the row gives the
-  remedy first: align their change recording (SE21), or empty and delete them and take their names out of the
-  open request that usually still records them as deleted (SE01), then run again; when no subpackage records
-  changes: give the repository package, its subpackages and the root package the same change recording (SE21).
-  Then it names the subpackages left and abapGit's own text. Before such a deletion the kit checks `S_TABU_DIS`
-  as above; without it the step fails with `NO_AUTH_DEV`. The deletion itself uses abapGit and CTS, no direct
+  subpackages with recording (for example left by an uninstall) in your request (`P_TRKORR`), registers the
+  repository again and creates them again after the pull (`PKG_RECORD`). It deletes them only when every one of
+  them can go. When one must stay – it has objects in it or below it, or a package below it is in a namespace this
+  system only receives, is held by another abapGit repository, or abapGit cannot say who holds it (deleting it
+  would take that package along) – nothing is deleted: the row names the subpackages that must stay and asks you
+  to align the change recording (SE21), then run again. The kit checks `S_TABU_DIS` as above; without it nothing
+  is deleted and the row says so (`NO_AUTH_DEV`; or align the change recording). If the registration still fails
+  after the deletion, the row names the deleted subpackages and asks you to align the change recording (SE21) or
+  take their names out of the open request (SE01), then run again. When no subpackage records changes: give the
+  repository package, its subpackages and the root package the same change recording (SE21). abapGit's own text
+  comes last. The deletion uses abapGit and CTS, no direct
   table change.
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
@@ -231,8 +232,8 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
 change recording that block abapGit's registration of a repository (`REPO_MISSING`, created again after the pull;
-never one that is, or has below it, a package in a namespace this system only receives, one another abapGit
-repository holds or one abapGit cannot say who holds),
+only when every one of them can go – none is, or has below it, a package in a namespace this system only
+receives, one another abapGit repository holds or one abapGit cannot say who holds),
 and install a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers
