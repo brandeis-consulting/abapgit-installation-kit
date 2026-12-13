@@ -76,8 +76,23 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   give that parameter a package below the root (installation) or leave it empty (uninstall – it would delete that
   package);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
+* The launchpad caches are cleared once per real run, after its last launchpad change (row `LP_CACHE`) – was:
+  after every single launchpad step, up to about 15 times in a run with 12 apps. A step clicked in the result
+  clears them right after it. Needs the app deployer of this kit version (`KIT_UPDATE`); an older one gives a
+  warning to run `/UI2/INVAL_CACHES`
+
+**Screen and result**
+* The result on the screen is a tree: stops and errors, the steps of the run, notes and what is in place, each by
+  repository; steps and stops open, the rest closed. After a stop the rest says `not checked`. A background job
+  keeps the flat list
++ **Installed projects:** a click on **Last real run** opens the result of exactly that run
+* A run with exactly one warning names it in the verdict (was: `done, 1 warning(s) - see the yellow rows`)
 
 **Descriptor**
++ Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real run calls once
+  after the pulls and before the checks, e.g. for sample data (row `REPO_INITCLASS`: its output, or its exception
+  with its changes rolled back). A test run names it; `P_INIT` (**Run init classes**, default on) switches it off
+  for a run. Kit 0.2 rejects the key
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
   installation `REPO_MISSING`, whose test-run row says it excludes their folders, after any subpackages it may

@@ -343,9 +343,25 @@ restore it.
 
 The line **Last run** in the kit block shows the newest run of the kit in this client and its verdict (Enter
 refreshes it); **Show result** opens its result list from the [run log](#read-the-run-log), also for a run in a
-background job.
+background job. The result of an older run of a project: click its cell **Last real run** in
+[Installed projects](#see-the-installed-projects).
 
 ## Read the result
+
+On the screen the result is a tree; a background job (spool) shows the same rows as a flat list. The verdict is
+in the window title and, with the run details, in the lower part when the result opens. The tree has up to four
+groups, each with one node per repository or package and its rows below:
+
+- **Stops and errors** – what failed or stopped the run (open).
+- **Steps of this run** (test run: **Steps that would run**, uninstall test run: **Would be removed**) – the steps
+  and their state (open).
+- **Notes** – hints and warnings (closed).
+- **In place** – what is already as wanted (closed). When a stop (priority 0) ended the run before the rest was
+  checked, this group is **Not checked – the run stopped before** and its rows say `not checked`.
+
+Double-click a row for its details below; double-click a group or repository node for all its rows. A click in
+the column **Action (click)** runs that step, as in the list. When a run has exactly one warning, the verdict
+names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
 
 - **First row** `PLAN_WHAT`: what the run installs or deletes, in one line – e.g. "Would install: repository Core,
   repository Tools, catalog ZABAP_PROCESSING_CENTER, launchpad app "Processing Center"", or for an uninstall
@@ -366,7 +382,8 @@ background job.
 - **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
   then what is in place – repositories, apps, job catalogs, catalog, authorizations, launchpad –, unit tests, ATC
   and translations; then rows about the kit itself (`KIT_*`); the run details last.
-- **Short list:** three or more rows of one topic that are all fine show as one row – click it for the full list.
+- **Short list (background list only):** three or more rows of one topic that are all fine show as one row – click
+  it for the full list.
   Translation files that were not imported are one row with the count per repository. Rows with something to do
   or to read always show on their own.
 - **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
@@ -459,6 +476,17 @@ background job.
   details at the end of the list name the descriptor source, the requests that were used – or why none was needed
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
+- **Init classes** (`REPO_INITCLASS`): a repository whose descriptor names an init class (`initClass`) gets it run
+  once per real run, after the pulls and before the checks. The row shows the class's output as its result, or
+  the exception text in red (the class's changes are rolled back). A test run names the class it would run;
+  **Run init classes** (`P_INIT`) off skips them for one run. The class is the project's code: it runs only when it
+  lies in the repository's package tree and implements `IF_OO_ADT_CLASSRUN`, and only when the repository is
+  completely pulled.
+- **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
+  catalog, user assignment, or their deletion – the app deployer clears the launchpad caches once, at the end of
+  the run (`/UI2/INVALIDATE_GLOBAL_CACHES` if you are authorized, else the caches of your user and `P_USER`). A
+  step you click in the result does it right after the step. If the row is a warning, run transaction
+  `/UI2/INVAL_CACHES`.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
   a pull of one can break the tests of another that uses it – and ATC of the repositories selected for the run. ATC
   uses the system default check variant (transaction ATC, Setup). If that is missing or broken, SAP's ATC API cannot
@@ -493,7 +521,7 @@ the two: `up to date`, `update available`, `installed (no version)` (the descrip
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
 `descriptor not readable`), or `last run had errors`. The last real run shows date, time, `Install` or
 `Uninstall` and its result: `fine` (`all fine`), `warnings` (`done, N warning(s)`), `steps open` (also for ATC
-not verified) or `errors`. A project whose last real run is an uninstall with `steps open` or `errors`, or with
+not verified) or `errors`; click it to open that run's result. A project whose last real run is an uninstall with `steps open` or `errors`, or with
 `warnings` among them `UNINST_JOB_RUN`, stays listed with all the repositories it had.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
@@ -845,6 +873,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
+| `P_INIT` | Run init classes | Default on: a real run runs the init classes of the repositories (`initClass`) after the pulls; off skips them for this run |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
