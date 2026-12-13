@@ -932,6 +932,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_failed     TYPE abap_bool.   " a repair of the running FIX( ) failed (set by FAIL( ))
     " repository packages whose mixed-recording deletion ran in this run: never again in a later round
     DATA mt_mix_tried  TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.
+    " the packages it deleted: a later row of the run still names those that did not come back
+    DATA mt_mix_deleted TYPE string_table.
     DATA ms_content       TYPE ty_content.
     DATA mv_content_read  TYPE abap_bool.
     DATA mv_content_error TYPE string.
@@ -4236,10 +4238,10 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK r IS INITIAL.
     r = SWITCH #( i_category
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
-                                 `excludes packages for newer releases. When abapGit refuses a package tree that mixes packages with ` &&
+                                 `excludes folders for newer releases and of the descriptor's packages for other releases. When abapGit refuses a package tree that mixes packages with ` &&
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
-                                 `and DDDDLSRC like the kit's direct table changes) and registers again; the pull (or PKG_RECORD) creates ` &&
+                                 `and DDDDLSRC like the kit's direct table changes; once per repository package in a run) and registers again; the pull (or PKG_RECORD) creates ` &&
                                  `again those that are folders of the repository. Only when every one can go and the repository package ` &&
                                  `records no changes: one with objects (also deleted ones of an open request) in or below it, one ` &&
                                  `that is, or has below or above it, a package that is not the project's, or no S_TABU_DIS - nothing ` &&
@@ -8293,6 +8295,15 @@ CLASS lcl_kit IMPLEMENTATION.
       SELECT SINGLE korrflag FROM tdevc WHERE devclass = @ls_repo-package INTO @DATA(lv_mix_repo_rec).
       " once per run: a later round would create the deleted ones again (PKG_MISSING) and delete them again
       DATA(lv_mix_again) = xsdbool( line_exists( mt_mix_tried[ table_line = ls_repo-package ] ) ).
+      " deleted earlier in this run and still missing (one a later round created again stays in the request)
+      DATA(lv_mix_gone) = ``.
+      IF lv_mix_again = abap_true.
+        LOOP AT mt_mix_deleted INTO DATA(lv_mix_del).
+          IF package_exists( CONV #( lv_mix_del ) ) = abap_false.
+            lv_mix_gone = |{ lv_mix_gone }{ COND string( WHEN lv_mix_gone IS NOT INITIAL THEN `, ` ) }{ lv_mix_del }|.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
       IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true AND lv_mix_repo_rec = abap_false AND lv_mix_again = abap_false.
         INSERT ls_repo-package INTO TABLE mt_mix_tried.
         LOOP AT lt_recording INTO ls_recording.
@@ -8306,6 +8317,7 @@ CLASS lcl_kit IMPLEMENTATION.
             EXIT.
           ENDIF.
           lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
+          APPEND CONV string( ls_recording-devclass ) TO mt_mix_deleted.
           CLEAR lv_deleted.
         ENDLOOP.
       ENDIF.
@@ -8328,7 +8340,9 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_error = COND string(
         WHEN lv_mix_again = abap_true
           THEN |Mixed change recording: deleting already tried in this run - align the recording of | &&
-               |{ ls_repo-package }, its subpackages and the root (SE21), run again|
+               |{ ls_repo-package }, its subpackages and the root (SE21), run again| &&
+               |{ COND string( WHEN lv_mix_gone IS NOT INITIAL
+                   THEN |; deleted and not created again: { lv_mix_gone } (take them out of the open request, SE01)| ) }|
         WHEN lv_mix_repo_rec = abap_true
           THEN |Mixed change recording: { ls_repo-package } records changes, some of its subpackages do not - give | &&
                |them the same recording (SE21, check the subpackages of { ls_repo-package }), run again|
