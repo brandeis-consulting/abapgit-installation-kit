@@ -245,7 +245,7 @@ what happens, whether it is critical, reversible and transported.
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click in
      the column **Action (click)** of their row. Init classes (`initClass`) are critical too.
    - In a system that was changed by hand, you can also run single steps with a click in the column
-     **Action (click)** of the test run's result.
+     **Action (click)** of the test run's result (not init classes: they run only in a real run).
 
 **Critical steps** are: a pull that would overwrite objects changed in your system or move same-named objects from
 other packages (`REPO_TAKEOVER`, the row lists them); switching a repository to another branch (`REPO_BRANCH`);
@@ -518,7 +518,7 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
   Init classes run only in a real run: a click on the row in a test run's result shows a hint and leaves the row
-  as it is – start a real run with **Run all steps**, or with **Run safe steps** and click the row there. The kit
+  as it is – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
   runs the class only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
   complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
@@ -928,7 +928,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: a real installation or update offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click); off skips them for this run, also in the runs of referenced projects |
+| `P_INIT` | Run init classes | Default on: a real installation or update offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
