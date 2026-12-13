@@ -33,8 +33,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   `S_GO = RELEASE_OBJ`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
-  (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`), registers the repository and
-  creates them again after it (`PKG_RECORD`). It never deletes one when it or any package below it is in a
+  (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`; never the repository package
+  itself), registers the repository and creates them again after it (`PKG_RECORD`). It never
+  deletes one when it or any package below it is in a
   namespace this system only receives or held by another abapGit repository (or abapGit cannot say who holds it).
   When it cannot delete them (a subpackage with objects, such a package, or no
   `S_TABU_DIS`), the registration fails and the row names the packages with change recording and the remedy: delete
@@ -108,12 +109,16 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   who holds), that is in a namespace this system only receives and not the project's own, or that lies below
   such a package stops an installation before any change, the test run too (error `REPO_FOREIGN`, the row names
   the reason): choose another package or move it (SE21), then run again; when abapGit could not say who holds
-  it, just run again (was: the project's packages, catalogs and apps could still be put into it). For the root
-  package (`P_ALL`) an installation checks only its abapGit registration: when abapGit holds it for another
-  repository (or cannot say who holds it), the installation stops the same way – choose another root package;
-  if abapGit could not say, just run again. A root in a namespace this system only receives is fine (a vendor's
-  own, a reference below its parent's root), packages above the root are not checked, and an uninstall does not
-  check the root: it removes only the project's own packages, wherever the root lies
+  it, just run again (was: the project's packages, catalogs and apps could still be put into it)
+* [BREAKING] An installation, update or repair stops before any change, the test run too, when abapGit holds the
+  root package (`P_ALL`) for another repository or cannot say who holds it (error `REPO_FOREIGN`): an installed
+  project below a root another abapGit repository holds can no longer be updated or repaired until that
+  registration is removed or another root is chosen. If that registration is not needed, remove it in abapGit
+  (*Remove*, not *Uninstall* – the objects stay) and run again; otherwise choose another root package – an
+  installed project is then moved there (`PKG_REPARENT`, critical, needs the go); if abapGit could not say who
+  holds the root, just run again. Only the root's own registration counts: a root in a namespace this system only
+  receives is fine (a vendor's own, a reference below its parent's root), packages above the root are not
+  checked, and an uninstall does not check the root: it removes only the project's own packages
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
@@ -211,6 +216,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! Uninstall: the catalogs, the business catalog, the role and the packages for Fiori and authorization content go
   also when the repositories left unchecked are not installed or their package belongs to another abapGit
   repository (`REPO_FOREIGN`) – was: only when every repository was checked, and a foreign one kept them
+! Authorization objects directly in the root package no longer stop a whole-project uninstall from deleting the
+  project's Fiori and authorization content: they no longer count as the project's objects kept for roles
+  (`UNINST_AUTH`)
 
 **Without the screen**
 ! A `SUBMIT` or job that passes `P_RLTRK` in a client without customizing recording now records the role in
