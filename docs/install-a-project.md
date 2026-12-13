@@ -218,7 +218,8 @@ what happens, whether it is critical, reversible and transported.
    pulls, activation, launchpad content and SU24 values all go into it, so a transport landscape gets the same
    state. Not in a request: the direct table changes (see
    [Authorizations](#authorizations-of-the-installing-user)), deleted jobs and logs, the business catalog, the user
-   assignment, the cleanup of the whole system's gateway cache (below, after the critical steps) and what an init
+   assignment, the cleanup of the whole system's gateway cache (below, after the critical steps), the clearing of the
+   launchpad caches (`LP_CACHE`) and what an init
    class (`REPO_INITCLASS`) changes, unless the class records it itself. A real run
    without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
    packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
@@ -310,7 +311,7 @@ without dialog and
 **with all its steps, the critical ones included**, from
 the branch the descriptor names for it (or `P_BRANCH` where
 that project has it), below the root package it is installed in, else below yours, recorded in your request (its init classes run too, unless **Run init classes** is
-off – what an init class changes is not in your request). Read
+off – what an init class changes is in a request only if the class records it there). Read
 the child's test run before you give the go. The child run runs inside your run and is not stopped by
 `KIT_RUNNING`. It installs only the required repositories of that project, at the Fiori level **Developer**: its
 optional repositories, role and role assignment need a run of their own with its entry repository. A reference
