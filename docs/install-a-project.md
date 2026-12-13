@@ -242,7 +242,8 @@ what happens, whether it is critical, reversible and transported.
    - **Run all steps – including critical ones:** no popups, all steps run – except `UNINST_USED` and
      `RELEASE_OBJ`, which only the go `S_GO` releases ([without the screen](#call-without-the-screen-submit-job-ai)).
    - **Run safe steps – critical ones wait for your click:** critical steps stay open and run with a click in
-     the column **Action (click)** of their row.
+     the column **Action (click)** of their row. Init classes (`initClass`) still run – switch **Run init
+     classes** off to skip them.
    - In a system that was changed by hand, you can also run single steps with a click in the column
      **Action (click)** of the test run's result.
 
@@ -521,6 +522,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   repeat the real installation or update. **The init class is code from the repository**, run with your
   authorizations, and its newest version runs with every update: install only projects you trust, read the class
   and the code it calls at the branch you install, or switch **Run init classes** off and run it yourself.
+  An uninstall does not undo what an init class did outside the project's objects (data in other tables,
+  customizing, jobs): ask the project how to remove it.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
   catalog, user assignment, or their deletion – the kit asks the app deployer once, after the last launchpad
   change of the run (before the checks), to clear the launchpad caches. A step you click in the result does it
@@ -671,7 +674,8 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   in its verdict counts only these – e.g. `1 step(s), 1 CRITICAL: delete launchpad content (api); further rounds
   remove the rest listed in PLAN_WHAT`. What the whole uninstall deletes is in the row `PLAN_WHAT` (under **Notes**; flat
   list: the first row) ("Would delete: …").
-  **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
+  **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists (not what an init class did outside the project's objects), except what a
+  row says stays
   (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run,
   which
   `UNINST_USED` can stop. A click in the column **Action (click)** runs that one step only – do not remove a project
