@@ -2432,7 +2432,9 @@ CLASS lcl_kit IMPLEMENTATION.
                   `- in the dialog by default up to the last Fiori level (role and assignment too; choose a lower ` &&
                   `step if you may not change roles). The empty root package stays. In uninstall mode the screen ` &&
                   `shows per repository whether it is installed (its package exists); the installed ones ` &&
-                  `are selected. A real uninstall in the dialog asks for confirmation once.`.
+                  `are selected. A real uninstall in the dialog asks for confirmation once. A package another abapGit ` &&
+                  `repository holds (REPO_FOREIGN) or in a namespace the system only receives (REPO_NAMESPACE) ` &&
+                  `always stays.`.
         lv_critical = `Yes: every uninstall step is CRITICAL and runs only with "Run all steps" (P_FULL) or a click on ` &&
                       `the row; objects other repositories still use (UNINST_USED) only with S_GO naming it.`.
         lv_reversible = `Only by a new installation (table data is lost).`.
@@ -6459,7 +6461,10 @@ CLASS lcl_kit IMPLEMENTATION.
       " created itself (no parent, component HOME) when the kit could not create it first
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @ls_exp-devclass INTO @DATA(lv_parent_now).
       IF sy-subrc = 0.
-        IF lv_parent_now <> ls_exp-parentcl AND ls_exp-parentcl IS NOT INITIAL.
+        " an existing package in a namespace the system only receives (not the project's) stays where
+        " it is: SAP's /DMO/ is never moved below a customer root
+        IF lv_parent_now <> ls_exp-parentcl AND ls_exp-parentcl IS NOT INITIAL
+           AND foreign_namespace( ls_exp-devclass ) IS INITIAL.
           add( i_prio = 1 i_kind = c_struct i_category = COND ty_category( WHEN lv_parent_now IS INITIAL THEN 'PKG_PARENT'
                                                                   ELSE 'PKG_REPARENT' )
                i_object = 'DEVC' i_name = CONV #( ls_exp-devclass ) i_devclass = ls_exp-parentcl
@@ -9757,8 +9762,14 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDLOOP.
+    " every package is asked, not only repository packages: a "packages" entry, the Fiori and
+    " authorization content package or a subpackage that abapGit holds for any repository is someone
+    " else's (no repository of the descriptor has it as its package)
     READ TABLE zcl_aik_descriptor=>gs-repositories INTO DATA(ls_desc_repo) WITH KEY package = lv_package.
-    DATA(lv_pool) = COND string( WHEN sy-subrc = 0 THEN git_pool( ) ).
+    IF sy-subrc <> 0.
+      CLEAR ls_desc_repo.
+    ENDIF.
+    DATA(lv_pool) = git_pool( ).
     IF lv_pool IS NOT INITIAL.
       DATA lv_found  TYPE abap_bool.
       DATA lv_url    TYPE string.
@@ -9770,6 +9781,10 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_found = abap_true.
         DATA(lv_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
         DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
+        " no repository of the descriptor for this package: any registration is foreign
+        IF lv_want IS INITIAL.
+          lv_want = `-`.
+        ENDIF.
         " the same repository under another owner (GitHub forwards SAP -> SAP-samples) is a registration
         " someone else made - e.g. SAP's own /DMO on a trial: left as it is, never taken over or moved
         " (SAP repositories on trial systems hold only the backend part; no takeover of SAP content)
