@@ -8720,6 +8720,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lt_missing IS INITIAL   THEN `Nothing to exclude (remote)`
+                WHEN i_test = abap_true      THEN |Exclude before the first pull: { concat_lines_of( table = lt_missing sep = `, ` ) }|
                 ELSE |Excluded before the first pull: { concat_lines_of( table = lt_missing sep = `, ` ) }| ).
   ENDMETHOD.
 
@@ -9107,6 +9108,12 @@ CLASS lcl_kit IMPLEMENTATION.
         " first pull (the local packages do not exist yet)
         IF mv_failed = abap_false AND i_test = abap_false.
           lv_result = |{ lv_result } / { exclude_release_remote( i_name = cs_issue-obj_name i_test = i_test ) }|.
+        ELSEIF mv_failed = abap_false.
+          " the test run cannot read the remote file list of an unregistered repository: it names what it can
+          DATA(lt_test_other) = other_release_packages( ).
+          lv_result = |{ lv_result } / then excludes before the first pull the folders for a newer release (suffix | &&
+                      |_YYYY){ COND string( WHEN lt_test_other IS NOT INITIAL THEN | and of | &&
+                      concat_lines_of( table = lt_test_other sep = `, ` ) ) } (local abapGit settings)|.
         ENDIF.
       WHEN 'TADIR_DELFLAG'.
         lv_result = clear_deletion_flag( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
