@@ -1310,6 +1310,7 @@ CLASS lcl_kit DEFINITION FINAL.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     " init classes of the repositories (descriptor key initClass, P_INIT): after the pulls, before VERIFY
     METHODS run_init_classes.
+    METHODS init_class_run IMPORTING i_class TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! Real run: the launchpad caches cleared once, after the last launchpad change of the run (the app
     "! deployer skips its own clearing in every single step, P_NOCACH) - row LP_CACHE
     "! I_CLICK: a step clicked in the result list (also of a test run)
@@ -2839,8 +2840,10 @@ CLASS lcl_kit IMPLEMENTATION.
                   `does (e.g. start a translation, set up test data) is the repository's business; its output and ` &&
                   `errors go into the result (REPO_INITCLASS). A test run lists the classes that would run. Off: ` &&
                   `no init class runs. A class must be safe to run again: every installation and update runs it.`.
-        lv_critical = `It runs code of the repository with your user - the test run names every class first.`.
-        lv_reversible = `Depends on the class.`.
+        lv_critical = `Yes - REPO_INITCLASS is CRITICAL: code of the repository with your user. It runs with ` &&
+                      `"Run all steps" or a click on its row; "Run safe steps" waits for your go. The test run names ` &&
+                      `every class first.`.
+        lv_reversible = `Depends on the class; an uninstall does not undo what it did outside the project's objects.`.
         lv_transport = `Depends on the class: the kit commits after each class; what it records is its own business.`.
       WHEN 'P_VERIFY'.
         lv_what = `After a real installation: ABAP Unit tests (risk level harmless) and ATC with the system ` &&
@@ -4194,6 +4197,8 @@ CLASS lcl_kit IMPLEMENTATION.
               OR i_category = 'RELEASE_OBJ' OR i_category = 'TADIR_DELFLAG' OR i_category CP 'UNINST_*'
               OR i_category = 'PKG_OBSOLETE' OR i_category = 'PKG_REPARENT' OR i_category = 'REPO_TAKEOVER'
               OR i_category = 'REPO_BRANCH' OR i_category = 'REF_PROJECT'
+              " code of the repository with the user's authorizations: its effect is not the kit's to judge
+              OR i_category = 'REPO_INITCLASS'
               " authorizations of users: role, business catalog, role assignment
               OR i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
   ENDMETHOD.
@@ -4593,8 +4598,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `pulls and before the checks the kit runs this class of the repository's package tree ` &&
                                  `(IF_OO_ADT_CLASSRUN, as F9 in ADT does) - e.g. a translation run or test data. What it ` &&
                                  `does and records is the repository's business; its output is the result of the row, an ` &&
-                                 `exception an error (its database changes are rolled back). Runs with every installation ` &&
-                                 `and update; a test run only names it.`
+                                 `exception an error (its open database changes are rolled back). CRITICAL: code of the ` &&
+                                 `repository with your user - it runs with "Run all steps" or a click on the row, with ` &&
+                                 `"Run safe steps" it waits for your go. Not undone by an uninstall; a test run only names it.`
       WHEN 'VERIFY_UNIT'    THEN `Check after a real installation (P_VERIFY): ABAP Unit tests of the repository with ` &&
                                  `risk level harmless (SAP API CL_AUCV_TASK). A failed test is an error. Changes nothing; ` &&
                                  `details in ADT or SE80 (run the unit tests of the package).`
@@ -7540,7 +7546,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF p_test = abap_true.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
              i_devclass = ls_repo-package
+             i_action = 'Run init class'
              i_info = |{ ls_repo-name }: would run its init class { lv_name } after the pull (code of the repository)| ).
+        fix( EXPORTING i_test = abap_true CHANGING cs_issue = mt_issues[ lines( mt_issues ) ] ).
         CONTINUE.
       ENDIF.
       " the repository is complete: same gate as the checks after the installation - a class not run
@@ -7584,35 +7592,47 @@ CLASS lcl_kit IMPLEMENTATION.
                                    ELSE `it does not implement IF_OO_ADT_CLASSRUN (active)` ) ).
         CONTINUE.
       ENDIF.
-      verify_progress( |Init class { lv_name } of { ls_repo-name }: running| ).
-      DATA(lo_out) = NEW lcl_classrun_out( ).
-      DATA lo_init TYPE REF TO object.
-      DATA(lv_error) = ``.
-      GET RUN TIME FIELD DATA(lv_t0).
-      TRY.
-          CREATE OBJECT lo_init TYPE (ls_repo-init_class).
-          CAST if_oo_adt_classrun( lo_init )->main( lo_out ).
-          COMMIT WORK.
-        CATCH cx_root INTO DATA(lx_init).
-          ROLLBACK WORK.
-          lv_error = exception_text( lx_init ).
-      ENDTRY.
-      GET RUN TIME FIELD DATA(lv_t1).
-      DATA(lv_output) = lo_out->text( ).
-      add( i_prio = COND #( WHEN lv_error IS INITIAL THEN 3 ELSE 1 ) i_kind = c_install i_category = 'REPO_INITCLASS'
-           i_object = 'CLAS' i_name = lv_name i_devclass = ls_repo-package
-           i_ok = xsdbool( lv_error IS INITIAL ) i_error = xsdbool( lv_error IS NOT INITIAL )
-           i_info = COND #( WHEN lv_error IS NOT INITIAL
-                              THEN |{ ls_repo-name }: init class { lv_name } failed - { lv_error }|
-                            ELSE |{ ls_repo-name }: init class { lv_name } ran ({ ( lv_t1 - lv_t0 ) DIV 1000 } ms)| ) ).
-      READ TABLE mt_issues ASSIGNING FIELD-SYMBOL(<ls_init>) INDEX lines( mt_issues ).
-      <ls_init>-result = COND #( WHEN lv_output IS INITIAL THEN `No output`
-                                 WHEN strlen( lv_output ) > 245 THEN |Output: { substring( val = lv_output len = 242 ) }...|
-                                 ELSE |Output: { lv_output }| ).
-      IF lv_error IS INITIAL.
-        <ls_init>-status = c_done.
-      ENDIF.
+      " CRITICAL: runs with "Run all steps", a click on the row or S_GO REPO_INITCLASS; with "Run safe
+      " steps" it waits for the go (FIX sets GO NEEDED)
+      verify_progress( |Init class { lv_name } of { ls_repo-name }| ).
+      add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
+           i_devclass = ls_repo-package i_action = 'Run init class'
+           i_info = |{ ls_repo-name }: init class { lv_name } (code of the repository, runs with your user)| ).
+      fix( EXPORTING i_test = abap_false CHANGING cs_issue = mt_issues[ lines( mt_issues ) ] ).
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD init_class_run.
+    " the init class of a repository (descriptor key initClass): MAIN once, then COMMIT; an exception
+    " rolls back the open database LUW. Gates (own package tree, complete pull) are checked before the
+    " step is offered; here only that it still implements IF_OO_ADT_CLASSRUN (a click comes later)
+    IF i_test = abap_true.
+      r = |Would run { i_class }: code of the repository, with your user and your authorizations|.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE clsname FROM seometarel
+      WHERE clsname = @i_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
+      INTO @DATA(lv_runnable).
+    IF sy-subrc <> 0.
+      r = fail( |ERROR: { i_class } does not implement IF_OO_ADT_CLASSRUN (active)| ).
+      RETURN.
+    ENDIF.
+    DATA(lo_out) = NEW lcl_classrun_out( ).
+    DATA lo_init TYPE REF TO object.
+    TRY.
+        CREATE OBJECT lo_init TYPE (lv_runnable).
+        CAST if_oo_adt_classrun( lo_init )->main( lo_out ).
+        COMMIT WORK.
+      CATCH cx_root INTO DATA(lx_init).
+        ROLLBACK WORK.
+        r = fail( |failed - { exception_text( lx_init ) }| ).
+        RETURN.
+    ENDTRY.
+    DATA(lv_output) = lo_out->text( ).
+    r = COND #( WHEN lv_output IS INITIAL THEN `No output`
+                WHEN strlen( lv_output ) > 245 THEN |Output: { substring( val = lv_output len = 242 ) }...|
+                ELSE |Output: { lv_output }| ).
   ENDMETHOD.
 
 
@@ -9561,6 +9581,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'LP_CATALOG' OR 'LP_APP' OR 'SU24_MISSING' OR 'SU24_UPDATE' OR 'ROLE_UPDATE' OR 'BCAT_UPDATE' OR 'USER_ASSIGN'.
         lv_result = deployer_item( i_category = cs_issue-category i_object = cs_issue-object
                                    i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'REPO_INITCLASS'.
+        lv_result = init_class_run( i_class = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_JOB'.
         lv_result = delete_jobs( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_APPLOG'.
