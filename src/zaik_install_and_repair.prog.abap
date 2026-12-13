@@ -241,14 +241,20 @@
 *&                (TADIR STRW, others &NC&) as well
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
-*&                never registered twice, pulled or deleted; an error in an
-*&                uninstall when abapGit cannot say who holds a selected
-*&                repository's package: the uninstall stops, nothing changed
+*&                never registered twice, pulled or deleted. An error that
+*&                stops the run before any change: an installation whose
+*&                P_FAC / P_FACNAC is not the project's (held, received
+*&                namespace, below such a package); an uninstall when
+*&                abapGit cannot say who holds a selected repository's
+*&                package or, in a whole-project uninstall, a P_FAC /
+*&                P_FACNAC / packages entry - run again when it answers
 *&  REPO_NAMESPACE uninstall: the package is in a namespace the system only
 *&                receives (TRNSPACE role C) - kept; an error when such a
 *&                package (or a foreign one) lies below a repository
 *&                package or, in a whole-project uninstall, below another
-*&                package of the project: the uninstall stops, nothing changed
+*&                package of the project: the uninstall stops, nothing
+*&                changed (move it out, SE21; where abapGit could not say
+*&                who holds it, run again)
 *&  REF_PROJECT   another project of references[] (own descriptor):
 *&                installed or updated by its own kit run as a child of
 *&                this run (P_PARENT); CRITICAL - its go runs all steps of
@@ -3643,7 +3649,8 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_fac_why) = COND string(
           WHEN foreign_namespace( lv_fac_pkg ) IS NOT INITIAL THEN |in the received namespace { foreign_namespace( lv_fac_pkg ) }|
           WHEN repo_foreign( lv_fac_pkg ) IS NOT INITIAL THEN repo_foreign( lv_fac_pkg )
-          WHEN foreign_above( lv_fac_pkg ) = abap_true THEN `below a package that is not the project's` ).
+          WHEN foreign_above( lv_fac_pkg ) = abap_true THEN `below a package that is not known to be the project's (held, ` &&
+                                                            `received namespace, or abapGit could not say)` ).
         CHECK lv_fac_why IS NOT INITIAL.
         add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( lv_fac_pkg )
              i_error = abap_true
@@ -4065,7 +4072,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `leaves the installed projects all the same: the package is not the project's. When abapGit could not ` &&
                                  `say who holds a package (an error), the package is treated as not the project's for that ` &&
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
-                                 `again when abapGit answers; an unselected one counts as installed (partial uninstall).`
+                                 `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
+                                 `Also an error, stopping the run before any change: an installation whose package for ` &&
+                                 `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
+                                 `received namespace or below such a package - choose another package or move it (SE21); ` &&
+                                 `a whole-project uninstall when abapGit could not say who holds P_FAC, P_FACNAC or a ` &&
+                                 `package of the descriptor's packages - run again when abapGit answers.`
       WHEN 'REPO_NAMESPACE' THEN `Warning (uninstall): the repository's package is in a namespace this system only ` &&
                                  `receives (TRNSPACE role C, e.g. SAP's /DMO/ demo content) and the project's entry ` &&
                                  `repository does not live in it. An uninstall never deletes it, whether or not abapGit ` &&
@@ -4075,7 +4087,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `repository holds) lies below a repository package of the project, or - when the whole ` &&
                                  `project goes - below another package of the project (packages, Fiori and authorization ` &&
                                  `content); the deletion would take it along, so the whole uninstall stops before any change; ` &&
-                                 `move the package out (SE21) and run again.`
+                                 `move the package out (SE21) and run again; where the row says abapGit could not say who ` &&
+                                 `holds it, just run again.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
                                  `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
