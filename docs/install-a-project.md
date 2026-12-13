@@ -219,8 +219,8 @@ what happens, whether it is critical, reversible and transported.
    state. Not in a request: the direct table changes (see
    [Authorizations](#authorizations-of-the-installing-user)), deleted jobs and logs, the business catalog, the user
    assignment, the cleanup of the whole system's gateway cache (below, after the critical steps), the clearing of the
-   launchpad caches (`LP_CACHE`) and what an init
-   class (`REPO_INITCLASS`) changes, unless the class records it itself. A real run
+   launchpad caches (`LP_CACHE`), the folder exclusions in the local abapGit settings (`REPO_RELEASE`)
+   and what an init class (`REPO_INITCLASS`) changes, unless the class records it itself. A real run
    without a request stops when the project's packages record changes (`NO_REQUEST`). Whether yours do: new
    packages take the recording of the root package (SE21, attribute *Record object changes in transport request*;
    a local `$` package records none), and a test run without a request warns with `NO_REQUEST` and names the
@@ -233,8 +233,8 @@ what happens, whether it is critical, reversible and transported.
    changes (SCC4): the role is client customizing, its changes go into that request – required there, otherwise
    the run stops (`NO_ROLE_REQ`). The business catalog stays local in this client (no request, repeat it in every
    client); the user assignment is user master data and is never transported.
-6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The result starts with
-   a plan (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is
+6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The result shows a
+   plan (repositories, catalogs, apps, job catalogs) after the rows that need attention, and every step: what it would do, whether it is
    critical, reversible and transported. Read the critical steps before the real run: the verdict
    names them (`N CRITICAL: …`), a click on a row shows the step and its risk (`CRITICAL`).
    A test run is one round: its steps and the step count in its verdict are what a real run starts with. A real
@@ -259,7 +259,8 @@ installing a referenced project (`REF_PROJECT`, below); moving a package from be
 (`RELEASE_OBJ`); changes to roles, business catalogs and user assignments (`ROLE_UPDATE`, `BCAT_UPDATE`,
 `USER_ASSIGN`); running the init class of a repository (`REPO_INITCLASS`); and every uninstall step (`UNINST_*`).
 Every other step is a safe step: "safe" means only that
-it is not in this list – it is no promise, read the test run. Safe steps may still remove directory and worklist
+it is not in this list – it is no promise, read the test run. Safe steps may still exclude the folders of packages for another release in the repository's
+local abapGit settings (`REPO_RELEASE`; not transported, reversible in abapGit), remove directory and worklist
 entries of objects that no longer exist (`ORPHAN_TADIR`, `TADIR_STALE`, `WORKLIST`), delete empty subpackages with
 change recording that block abapGit's registration of a repository (`REPO_MISSING`; only when the repository
 package records no changes, every one of them can go and `S_TABU_DIS` is granted – none has an object entry in it

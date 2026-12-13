@@ -42,8 +42,9 @@ deliver – launchpad catalogs and apps, SU24 values. By hand this means many ma
 CDS views that stay inactive, packages with the wrong language version, a half-installed system after an
 interrupted run.
 
-- **One description, one run:** the project describes itself in a JSON installation descriptor; the kit brings the
-  system from whatever state it is in to that state – or removes it again.
+- **One description, one run:** the project describes itself in a JSON installation descriptor; the kit reads the
+  state of the system and installs or repairs what differs from it – or stops and names what you must do first –
+  or removes it again.
 - **Test run first:** it changes nothing except the run log. One exception: the first private repository on a
   system needs abapGit's user exit before even a test run can read it
   ([private repositories](docs/private-repositories.md)). Real runs use official APIs where SAP has one and
