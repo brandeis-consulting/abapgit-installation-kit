@@ -45,7 +45,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
   of the project itself); `ROOT_PARENTS` no longer warns for such a repository package
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
-  `fioriAuthContent` package) stops every run, the test run too, before anything is changed (`ROOT_IN_DESC`);
+  `fioriAuthContent` package) stops every installation, update and repair, the test run too, before anything is
+  changed (`ROOT_IN_DESC`);
   was: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
@@ -101,7 +102,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   such a package stops an installation before any change, the test run too (error `REPO_FOREIGN`, the row names
   the reason): choose another package or move it (SE21), then run again; when abapGit could not say who holds
   it, just run again (was: the project's packages, catalogs and apps could still be put into it); the same check
-  stops every run, uninstall included, for the root package (`P_ALL`) – in a reference's own run below
+  stops every run, uninstall included (its own check at the start of an uninstall), for the root package (`P_ALL`) – in a reference's own run below
   its parent's root only the abapGit registration of the root is checked
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or

@@ -162,14 +162,15 @@ what happens, whether it is critical, reversible and transported.
 2. **Project – Root package (all below):** for a new installation, the root package you created. For an installed
    project (update, repair, uninstall) the kit proposes the root it is installed below – the first package above
    the project's own packages (when the repository packages differ, the one most of them are below); you can also
-   leave the field empty, the run then finds that root itself. The run stops before anything is changed when the
+   leave the field empty, the run then finds that root itself. An installation, update or repair stops before
+   anything is changed when the
    root is empty or missing (`ROOT_MISSING`), has another language version (`ROOT_LANG`), is local (`$...`)
    while a request is set (`ROOT_LOCAL`), or is itself a package of the project's descriptor – an entry of
    `packages`, a repository package or a `fioriAuthContent` package (`ROOT_IN_DESC`; the root is the package
    above them), or is not the project's: held by another abapGit repository, in a namespace this system only
    receives that is not the project's own, or below such a package (`REPO_FOREIGN`; when abapGit could not say
    who holds it, just run again – a reference's own run below your root skips the namespace and the packages
-   above). A repository package whose first package above the project's own packages is not the chosen
+   above; an uninstall checks this one too). A repository package whose first package above the project's own packages is not the chosen
    root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is fine): a real run with a go
    moves the packages to where the descriptor expects them, below the chosen root (`PKG_REPARENT`, critical).
 3. **Mode:** **Install, update or repair**. An installation is a repair of an empty system, an update is a repair
