@@ -237,7 +237,8 @@ change recording that block abapGit's registration of a repository (`REPO_MISSIN
 can go and `S_TABU_DIS` is granted – none has objects in it or below it, and none is, has below it or has above it
 up to the root package a package in a namespace this system only receives, one another abapGit repository holds
 or one abapGit cannot say who holds; created again after the pull once the registration works – a deletion that
-fails leaves the ones already deleted in your request, see "Authorizations of the installing user"), and install
+fails leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test run names these
+subpackages when the tree mixes change recording, since only abapGit's answer in the real run decides), and install
 a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
 local package `$ZAFD` with its objects. The object checks look not only below the root package: they also look
 for the object names the project's registered repositories deliver anywhere in the system and repair leftovers
