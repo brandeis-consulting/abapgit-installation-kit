@@ -1312,7 +1312,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS run_init_classes.
     METHODS init_class_run IMPORTING i_class TYPE sobj_name i_package TYPE devclass i_test TYPE abap_bool
                            RETURNING VALUE(r) TYPE string.
-    " gates of an init class: empty E_REASON = may run; E_LEVEL E error, W warning, I note
+    " gates of an init class: empty E_REASON = may run; E_LEVEL E error, W warning, I note, O other
+    " steps of the run still open (the row stays a step: a click runs it once they are done)
     METHODS init_class_gate IMPORTING i_class TYPE sobj_name i_package TYPE devclass
                             EXPORTING e_reason TYPE string e_level TYPE char1.
     "! Real run: the launchpad caches cleared once, after the last launchpad change of the run (the app
@@ -2843,7 +2844,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `repository that implements IF_OO_ADT_CLASSRUN (runnable with F9 in ADT, or from a report). What it ` &&
                   `does (e.g. start a translation, set up test data) is the repository's business; its output and ` &&
                   `errors go into the result (REPO_INITCLASS). A test run lists the classes that would run. Off: ` &&
-                  `no init class runs. A class must be safe to run again: every installation and update runs it.`.
+                  `no init class runs. It runs when the run installs, pulls or takes over its repository; S_GO ` &&
+                  `REPO_INITCLASS runs it anyway. A class must be safe to run again.`.
         lv_critical = `Yes - REPO_INITCLASS is CRITICAL: code of the repository with your user. It runs with ` &&
                       `"Run all steps" or a click on its row; "Run safe steps" waits for your go. The test run names ` &&
                       `every class first.`.
@@ -7547,6 +7549,23 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name }: init class { lv_name } not run (switched off for this run)| ).
         CONTINUE.
       ENDIF.
+      " only when the run changes the repository: first installation, pull or takeover (a test run: the
+      " step would come; a real run: the gate below checks it is done). Otherwise an installed project
+      " stays "all fine, nothing to do" - S_GO REPO_INITCLASS runs the class anyway
+      DATA(lv_forced) = abap_false.
+      LOOP AT s_go INTO DATA(ls_go) WHERE sign = 'I' AND option = 'EQ' AND low = 'REPO_INITCLASS'.
+        lv_forced = abap_true.
+      ENDLOOP.
+      IF lv_forced = abap_false
+         AND NOT line_exists( mt_issues[ category = 'REPO_PULL'     obj_name = CONV sobj_name( ls_repo-package ) ] )
+         AND NOT line_exists( mt_issues[ category = 'REPO_TAKEOVER' obj_name = CONV sobj_name( ls_repo-package ) ] )
+         AND NOT line_exists( mt_issues[ category = 'REPO_MISSING'  obj_name = CONV sobj_name( ls_repo-package ) ] ).
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
+             i_devclass = ls_repo-package i_ok = abap_true
+             i_info = |{ ls_repo-name }: init class { lv_name } not needed - nothing in this repository changes | &&
+                      |in this run (S_GO REPO_INITCLASS runs it anyway)| ).
+        CONTINUE.
+      ENDIF.
       IF p_test = abap_true.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
              i_devclass = ls_repo-package
@@ -7559,7 +7578,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " click on the row: a class not run always gets a row (a developer looks for REPO_INITCLASS)
       init_class_gate( EXPORTING i_class = lv_name i_package = CONV #( ls_repo-package )
                        IMPORTING e_reason = DATA(lv_reason) e_level = DATA(lv_level) ).
-      IF lv_reason IS NOT INITIAL.
+      IF lv_reason IS NOT INITIAL AND lv_level <> 'O'.
         add( i_prio = COND #( WHEN lv_level = 'E' THEN 1 ELSE 2 ) i_kind = c_install i_category = 'REPO_INITCLASS'
              i_object = 'CLAS' i_name = lv_name i_devclass = ls_repo-package
              i_error = xsdbool( lv_level = 'E' ) i_warn = xsdbool( lv_level = 'W' )
@@ -7624,8 +7643,13 @@ CLASS lcl_kit IMPLEMENTATION.
       e_reason = `the repository is not complete yet`.
       EXIT.
     ENDLOOP.
-    IF e_reason IS INITIAL AND ( line_exists( mt_issues[ category = 'POSTPONED' ] )
-       OR package_exists( i_package ) = abap_false OR repo_registered( i_package ) = abap_false ).
+    " a stop of the run (not another run's lock)
+    LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE prio = 0 AND category <> 'KIT_RUNNING' AND category <> 'SUMMARY'
+                                              AND status <> c_done AND status <> c_ok.
+      e_reason = `the run stopped before`.
+      EXIT.
+    ENDLOOP.
+    IF e_reason IS INITIAL AND ( package_exists( i_package ) = abap_false OR repo_registered( i_package ) = abap_false ).
       e_reason = `the repository is not complete yet`.
     ENDIF.
     IF e_reason IS NOT INITIAL.
@@ -7635,6 +7659,12 @@ CLASS lcl_kit IMPLEMENTATION.
     " only the repository's own class: in its package tree, active, with IF_OO_ADT_CLASSRUN
     DATA lr_tree TYPE RANGE OF devclass.
     lr_tree = VALUE #( FOR lv_pkg IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
+    " an empty range would match every package
+    IF lr_tree IS INITIAL.
+      e_reason = |package { i_package } has no package tree|.
+      e_level  = 'E'.
+      RETURN.
+    ENDIF.
     SELECT SINGLE devclass FROM tadir
       WHERE pgmid = 'R3TR' AND object = 'CLAS' AND obj_name = @i_class AND devclass IN @lr_tree
       INTO @DATA(lv_class_pkg) ##NEEDED.
@@ -7649,7 +7679,17 @@ CLASS lcl_kit IMPLEMENTATION.
     IF sy-subrc <> 0.
       e_reason = `it does not implement IF_OO_ADT_CLASSRUN (active)`.
       e_level  = 'E'.
+      RETURN.
     ENDIF.
+    " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps"):
+    " the class runs after them - the row stays a step, a click runs it once they are done
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done
+           AND category <> 'REPO_INITCLASS'.
+      e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
+      e_level  = 'O'.
+      EXIT.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -9467,8 +9507,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " the basis of the test run and EXPLAIN
     IF i_test = abap_false AND may_execute( cs_issue-category ) = abap_false.
       cs_issue-result = COND #( WHEN is_critical( cs_issue-category ) = abap_true
-                                THEN |GO NEEDED: critical - read EXPLAIN, then click the row, choose "Run all steps" (P_FULL) or set S_GO { cs_issue-category }|
-                                ELSE |NOT SELECTED: choose "Run safe steps" or "Run all steps", or click the row| ).
+                                THEN |GO NEEDED: critical - see its details, then click Action (click), choose "Run all steps" (P_FULL) or set S_GO { cs_issue-category }|
+                                ELSE |NOT SELECTED: choose "Run safe steps" or "Run all steps", or click Action (click)| ).
       cs_issue-status = c_open.
       RETURN.
     ENDIF.
