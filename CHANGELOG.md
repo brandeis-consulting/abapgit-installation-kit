@@ -97,11 +97,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 
 **Descriptor**
 + Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real run which
-  installs, pulls or takes over the repository calls once after the pulls and before the checks, e.g. for sample data (critical step `REPO_INITCLASS`:
+  installs, pulls or takes over the repository – or a later one, until it has run since that change – calls once after the pulls and before the checks, e.g. for sample data (critical step `REPO_INITCLASS`:
   it runs with **Run all steps** or a click in a real run's result; its output becomes the row's result, an exception an error row,
   with the open database LUW rolled back – what the class already committed stays). A test run names it without checking it;
-  `P_INIT` (**Run init classes**, default on) switches it off for a run; without a change in the repository it is
-  not needed (green row), `S_GO` `REPO_INITCLASS` runs it anyway. It runs code of the repository with your user and authorizations: read the class
+  `P_INIT` (**Run init classes**, default on) switches it off for a run; once it ran after the last change of the
+  repository it is not needed (green row); `S_GO` `REPO_INITCLASS` runs it anyway (without the screen). It runs code of the repository with your user and authorizations: read the class
   first, or switch **Run init classes** off. Kit 0.2 rejects the key
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
