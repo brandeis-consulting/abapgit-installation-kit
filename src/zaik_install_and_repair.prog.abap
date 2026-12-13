@@ -4028,7 +4028,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `repository does not live in it. An uninstall never deletes it, whether or not abapGit ` &&
                                  `still registers it - other projects or SAP content may use it. The project leaves the ` &&
                                  `installed projects all the same. To remove it, use abapGit (Uninstall) and SE80 ` &&
-                                 `yourself. Changes nothing.`
+                                 `yourself. Changes nothing. As an error: such a package (or one another abapGit ` &&
+                                 `repository holds) lies below a repository package of the project - the abapGit purge ` &&
+                                 `would delete it with the repository, so the repository stays; move the package out ` &&
+                                 `(SE21) and run again.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
                                  `templates and fioriAuthContent). Kit 0.3 reads them as AC / NAC; write AC / NAC once ` &&
@@ -9220,6 +9223,24 @@ CLASS lcl_kit IMPLEMENTATION.
                         |system only receives - not uninstalled (delete it in abapGit and SE80 if wanted)| ).
         ENDIF.
         CONTINUE.
+      ENDIF.
+      " a subpackage that is not the project's (received namespace, another abapGit repository): the
+      " abapGit purge of this repository would delete it with the rest - the repository stays
+      IF ls_repo-selected = abap_true AND lv_exists = abap_true.
+        DATA(lv_kept_sub) = ``.
+        LOOP AT subtree( ls_repo-package ) INTO DATA(lv_sub_pkg) WHERE table_line <> ls_repo-package.
+          IF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
+            lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg }|.
+          ENDIF.
+        ENDLOOP.
+        IF lv_kept_sub IS NOT INITIAL.
+          add( i_prio = 2 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_name
+               i_error = abap_true
+               i_info = |{ ls_repo-name }: not uninstalled - below { ls_repo-package } lies { lv_kept_sub }, which | &&
+                        |is not the project's (received namespace or another abapGit repository) and would be deleted | &&
+                        |with it. Move it out of { ls_repo-package } first (SE21), then run again| ).
+          CONTINUE.
+        ENDIF.
       ENDIF.
 
       IF ls_repo-selected = abap_false.
