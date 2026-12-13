@@ -346,9 +346,13 @@ background job.
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
   project: the kit never creates, moves or changes it (no `PKG_PARENT`, `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
   `PKG_TEXT`), `FIORI_AUTH` moves no content out of it, and an uninstall never deletes it. A repository package is
-  the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, moves it
-  below its parent when it sits below another package (`PKG_REPARENT`, critical), and an uninstall purges it like
-  any repository package; a package below it that is not the project's is never touched – it stops the uninstall
+  the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, and an
+  uninstall purges it like any repository package. When it is not listed in `packages`, the kit also moves it
+  below its parent when it sits below another package (`PKG_REPARENT`, critical). When it is listed in
+  `packages` and lies below, or has as its `parent`, a package held so or one in a namespace this system only
+  receives (or a package below one), the kit leaves it where it is: no `PKG_REPARENT`, `PKG_ATTR`, `PKG_LANG` or
+  `PKG_TEXT`, and it is not part of the root package's tree – it is still registered, pulled and purged. A
+  package below a repository package that is not the project's is never touched – it stops the uninstall
   (`REPO_NAMESPACE`, see [Uninstall](#uninstall)). No package held so – a repository package, an
   entry of `packages`, a `fioriAuthContent` package or a subpackage below them – nor any package below it gets
   `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. `PKG_OBSOLETE` lists neither such a package nor an empty package with such
