@@ -4081,8 +4081,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `run; an uninstall of a selected repository then stops before any change (error) - run ` &&
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
                                  `Also an error, stopping the run before any change: an installation whose root package (P_ALL) ` &&
-                                 `abapGit holds for another repository or cannot answer for - choose another root, or ` &&
-                                 `run again when abapGit answers; an installation whose package for ` &&
+                                 `abapGit holds for another repository or cannot answer for - remove that registration in abapGit ` &&
+                                 `(Remove, not Uninstall) or choose another root (an installed project is then moved, ` &&
+                                 `PKG_REPARENT), or run again when abapGit answers; an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
                                  `received namespace or below such a package - choose another package or move it (SE21) - ` &&
                                  `or that abapGit could not answer for - run again; ` &&
@@ -4981,7 +4982,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " their authorization fields stay with them
     CLEAR: et_objects, e_users.
     DATA lr_tree TYPE RANGE OF devclass.
-    lr_tree = VALUE #( FOR lv_tree IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_tree ) ).
+    " objects directly in the root package are not the project's (as in release_content)
+    lr_tree = VALUE #( FOR lv_tree IN subtree( i_package ) WHERE ( table_line <> p_all OR i_package <> p_all )
+                       ( sign = 'I' option = 'EQ' low = lv_tree ) ).
     CHECK lr_tree IS NOT INITIAL.
     SELECT object, obj_name FROM tadir
       WHERE pgmid = 'R3TR' AND object IN ('SUSO', 'AUTH', 'APIS') AND devclass IN @lr_tree
@@ -8220,7 +8223,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_error CS 'Mix of transportable'.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_sub ) ).
-      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND korrflag = @abap_true INTO TABLE @DATA(lt_recording).
+      " only subpackages: the repository package itself is the one to register
+      SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
+        INTO TABLE @DATA(lt_recording).
       " empty recording subpackages (e.g. left by an uninstall): deleted, the
       " registration tried again - after it PKG_RECORD creates them with recording, which abapGit
       " no longer checks. A package with objects stays: then the row names it
@@ -9936,8 +9941,10 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lv_root_why IS NOT INITIAL.
     add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( p_all )
          i_error = abap_true
-         i_info = |Root package { p_all } is { lv_root_why } - nothing is changed. Choose another root | &&
-                  |package (P_ALL); if abapGit could not say who holds it, just run again| ).
+         i_info = |Root package { p_all } is { lv_root_why } - nothing is changed. If that registration is | &&
+                  |not needed, remove it in abapGit (Remove, not Uninstall: objects stay) and run again; | &&
+                  |otherwise choose another root package (P_ALL) - an installed project is then moved | &&
+                  |there (PKG_REPARENT, critical); if abapGit could not say who holds it, just run again| ).
   ENDMETHOD.
 
 
