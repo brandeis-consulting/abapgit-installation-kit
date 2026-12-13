@@ -96,8 +96,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   and start a new test run
 
 **Descriptor**
-+ Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real installation or
-  update calls once after the pulls and before the checks, e.g. for sample data (critical step `REPO_INITCLASS`:
++ Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that every real run in mode
+  Install (also a repair) calls once after the pulls and before the checks, e.g. for sample data (critical step `REPO_INITCLASS`:
   it runs with **Run all steps** or a click in a real run's result; its output becomes the row's result, an exception an error row,
   with the open database LUW rolled back – what the class already committed stays). A test run names it without checking it;
   `P_INIT` (**Run init classes**, default on) switches it off for a run. It runs code of the repository with your user and authorizations: read the class

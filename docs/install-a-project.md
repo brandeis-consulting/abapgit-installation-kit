@@ -513,7 +513,9 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   repository – also a repair with nothing to update. Every test run lists it as a critical step, so a test run
   of such a project never ends `all fine, nothing to do`: switch **Run init classes** off for a pure repair. It is code of the repository and runs with your user and your authorizations (in a job: the
   job's user), so it is critical: it runs with **Run all steps** or a click in the column **Action (click)** of its
-  row; with **Run safe steps** it waits for your go. A test run names the class as a step, without checking it;
+  row; with **Run safe steps** it waits for your go. When other critical steps still wait for their go
+  (e.g. `REF_PROJECT`, `REPO_BRANCH`), the row says `the repository is not complete yet` instead and has nothing to
+  click: give those steps their go, then start a new real run. A test run names the class as a step, without checking it;
   **Run init classes** (`P_INIT`) off skips the classes for one run. The row's result shows `Output: ` and up to
   245 characters of the output (longer: the first 242 and `...`; `No output` when it writes nothing). When the
   class raises an exception, the row is red and names it – report it to the project; a click in the column
@@ -522,7 +524,7 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
   Init classes run only in a real run: a click in the column **Action (click)** of its row in a test run's result shows a hint and leaves the row
-  as it is (a click on `REF_PROJECT` there starts a real run of the referenced project, with its init classes) – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
+  as it is (a click on `REF_PROJECT` there starts a real run of the referenced project, with its init classes unless **Run init classes** is off) – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
   runs the class only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
   complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
@@ -932,7 +934,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: a real installation or update offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
+| `P_INIT` | Run init classes | Default on: every real run in mode Install (also a repair with nothing to update) offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
