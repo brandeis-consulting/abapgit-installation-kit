@@ -327,12 +327,13 @@ background job.
   before). The kit leaves it as it is: no pull, no second registration, no move, no deletion; an uninstall keeps
   it. The kit asks abapGit this for every package of the project, not only for repository packages: a package
   is someone else's when abapGit holds it for a repository that is not the descriptor's repository for that
-  package, or as an offline repository. An entry of `packages` held so is not created or moved either (no
-  `PKG_PARENT`, no `PKG_REPARENT`). No package held so – a repository package, an entry of `packages`, a
-  `fioriAuthContent` package or a subpackage below them – nor any package below it gets `PKG_ATTR`, `PKG_LANG` or
-  `PKG_TEXT`, and `PKG_OBSOLETE` does not list it (an empty one below an empty package of the project that
-  `PKG_OBSOLETE` deletes goes with that package). To let the kit manage it, remove that registration in abapGit
-  (*Remove* – the objects stay) and run again.
+  package, or as an offline repository. An entry of `packages` or a `fioriAuthContent` package held so is not
+  created or moved either (no `PKG_PARENT`, no `PKG_REPARENT`). No package held so – a repository package, an
+  entry of `packages`, a `fioriAuthContent` package or a subpackage below them – nor any package below it gets
+  `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. `PKG_OBSOLETE` lists neither such a package nor an empty package with such
+  a package, or one in a namespace this system only receives, anywhere below it: deleting it would take that
+  package along. To let the kit manage it, remove that registration in abapGit (*Remove* – the objects stay) and
+  run again.
 - **A package in a namespace this system only receives:** an installation does not keep such a package out of the
   project the way an uninstall does (`REPO_NAMESPACE`, see [Uninstall](#uninstall)). An existing package in a
   namespace with the role *C* in `TRNSPACE` that is not the project's own (e.g. SAP's `/DMO/FLIGHT`) is never moved

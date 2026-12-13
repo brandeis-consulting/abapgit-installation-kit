@@ -61,12 +61,13 @@ Example: the descriptor of the
   `languageVersion`, default `AC` – it does not inherit its parent's: in a Standard ABAP tree, give every listed
   package (also one listed only for `stacks` or a parent) `"languageVersion": "NAC"`.
 - **Parents:** a package of the descriptor found without parent is moved below its parent (`PKG_PARENT`); one
-  below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package or an entry of
-  `packages` that abapGit holds for another repository (or as an offline repository) is never created or moved
-  (`REPO_FOREIGN`). An existing package in a namespace the system only receives (role C in `TRNSPACE`, e.g.
-  `/DMO/FLIGHT`) that is not your project's own is never moved either – but when it is a repository package and
-  abapGit holds it for no repository, the installation registers your repository on it and pulls into it; objects
-  the pull would overwrite or move from other packages need the user's go (`REPO_TAKEOVER`, critical).
+  below another package is moved only with a go (`PKG_REPARENT`, critical). A repository package, an entry of
+  `packages` or a `fioriAuthContent` package that abapGit holds for another repository (or as an offline
+  repository) is never created or moved (`REPO_FOREIGN`). An existing package in a namespace the system only
+  receives (role C in `TRNSPACE`, e.g. `/DMO/FLIGHT`) that is not your project's own is never moved either – but
+  when it is a repository package and abapGit holds it for no repository, the installation registers your
+  repository on it and pulls into it; objects the pull would overwrite or move from other packages need the user's
+  go (`REPO_TAKEOVER`, critical).
 - **Software component and transport layer** of new packages come from the root package (Standard ABAP: `HOME`
   if the root's component allows ABAP Cloud only). `templates` (one package per language version) override that.
 - **Fiori and authorization content** that is in no repository – launchpad catalogs and apps, service groups, SU22
@@ -98,7 +99,8 @@ Example: the descriptor of the
   installed from `SAP_BASIS` 8.17 on. `_2024` and years before 2020 mean any release. Do not end other package
   names like that. With `stacks` as well, both rules apply.
 - **Packages nothing asks for any more** (e.g. of an earlier name, empty after `FIORI_AUTH`): the kit offers to
-  delete them (`PKG_OBSOLETE`, critical).
+  delete them (`PKG_OBSOLETE`, critical) – never one with a package below it that another abapGit repository
+  holds or that is in a namespace the system only receives.
 - **Object names:** no name patterns needed – the kit takes the project's object names from the file lists of the
   repositories.
 

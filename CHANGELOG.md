@@ -73,9 +73,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   `PKG_PARENT` or `PKG_REPARENT`), and left out of Fiori content moves, object checks, unit tests and ATC. The kit
   asks abapGit this for every package, not only for repository packages: an entry of `packages`, a
   `fioriAuthContent` package or a subpackage that abapGit holds for a repository other than the descriptor's
-  repository for that package, or as an offline repository, is someone else's – an entry of `packages` held so is
-  never created or moved, and no package held so, nor any package below it, gets `PKG_ATTR`, `PKG_LANG` or
-  `PKG_TEXT` or is deleted by an uninstall
+  repository for that package, or as an offline repository, is someone else's – an entry of `packages` or a
+  `fioriAuthContent` package held so is never created or moved, and no package held so, nor any package below it,
+  gets `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT` or is deleted by an uninstall. `PKG_OBSOLETE` does not list an empty
+  package with a package below it that another abapGit repository holds or that is in a namespace this system only
+  receives (was: deleted with it)
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
