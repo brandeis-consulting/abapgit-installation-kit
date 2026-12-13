@@ -6037,7 +6037,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_own) = root_own_kind( ).
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose a | &&
+           i_info = |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
                     |package above the project's packages as root (P_ALL), a new one with { lv_text }| ).
       RETURN.
     ENDIF.
@@ -8267,7 +8267,8 @@ CLASS lcl_kit IMPLEMENTATION.
           CLEAR lv_deleted.
         ENDLOOP.
       ENDIF.
-      IF lv_removed IS NOT INITIAL.
+      " a deletion that failed: no retry (it would fail again), the row names both
+      IF lv_removed IS NOT INITIAL AND lv_mix_fail IS INITIAL.
         CLEAR lv_error.
         PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
                                                           CHANGING lv_error.
@@ -8283,6 +8284,10 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_error) = lv_error.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
+        WHEN lv_mix_fail IS NOT INITIAL
+          THEN |Mixed change recording: deletion failed ({ lv_mix_fail }){ COND string( WHEN lv_removed IS NOT INITIAL
+                 THEN |, deleted before: { lv_removed }| ) } - align the recording (SE21) or take the deleted | &&
+               |names out of the open request (SE01), run again|
         WHEN lv_removed IS NOT INITIAL
           THEN |Mixed change recording, retry failed after deleting { lv_removed }: align the recording of | &&
                |{ ls_repo-package }, its subpackages and the root (SE21) or take the deleted names out of the | &&
@@ -9182,7 +9187,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_root_desc) = root_own_kind( ).
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Nothing changed: root package { p_all } is a package of the project ({ lv_root_desc }) - | &&
+           i_info = |Nothing changed: root package { p_all } is or lies below a package of the project ({ lv_root_desc }) - | &&
                     |give the package above the project's packages as root (P_ALL), or leave it empty| ).
     ENDIF.
     IF line_exists( mt_issues[ prio = 0 ] ).
@@ -9983,7 +9988,9 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = lv_at
-         OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = lv_at.
+         OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = lv_at
+         " the packages for Fiori and authorization content of this run (a SUBMIT may set other ones)
+         OR ( p_fac IS NOT INITIAL AND p_fac = lv_at ) OR ( p_facnac IS NOT INITIAL AND p_facnac = lv_at ).
         lv_kind = `fioriAuthContent`.
       ENDIF.
       IF lv_kind IS NOT INITIAL.
