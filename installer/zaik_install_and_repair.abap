@@ -1238,7 +1238,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-DATA gt_github    TYPE HASHED TABLE OF ty_github WITH UNIQUE KEY url.
     CLASS-DATA go_proj_dock TYPE REF TO cl_gui_docking_container.
     CLASS-DATA go_proj_alv  TYPE REF TO cl_salv_table.
-    "! the installed projects on top of the screen (docking container, not in batch or SUBMIT without
+    "! the installed projects at the bottom of the screen (docking container, not in batch or SUBMIT without
     "! screen) - version, GitHub version, last run; a double click or the project link fills the
     "! screen with the settings of its last installation, nothing runs by itself. The data:
     "! ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS, also for callers without screen
@@ -2050,7 +2050,8 @@ CLASS lcl_kit IMPLEMENTATION.
                       last_run  = |{ lv_date+6(2) }.{ lv_date+4(2) }.{ lv_date(4) } { lv_time(2) }:{ lv_time+2(2) } | &&
                                   |{ COND string( WHEN ls_project-last_mode = 'UNINSTALL' THEN `Uninstall` ELSE `Install` ) }: | &&
                                   |{ COND string( WHEN ls_project-last_verdict = 'R' THEN `errors`
-                                                  WHEN ls_project-last_verdict = 'Y' THEN `steps open` ELSE `fine` ) }| )
+                                                  WHEN ls_project-last_verdict = 'Y' THEN `steps open`
+                                                  WHEN ls_project-last_warnings > 0 THEN `warnings` ELSE `fine` ) }| )
       TO gt_proj_rows.
     ENDLOOP.
   ENDMETHOD.
@@ -4258,10 +4259,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `(released SAP API CL_SATC_API) for all objects of the repository. Priority 1 findings are ` &&
                                  `a warning: Standard ABAP objects checked with an ABAP Cloud variant report by design. ` &&
                                  `Changes nothing; details in the ATC result list (ADT: ATC Problems, transaction ATC).`
-      WHEN 'UNINST_AUTH'      THEN `Hint only (uninstall): these authorization objects of the repository stay because a ` &&
+      WHEN 'UNINST_AUTH'      THEN `Warning (uninstall): these authorization objects of the repository stay because a ` &&
                                  `role or SU24 values outside the repositories use them - deleting them would break those ` &&
                                  `roles. They go with the next uninstall once the roles no longer use them (PFCG; the ` &&
-                                 `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
+                                 `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over. As a warning it keeps ` &&
+                                 `the project in the installed projects until an uninstall ends all fine.`
       WHEN 'ROLE_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
                                  `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), authorizations from the SU24 ` &&
@@ -8705,25 +8707,40 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_count TYPE i.
     CHECK p_trkorr IS NOT INITIAL.
     LOOP AT it_objects INTO DATA(ls_object).
-      " sub-objects of the worklist (BSP pages: application + page name, up to 120 characters) are
-      " no TADIR keys - a longer name would dump in the WHERE (SAPSQL_DATA_LOSS); their main object
-      " is recorded with it
-      CHECK strlen( ls_object-obj_name ) <= 40.
-      SELECT SINGLE devclass FROM tadir
-        WHERE pgmid = 'R3TR' AND object = @ls_object-object AND obj_name = @ls_object-obj_name
-        INTO @DATA(lv_devclass).
-      CHECK sy-subrc = 0.
+      " a worklist entry is a main object (TADIR key) or a sub-object (REPS, a BSP page: application +
+      " page name, up to 120 characters - too long for TADIR, the WHERE would dump with
+      " SAPSQL_DATA_LOSS): a sub-object records its main object (standard mapping LIMU -> R3TR)
+      DATA ls_key TYPE tadir.
+      CLEAR ls_key.
+      IF strlen( ls_object-obj_name ) <= 40.
+        SELECT SINGLE * FROM tadir
+          WHERE pgmid = 'R3TR' AND object = @ls_object-object AND obj_name = @ls_object-obj_name
+          INTO @ls_key.
+      ENDIF.
+      IF ls_key IS INITIAL.
+        DATA ls_limu TYPE e071.
+        ls_limu = VALUE #( pgmid = 'LIMU' object = ls_object-object obj_name = ls_object-obj_name ).
+        CALL FUNCTION 'TR_CHECK_TYPE'
+          EXPORTING wi_e071  = ls_limu
+          IMPORTING we_tadir = ls_key.
+        CHECK ls_key-obj_name IS NOT INITIAL.
+        SELECT SINGLE * FROM tadir
+          WHERE pgmid = 'R3TR' AND object = @ls_key-object AND obj_name = @ls_key-obj_name
+          INTO @ls_key.
+        CHECK sy-subrc = 0.
+      ENDIF.
+      DATA(lv_devclass) = ls_key-devclass.
       SELECT SINGLE korrflag FROM tdevc WHERE devclass = @lv_devclass INTO @DATA(lv_korrflag).
       CHECK sy-subrc = 0 AND lv_korrflag IS NOT INITIAL.
       SELECT SINGLE e~trkorr FROM e071 AS e INNER JOIN e070 AS h ON h~trkorr = e~trkorr
-        WHERE e~pgmid = 'R3TR' AND e~object = @ls_object-object AND e~obj_name = @ls_object-obj_name
+        WHERE e~pgmid = 'R3TR' AND e~object = @ls_key-object AND e~obj_name = @ls_key-obj_name
           AND h~trstatus IN ('D','L')
         INTO @DATA(lv_open).
       CHECK sy-subrc <> 0.
       CALL FUNCTION 'RS_CORR_INSERT'
         EXPORTING
-          object                   = ls_object-obj_name
-          object_class             = ls_object-object
+          object                   = ls_key-obj_name
+          object_class             = ls_key-object
           global_lock              = abap_true
           devclass                 = lv_devclass
           korrnum                  = p_trkorr

@@ -61,6 +61,7 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              installed_at TYPE timestampl,     " start of the last real installation
              last_mode    TYPE c LENGTH 10,    " INSTALL / UNINSTALL: the last real run
              last_verdict TYPE c LENGTH 1,     " G fine, Y steps open, R errors
+             last_warnings TYPE i,             " warnings of the last real run
              last_run_at  TYPE timestampl,
              blocked_mode TYPE c LENGTH 10,    " a newer real run a blocker stopped before any change
              blocked_at   TYPE timestampl,
@@ -82,7 +83,8 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
                               RETURNING VALUE(r) TYPE i.
     "! The projects installed with the kit in this client, newest first: per entry repository
     "! the last real installation, without projects whose repositories the real uninstalls since then
-    "! removed altogether (verdict not R, every such uninstall counted) or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
+    "! removed altogether (only uninstalls with verdict G and no warning count; the installation is the newest
+    "! INSTALL a blocker did not stop) or whose root package is gone. The same as SQL on ZAIK_RUN: TEST_RUN = space, RUN_MODE INSTALL /
     "! UNINSTALL, FINISHED_AT set, newest STARTED_AT per REPO_URL
     CLASS-METHODS installed_projects RETURNING VALUE(rt) TYPE tt_project.
     "! Category of the blocker (row with prio 0) that stopped a run before any change; empty = none
@@ -262,6 +264,7 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
                       installed_at = ls_inst-started_at
                       last_mode    = ls_last-run_mode
                       last_verdict = ls_last-verdict
+                      last_warnings = ls_last-warnings
                       last_run_at  = ls_last-started_at
                       blocked_mode = ls_blocked-run_mode
                       blocked_at   = ls_blocked-started_at ) TO rt.
