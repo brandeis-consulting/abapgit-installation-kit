@@ -69,7 +69,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
-  exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`). Needs folder logic
+  exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
+  installation `REPO_MISSING`, whose test run names these packages). Needs folder logic
   FULL in the repository and works on the releases the kit maps (`SAP_BASIS` 7.55 to 7.58, 8.16, 8.17); on others
   every package is installed (kit 0.2 rejects the key)
 * Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with
