@@ -80,8 +80,10 @@
 *&                exit ZCL_ABAPGIT_USER_EXIT to send requests to github.com
 *&                through the destination - created by the kit in $TMP
 *&                when there is none. It holds no token and no destination:
-*&                only a kit run passes them (ABAP memory ZAIK_GIT_LOGIN),
-*&                for anybody else it does nothing (a foreign exit: hint)
+*&                a kit run passes the destination name and the repository
+*&                URLs (ABAP memory ZAIK_GIT_LOGIN; the token stays in
+*&                SM59) - without them it does nothing (a foreign exit:
+*&                warning)
 *&  NO_DESCRIPTOR installation descriptor not readable or invalid
 *&  NO_UNINSTALL  uninstall requested, but the descriptor says
 *&                uninstallable false: stop, nothing changed
@@ -4163,7 +4165,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `descriptor and comes with step KIT_UPDATE (local package $ZFAD); the launchpad and SU24 ` &&
                                  `steps run in it.`
       WHEN 'KIT_OUTDATED'   THEN `Warning: this report differs from src/zaik_install_and_repair.prog.abap on GitHub ` &&
-                                 `(branch main, or P_KITSRC). The selection screen checks this when it opens and offers the button ` &&
+                                 `(the branch its repository $ZAIK is registered on, or P_KITSRC). The selection screen checks this when it opens and offers the button ` &&
                                  `"Update kit": it pulls the kit's repository ($ZAIK) and its tools and starts the kit again` &&
                                  `. A run on the old version goes on as it is - no step of the project. Switch off: ` &&
                                  `P_KITCHK = space.`
@@ -6357,7 +6359,7 @@ CLASS lcl_kit IMPLEMENTATION.
     es_attr-package_kind = COND #( WHEN lv_nac = abap_true THEN space ELSE '5' ).
 
     " Standard ABAP needs a software component that allows it: on some systems the local component
-    " (e.g. ZLOCAL on 2023) allows ABAP for Cloud Development only (ABAP_LANGU_SWCMP) - then HOME.
+    " (e.g. ZLOCAL on some releases) allows ABAP for Cloud Development only (ABAP_LANGU_SWCMP) - then HOME.
     " Read dynamically: the table does not exist on every release
     IF lv_nac = abap_true AND es_attr-dlvunit IS NOT INITIAL.
       DATA lv_allowed TYPE string.
@@ -6378,7 +6380,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD find_missing_packages.
     " packages of a repository that is not chosen (an optional one left out) and everything below it:
-    " not created - an empty package for a repository that is not installed (ZABAP_UXT_OPT)
+    " not created - an empty package for a repository that is not installed (an optional one)
     DATA lr_skip TYPE RANGE OF devclass.
     LOOP AT repo_catalog( ) INTO DATA(ls_skip_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_skip_repo-package ) TO lr_skip.
@@ -6666,8 +6668,8 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK package_exists( CONV #( lv_pack ) ) = abap_false.
       " a tree without recording (local root): a recording package in it makes abapGit refuse the
       " repository ("Mix of transportable and non-transportable packages") - no step
-      " once the repository is registered abapGit no longer checks the tree (seen on 2025:
-      " Core registered, two recording subpackages below it) - only before the registration
+      " once the repository is registered abapGit no longer checks the tree (seen with a
+      " registered repository and two recording subpackages below it) - only before the registration
       IF tree_recording( ) IS INITIAL AND repo_registered( CONV #( lv_repo ) ) = abap_false.
         add( i_prio = 1 i_kind = c_struct i_category = 'PKG_RECORD' i_object = 'DEVC' i_name = CONV #( lv_pack )
              i_devclass = CONV #( lv_repo ) i_error = abap_true
@@ -7953,7 +7955,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " sub-objects without an own directory entry (e.g. REPS of a function group or of an
     " include): main object via the standard mapping LIMU -> R3TR (TR_CHECK_TYPE).
     " A source (REPS) without inactive version is a stale worklist entry (seen after abapGit
-    " pulls on 2023): activation fails on it, removing it from the worklist is the repair
+    " pulls): activation fails on it, removing it from the worklist is the repair
     DATA lt_sub TYPE tt_inactive.
     SELECT w~* FROM dwinactiv AS w
       WHERE NOT EXISTS ( SELECT obj_name FROM tadir
@@ -9138,7 +9140,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF line_exists( lt_waiting[ table_line = ls_repo-name ] ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_WAITING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } waits: the repositories that use it are uninstalled first| ).
-        " what it uses waits as well: Base went before UX test, which still used it (2025 7.9)
+        " what it uses waits as well: a base project went before a project that still used it
         APPEND LINES OF ls_repo-depends TO lt_waiting.
         CONTINUE.
       ENDIF.
@@ -9740,7 +9742,7 @@ CLASS lcl_kit IMPLEMENTATION.
       remove_flagged_tadir( lr_tree ).
     ENDIF.
     " packages the purge deleted: a package that records no changes may keep its directory entry
-    " R3TR DEVC without TDEVC (UX test on 2025): an orphan for the next run. When no open request
+    " R3TR DEVC without TDEVC: an orphan for the next run. When no open request
     " records the deletion, the entry goes via the official API (TR_TADIR_INTERFACE)
     LOOP AT lr_tree INTO DATA(ls_tree_pkg).
       CHECK package_exists( ls_tree_pkg-low ) = abap_false.
@@ -9767,7 +9769,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " one is gone, e.g. an authorization field after its authorization object); none = error
     " no object left before: the purge only had the packages and the registration to remove. Check
     " that they are gone - a package locked in another request stays, and the next round would run
-    " the same purge again (ERC on 2025: 15 times "removed", NOT_FINISHED)
+    " the same purge again (seen: 15 times "removed", NOT_FINISHED)
     IF lv_before = 0.
       DATA(lv_reg_left)  = repo_registered( lv_package ).
       DATA(lv_pkgs_left) = COND i( WHEN package_exists( lv_package ) = abap_true THEN lines( subtree( lv_package ) ) ).
