@@ -510,7 +510,7 @@ the two: `up to date`, `update available`, `installed (no version)` (the descrip
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
 `descriptor not readable`), or `last run had errors`. The last real run shows date, time, `Install` or
 `Uninstall` and its result: `fine` (`all fine`), `warnings` (`done, N warning(s)`), `steps open` (also for ATC
-not verified) or `errors`; click it to open that run's result. A project whose last real run is an uninstall with `steps open` or `errors`, or with
+not verified) or `errors`; click it to open that run's result (for reading: to run its open steps, load the project and start a new test run). A project whose last real run is an uninstall with `steps open` or `errors`, or with
 `warnings` among them `UNINST_JOB_RUN`, stays listed with all the repositories it had.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
