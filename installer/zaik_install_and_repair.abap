@@ -6314,12 +6314,16 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( devclass = ls_repo-package parentcl = p_all
                       text_en  = |{ ls_repo-name } ({ p_all })| ) TO rt.
     ENDLOOP.
-    IF p_fac IS NOT INITIAL AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_fac ) ] ).
+    " a Fiori and authorization content package another abapGit repository holds: never created or
+    " moved (REPO_FOREIGN)
+    IF p_fac IS NOT INITIAL AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_fac ) ] )
+       AND repo_foreign( p_fac ) IS INITIAL.
       APPEND VALUE #( devclass = p_fac parentcl = p_all
                       text_en  = 'Fiori and authorization content (not in a repository)' ) TO rt.
     ENDIF.
     IF p_facnac IS NOT INITIAL AND p_facnac <> p_fac
-       AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_facnac ) ] ).
+       AND NOT line_exists( zcl_aik_descriptor=>gs-packages[ name = CONV string( p_facnac ) ] )
+       AND repo_foreign( p_facnac ) IS INITIAL.
       APPEND VALUE #( devclass = p_facnac parentcl = COND #( WHEN p_fac IS NOT INITIAL THEN p_fac ELSE p_all )
                       text_en  = 'Fiori and authorization content - Standard ABAP' ) TO rt.
     ENDIF.
@@ -7037,6 +7041,16 @@ CLASS lcl_kit IMPLEMENTATION.
         EXIT.
       ENDLOOP.
       CHECK sy-subrc <> 0.
+      " a package below it that is not the project's (received namespace, another abapGit repository)
+      " would go with the deletion: not obsolete
+      DATA(lv_foreign_below) = abap_false.
+      LOOP AT lt_sub INTO DATA(lv_below).
+        IF foreign_namespace( lv_below ) IS NOT INITIAL OR repo_foreign( lv_below ) IS NOT INITIAL.
+          lv_foreign_below = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      CHECK lv_foreign_below = abap_false.
       SELECT COUNT(*) FROM tadir
         WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_sub AND delflag = @space
         INTO @DATA(lv_objects).
