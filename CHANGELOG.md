@@ -102,8 +102,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   PLAN_WHAT") instead of single clicks
 * Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
   The project stays in **Installed projects** with the repositories that are left, also after several partial
-  uninstalls (every real uninstall since the installation counts that ended green or unregistered a repository;
-  one with safe steps only, or whose repositories wait, leaves the project in the list)
+  uninstalls (every green uninstall since the installation removes its checked repositories; one with steps open
+  or errors removes nothing, so the project stays listed with its repositories until a green uninstall or a new
+  installation). The installation shown is the newest one a blocker did not stop
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones

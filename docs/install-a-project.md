@@ -354,12 +354,15 @@ background job.
 ## See the installed projects
 
 At the bottom of the screen the list **Installed projects** shows every project installed with the kit in this
-client: the last real installation per entry repository in the [run log](#read-the-run-log), without the ones whose
-repositories the real uninstalls since then removed completely and the ones whose root package is gone. An
-uninstall counts only when it ended green or unregistered at least one repository in abapGit (step `UNINST_REPO`
-done); one that ran only the safe steps, or whose repositories all still wait, removes nothing from the list. A
-project of which uninstalls removed only some repositories – in one run or in several – stays in the list with the
-rest.
+client: the last real installation per entry repository in the [run log](#read-the-run-log) that a blocker did
+not stop, without the ones whose repositories the green uninstalls since then removed completely and the ones
+whose root package is gone. Only a green uninstall – its summary says `all fine` or `done, N warning(s)` (verdict
+`G`) – removes its checked repositories from the list. An uninstall with steps still open (yellow, e.g. critical
+steps waiting for a go, or only the safe steps run) or with errors (red) removes nothing, even if it removed some
+repositories: the run log keeps no result per repository, so the list keeps a project rather than drop it too
+early. After such a run the project stays in the list with the repositories it had, until a green uninstall
+removes them or a new installation replaces the entry. A project of which green uninstalls removed only some
+repositories – in one run or in several – stays in the list with the rest.
 Columns: project (the entry repository's name), state,
 entry repository, root package, the installed version with the branch and commit it was installed from (e.g.
 `0.2.0 (main 1a2b3c4)`), the version on GitHub (descriptor key `version` on branch `main` of the entry repository,
@@ -387,11 +390,10 @@ their settings (`REPO_URL`, `ROOT_PACKAGE`, `VERSION`, `BRANCH`, `COMMIT_SHA`, `
 `TEST_RUN` empty, `RUN_MODE` `INSTALL` or `UNINSTALL` and an end time, per `REPO_URL` compared without case and
 without a trailing `/` or `.git`. The newest of these runs is the project's last run – a run that ended not green
 and has an item with `PRIO` 0 (a blocker stopped it before any change) is skipped. From there it goes back to the
-newest `INSTALL` run; a project without one is left out. An `UNINSTALL` run in between counts when it did not end
-red (`VERDICT` not `R`) and either ended green (`G`) or has an item `UNINST_REPO` with `STATUS` `DONE` (it
-unregistered at least one repository): the repositories checked in its `REPOS` (`X`) are then taken as gone. A
-yellow uninstall that unregistered nothing – only safe steps run, its repositories waiting, or a blocker stopped
-it – does not count. Left are the
+newest `INSTALL` run that a blocker did not stop (`VERDICT` `G`, or no item with `PRIO` 0); a project without one
+is left out. An `UNINSTALL` run in between counts only with `VERDICT` `G`: the repositories checked in its `REPOS`
+(`X`) are then taken as gone. An `UNINSTALL` run with `VERDICT` `Y` or `R` does not count, whatever it removed –
+the run log has no result per repository. Left are the
 repositories checked in the `REPOS` of the `INSTALL` run that no counted uninstall removed, and `REPOS` returns
 only these. When an uninstall counts, the project is left out if nothing is left, or if that uninstall or the
 installation has no `REPOS` (runs before kit 0.2). The settings come from that `INSTALL` run, branch and commit
@@ -431,8 +433,10 @@ summary; red when the child run is red).
 
 A referenced project stays when another installed project names its entry repository in the `repositories` or
 `references` of its descriptor. Installed means here: listed in **Installed projects** and a repository package of
-its descriptor exists – also a project an uninstall removed only in part. A project whose descriptor cannot be
-read counts as naming it while its last real run was an installation, no longer after an uninstall. Then a
+its descriptor exists – also a project an uninstall removed only in part, and a project that an uninstall with
+steps still open or with errors left in the list, as long as one of its repository packages still exists. A
+project whose descriptor cannot be read counts as naming it while its last real run was an installation, no
+longer after an uninstall (whatever its result; a run a blocker stopped is not taken as the last). Then a
 warning row `UNINST_REFKEPT` names those projects. An unreadable descriptor is always the case for another installed
 project from a private repository: an SM59 destination routes only the private repositories of its own
 run, so the kit cannot read that project's descriptor here – while the last real run of such a project is an
@@ -538,8 +542,9 @@ On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) 
 (yellow, e.g. `UNINST_AUTH` for authorization objects that stay, or `KIT_OUTDATED`) – no error, nothing open; the
 first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say `gone`;
 the project is gone from [Installed projects](#see-the-installed-projects) (or shows only the repositories that
-stay – an uninstall counts there only when it ended green or unregistered a repository, so a run with safe steps
-only leaves the project in the list); and your request holds the deletions.
+stay); and your request holds the deletions. Only such an uninstall changes the list: after one with steps still
+open (e.g. waiting for a go) or with errors, the project stays there with all the repositories it had, until a
+green uninstall removes them or a new installation replaces the entry.
 
 ## Update the kit
 
