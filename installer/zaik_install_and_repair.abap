@@ -2541,7 +2541,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   `descriptor (key fioriAuthContent; the earlier key manualContent is still read). ` &&
                   `The Standard ABAP package receives the catalogs and the launchpad apps. Both packages lie below the ` &&
                   `root package (P_ALL): the root itself or a package above it stops the run (ROOT_IN_DESC); an ` &&
-                  `uninstall deletes them with the project.`.
+                  `uninstall of the whole project deletes them - only those it is given (the kit does not store them: ` &&
+                  `give an uninstall the same values as the installation).`.
         lv_reversible = `Moved objects: move them back.`.
         lv_transport = `Moves and new content are recorded in the request.`.
       WHEN 'S_ROOT'.
@@ -4056,9 +4057,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `package of the installation descriptor (packages, a repository package or ` &&
                                  `fioriAuthContent) or the run's P_FAC / P_FACNAC. The root is only the parent of ` &&
                                  `the project's packages; choose or create a package above them, or for an installed project leave ` &&
-                                 `P_ALL empty. When the row names P_FAC / P_FACNAC: for an installation give it a package below the ` &&
-                                 `root; for an uninstall: is it the package the content was installed in, give a root above it or ` &&
-                                 `leave P_ALL empty, otherwise leave the parameter empty (the uninstall deletes that package). ` &&
+                                 `P_ALL empty. When the row names P_FAC / P_FACNAC: is it the package the content is or was installed ` &&
+                                 `in, give a root above it (or for an uninstall leave P_ALL empty); otherwise give it a package ` &&
+                                 `below the root (installation) or leave it empty (uninstall: it would delete that package). ` &&
                                  `Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
@@ -4244,7 +4245,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `fails stops the deletions: no retry, the row names the deleted ones (take them ` &&
                                  `out of the open request, SE01) and the failure. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages that are ` &&
-                                 `folders of the repository come back with the pull once the registration works; others do not.`
+                                 `folders of the repository come back with the pull once the registration works, packages of the ` &&
+                                 `descriptor in the next run (PKG_MISSING); others do not.`
       WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
@@ -6050,8 +6052,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = COND string( WHEN lv_own = `P_FAC` OR lv_own = `P_FACNAC`
-                      THEN |Give { lv_own } a package below the root (or leave it empty for the descriptor's). | &&
-                           |Root package { p_all } is or lies below the run's { lv_own }|
+                      THEN |Is { lv_own } right, give a root above it (P_ALL); otherwise give { lv_own } a package below | &&
+                           |the root or leave it empty. Root package { p_all } is or lies below the run's { lv_own }|
                       ELSE |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
                            |package above the project's packages as root (P_ALL), a new one with { lv_text }| ) ).
       RETURN.
