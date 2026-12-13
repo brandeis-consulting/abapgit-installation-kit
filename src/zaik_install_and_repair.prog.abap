@@ -8705,6 +8705,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_count TYPE i.
     CHECK p_trkorr IS NOT INITIAL.
     LOOP AT it_objects INTO DATA(ls_object).
+      " sub-objects of the worklist (BSP pages: application + page name, up to 120 characters) are
+      " no TADIR keys - a longer name would dump in the WHERE (SAPSQL_DATA_LOSS); their main object
+      " is recorded with it
+      CHECK strlen( ls_object-obj_name ) <= 40.
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = @ls_object-object AND obj_name = @ls_object-obj_name
         INTO @DATA(lv_devclass).
