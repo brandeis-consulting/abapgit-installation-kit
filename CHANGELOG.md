@@ -35,29 +35,29 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages": the kit deletes empty subpackages with change recording that block the registration
   (in the safe step `REPO_MISSING`, through abapGit and CTS; needs `S_TABU_DIS`; never the repository package
-  itself), registers the repository and creates them again after it (`PKG_RECORD`). It never
-  deletes one when it or any package below it is in a
-  namespace this system only receives or held by another abapGit repository (or abapGit cannot say who holds it).
-  When it cannot delete them (a subpackage with objects, such a package, or no
-  `S_TABU_DIS`), the registration fails and the row names the packages with change recording, the ones already deleted
-  and the
-  remedy (when no subpackage records changes: compare the change recording in SE21): delete
-  the empty ones, take their names out of the open request that usually still records them as deleted (SE01), run
-  again. `PKG_RECORD` is a red row instead of a step when the tree records no changes and the repository is not
-  registered yet: register it first (`REPO_MISSING`), then run again
+  itself), registers the repository and creates them again after it (`PKG_RECORD`). It never deletes one when it
+  or any package below it is in a namespace this system only receives or held by another abapGit repository (or
+  abapGit cannot say who holds it). When subpackages with change recording are left (with objects, with such a
+  package below, or not deletable, e.g. without `S_TABU_DIS`), the registration fails and the row gives the remedy
+  first: align their change recording (SE21), or empty and delete them and take their names out of the open
+  request that usually still records them as deleted (SE01), then run again; when no subpackage records changes:
+  give the repository package, its subpackages and the root the same change recording (SE21). Then it names the
+  subpackages left and abapGit's own text. `PKG_RECORD` is a red row instead of a step when the tree records no
+  changes and the repository is not registered yet: register it first (`REPO_MISSING`), then run again
 ! With an empty root package, a re-run, repair or uninstall takes the first package above the project's own
   packages as root, also when a repository package sits below an entry of `packages` (was: that entry, a package
   of the project itself); `ROOT_PARENTS` no longer warns for such a repository package
-! A whole-project uninstall never purges the root package with abapGit (unless the root is one of the project's
-  repository packages): a registration on the root belongs to
+! A whole-project uninstall never purges the root package with abapGit: a registration on the root belongs to
   another repository, and its purge would have deleted that whole repository. The objects of the project's
-  packages below the root are deleted with the abapGit API without a purge; the root, objects directly in it and
-  packages the descriptor does not name stay, and the empty packages go afterwards (`UNINST_PKG`). A root given
-  as one of the project's repository packages is purged as that repository
+  packages below the root are deleted with the abapGit API without a purge, and the empty packages go afterwards
+  (`UNINST_PKG`): the packages the descriptor names with every package below them (one in a namespace this system
+  only receives or held by another abapGit repository stops the uninstall, `REPO_NAMESPACE`). The root, objects
+  directly in it and other packages below the root stay
 ! A root package that is itself a package of the descriptor (an entry of `packages`, a repository package or a
-  `fioriAuthContent` package) stops every installation, update and repair, the test run too, before anything is
-  changed (`ROOT_IN_DESC`);
-  was: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
+  `fioriAuthContent` package) stops every installation, update, repair and uninstall, the test run too, before
+  anything is changed (`ROOT_IN_DESC`): give the package above the project's packages as root, or for a re-run,
+  repair or uninstall leave the field empty (the kit then finds the root);
+  was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
@@ -96,7 +96,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   the `fioriAuthContent` packages) are the project's: installed there also when the root is in a namespace this
   system only receives, and deleted by a whole-project uninstall in that case and also when abapGit holds the root
   for another repository (an installation, update or repair then stops, `REPO_FOREIGN`, see below; the uninstall
-  never purges the root itself unless it is one of the project's repository packages); only the packages between the
+  never purges the root itself); only the packages between the
   root and an entry count. A repository
   package stays the project's by its abapGit registration wherever it lies: registered, pulled and purged by an
   uninstall. One not listed in `packages` is also moved below its parent (`PKG_REPARENT`); one listed in
@@ -126,7 +126,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   for an installed project the only way; a new installation can also choose another root package. If abapGit
   could not say who holds the root, just run again. Only the root's own registration counts: a root in a
   namespace this system only receives is fine (a vendor's own, a reference below its parent's root), packages
-  above the root are not checked, and an uninstall does not check the root: it removes only the project's own packages
+  above the root are not checked, and an uninstall does not check the root's registration: it removes only the
+  project's own packages
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for

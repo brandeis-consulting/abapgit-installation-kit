@@ -63,12 +63,14 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   subpackages with recording (for example left by an uninstall), registers the repository and creates them again
   after the pull (`PKG_RECORD`). A subpackage with objects stays, and so does an empty one when it or any package
   below it is in a namespace this system only receives, is held by another abapGit repository, or abapGit cannot
-  say who holds it (deleting it would take that package along): the registration then fails and the row names the
-  packages with change recording and the ones already deleted (when no subpackage records changes, it asks to
-  compare the change recording of the repository package, its subpackages and the root package in SE21). Before such a
-  deletion the kit
-  checks `S_TABU_DIS` as above; without it the step fails with `NO_AUTH_DEV`. The deletion itself uses abapGit and
-  CTS, no direct table change.
+  say who holds it (deleting it would take that package along). When subpackages with change recording are left
+  (with objects, with such a package below, or not deletable), the registration fails and the row gives the
+  remedy first: align their change recording (SE21), or empty and delete them and take their names out of the
+  open request that usually still records them as deleted (SE01), then run again; when no subpackage records
+  changes: give the repository package, its subpackages and the root package the same change recording (SE21).
+  Then it names the subpackages left and abapGit's own text. Before such a deletion the kit checks `S_TABU_DIS`
+  as above; without it the step fails with `NO_AUTH_DEV`. The deletion itself uses abapGit and CTS, no direct
+  table change.
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
 APIs, ABAP Unit, ATC, the gateway cache cleanup and the UI5 app index) when the step runs; a missing authorization
@@ -177,8 +179,11 @@ what happens, whether it is critical, reversible and transported.
    abapGit could not say who holds the root, just run again. Only the root's
    own abapGit registration counts: a root in a namespace this system only receives is fine (a vendor's own,
    or a reference's root below its parent's root), and the packages above the root are not checked. A
-   reference's own run is checked like any run. An uninstall does not check the root at all: it removes only the
-   project's own packages, wherever the root lies. A repository package whose first package above the project's
+   reference's own run is checked like any run. An uninstall, the test run too, also stops on `ROOT_IN_DESC`
+   before anything is changed: give the package above the project's packages as root, or leave the field empty
+   (the run then finds the root). It does not check the root's language version, change recording or abapGit
+   registration: it removes only the project's own packages, wherever the root lies.
+   A repository package whose first package above the project's
    own packages is not the chosen root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is
    fine): a real run with a go moves the packages to where the descriptor expects them, below the chosen root
    (`PKG_REPARENT`, critical).
@@ -365,7 +370,8 @@ background job.
   again. For the root package (`P_ALL`) an installation, update or repair checks only its own abapGit registration
   and stops when another repository holds it (or abapGit cannot say who holds it) – remove that registration
   (*Remove*; for an installed project the only way) or, for a new installation, choose another root, see
-  step 2 of [Install, update or repair](#install-update-or-repair); an uninstall does not check the root. An
+  step 2 of [Install, update or repair](#install-update-or-repair); an uninstall does not check the root's
+  registration. An
   entry of `packages` that is not a repository package and lies below a package held so, or
   below one in a namespace this system only receives that is not the project's own – in the system, or by its
   direct `parent` in the descriptor (not the `parent` of that parent) – belongs to that package, not to the
@@ -376,8 +382,7 @@ background job.
   `parent` `ROOT`, the `fioriAuthContent` packages) are the project's: installed there also when the root is in
   a namespace this system only receives, and deleted by a whole-project uninstall in that case and also when
   abapGit holds the root for another repository (for example registered after the installation; an installation,
-  update or repair then stops, see above). The uninstall never purges the root itself (unless it is one of the
-  project's repository packages). Only the packages between
+  update or repair then stops, see above). The uninstall never purges the root itself. Only the packages between
   the root and an entry count. A repository package is
   the project's by its abapGit registration, wherever it lies: the kit registers it and pulls into it, and an
   uninstall purges it like any repository package. When it is not listed in `packages`, the kit also moves it
@@ -585,19 +590,22 @@ What the uninstall removes and checks:
   it does not keep the project in [Installed projects](#see-the-installed-projects)). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
-  Fiori and authorization content). The root package, objects directly in it and other packages below it stay, and so
-  does every package another abapGit repository holds or that is in a namespace this system only receives
-  (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of `packages` (e.g.
-  `/DMO/FLIGHT`) or a `fioriAuthContent` package – and every package below them, also an entry of `packages`
-  below such a package (in the system, or by its `parent` in the descriptor): that one is not the project's
+  Fiori and authorization content), each with every package below it, also one the descriptor does not name. The
+  root package, objects directly in it and the other packages below the root (not the project's packages or below
+  them) stay, and so does every package another abapGit repository holds or that is in a namespace this system
+  only receives (`REPO_FOREIGN`, `REPO_NAMESPACE`, below) – a repository package as well as an entry of
+  `packages` (e.g. `/DMO/FLIGHT`) or a `fioriAuthContent` package – and every package below them, also an entry
+  of `packages` below such a package (in the system, or by its `parent` in the descriptor): that one is not
+  the project's
   either. A package of the project with a subpackage another abapGit repository holds or one in such a namespace
   (or one abapGit cannot say who holds) could not be deleted without it, so the uninstall then deletes nothing at
   all, see the blockers below. Move the subpackage out (SE21) and run again.
   For an app on a service binding outside the project only its launchpad content goes; the binding and its SU24
   values stay with their owner.
   The objects of the project's packages below the root (row `UNINST_OBJ` "Root tree") are deleted with the abapGit
-  API without a purge; the empty packages go afterwards (`UNINST_PKG`). A root given as one of the project's
-  repository packages is purged as that repository.
+  API without a purge; the empty packages go afterwards (`UNINST_PKG`). The root package itself is never purged
+  with abapGit: a root that is one of the project's own packages stops the uninstall before any change
+  (`ROOT_IN_DESC`, see step 2 of [Install, update or repair](#install-update-or-repair)).
 - The kit checks every selected repository first – except one whose own package it keeps (warning `REPO_FOREIGN`
   or `REPO_NAMESPACE`): its
   package is not deleted, so its locks, transport route and users outside the project are not checked (no
