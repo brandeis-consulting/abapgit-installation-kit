@@ -420,7 +420,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   word: `TESTED` (a test run: a real run would run
   this step), `OPEN` (click the action to run it), `DONE`, `OK`, `ERROR`, `WARNING`, `HINT` (information, nothing
   to do). The technical category is in the layout and in the run
-  log; in the flat list Action and Result are hidden when no row has one, and the object is left out when it
+  log; the flat list on the screen hides Action and Result when no row has one (the job spool shows every
+  column, also category, risk and explanation), and the object is left out when it
   is only the root package. A double-click on a row (flat list on the screen: a click) shows all details below: the step
   and its risk, the result, what the step does, the
   object and the abapGit messages (for `REPO_DIFFSTAYS`: the files that still differ).
@@ -508,8 +509,9 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
 - **Init classes** (`REPO_INITCLASS`, critical): a repository whose descriptor names an init class (`initClass`)
-  gets it as a step after the pulls and before the checks, in every real installation or update that includes
-  the repository. It is code of the repository and runs with your user and your authorizations (in a job: the
+  gets it as a step after the pulls and before the checks, in every real run in mode Install that includes the
+  repository – also a repair with nothing to update. Every test run lists it as a critical step, so a test run
+  of such a project never ends `all fine, nothing to do`: switch **Run init classes** off for a pure repair. It is code of the repository and runs with your user and your authorizations (in a job: the
   job's user), so it is critical: it runs with **Run all steps** or a click in the column **Action (click)** of its
   row; with **Run safe steps** it waits for your go. A test run names the class as a step, without checking it;
   **Run init classes** (`P_INIT`) off skips the classes for one run. The row's result shows `Output: ` and up to
