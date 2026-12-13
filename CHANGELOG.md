@@ -85,7 +85,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   a `FOLDER_LOGIC` `FULL` repository from the descriptor like the MCP server (was: "package … not found"), unless
   `--root-package` or `--descriptor` is given
 ! `tools/abapgit-files`: the description of a class or interface follows its ABAP Doc
-  `<p class="shorttext synchronized">` above the definition, in the XML and in the `.po` entry; a different
+  `<p class="shorttext synchronized">` above the definition when the input has its `source` (whole or by
+  `edits`), in the XML and in the `.po` entry – an existing description changes even without `description`
+  (`WARN`); a different
   `description` is replaced with a `WARN`; a shorttext over 60 characters gets a `WARN` too (was: such a
   description differed from every pull)
 * The kit reads its own descriptor from the branch its repository in `$ZAIK` is on; its tools follow that branch

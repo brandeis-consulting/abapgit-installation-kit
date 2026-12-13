@@ -12,8 +12,9 @@ syntax and a trivial JSON shape, not the abapGit XML and file-name conventions.
 - Reads `.abapgit.xml` (`STARTING_FOLDER`, `FOLDER_LOGIC` `FULL`/`PREFIX`,
   `MASTER_LANGUAGE`, `I18N_LANGUAGES`, `USE_LXE`) to find the folder of a package.
 - Existing objects: only what the JSON says is changed; every other XML field,
-  translation (`.po`) and `.baseinfo` file stays byte-identical. One exception: a class
-  or interface source with an ABAP Doc shorttext also sets its description (below).
+  translation (`.po`) and `.baseinfo` file stays byte-identical. Two exceptions: a class
+  or interface source with an ABAP Doc shorttext also sets its description (below), and
+  a package listed in the installation descriptor always gets the descriptor's description.
 - New objects: XML is generated with the values abapGit would write; the ABAP
   language version is derived deterministically from the package (see
   [ABAP language version](#abap-language-version)) - never guessed.
@@ -189,7 +190,7 @@ A bare array or a single object is accepted as well. Rules:
 | DTEL | - | `description`, `domain` or `dataType` + `length` [+ `decimals`], `labels` (`short`, `medium`, `long`, `heading`) | label lengths 10/20/40/55 |
 | DOMA | - | `description`, `dataType`, `length`, `decimals`, `outputLength`, `lowercase`, `values` (`[["ST","Started"], ...]`) | |
 | MSAG | - | `description`, `messages` (`{"001": "Text &1"}`) | |
-| DEVC | - | `description`, `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives `AC` (or the older `abapCloud`) for the package or its nearest listed ancestor with a `languageVersion` (see [ABAP language version](#abap-language-version)); the root package counts only in a descriptor with the old key `rootPackage` (its `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
+| DEVC | - | `description` (a package listed in the installation descriptor always gets the descriptor's description, also without `description`; a different one is replaced with a `WARN` – the installer creates the package with that text), `package` = `parentPackage` (new; default from the descriptor); new: `PACKKIND` 5 if the descriptor gives `AC` (or the older `abapCloud`) for the package or its nearest listed ancestor with a `languageVersion` (see [ABAP language version](#abap-language-version)); the root package counts only in a descriptor with the old key `rootPackage` (its `rootLanguageVersion`, default `abapCloud`) | folder per folder logic |
 | TABL | - | `description`, `fields`, `tableCategory`, `deliveryClass`, `dataMaintenance`, `enhancementCategory`, `dataClass`, `authorizationGroup` | see [TABL](#tabl) |
 | SRVB | - | `description`, `serviceDefinition`, `bindingType`, `serviceVersion`, `published` | see [SRVB](#srvb) |
 | any other | - | `xml`, `files`; `description` for SUSO | nothing - give the full `xml` |
