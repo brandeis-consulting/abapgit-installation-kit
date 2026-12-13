@@ -2077,51 +2077,28 @@ CLASS lcl_kit IMPLEMENTATION.
                                                e_error   = ls_github-error ).
           " no HTTPS to raw.githubusercontent.com (e.g. the certificate chain is missing in STRUST):
           " through abapGit, as reading the descriptor does - within the same time budget
-          " a project installed with a destination goes through it (the kit's abapGit exit and its memory,
-          " as in a run): abapGit without a login would open its logon popup for a private repository.
-          " Without the kit's own exit there is no fallback for it
+          " only a project installed without a destination: for a private one abapGit without a login
+          " opens its logon popup (routing it through the kit's exit did not take effect in the list)
           GET RUN TIME FIELD lv_now.
-          DATA(lv_routed) = abap_false.
-          IF ls_github-error IS NOT INITIAL AND ls_project-git_dest IS NOT INITIAL.
-            SELECT SINGLE descript FROM seoclasstx WHERE clsname = 'ZCL_ABAPGIT_USER_EXIT' INTO @DATA(lv_exit_text).
-            SELECT SINGLE attvalue FROM seocompodf
-              WHERE clsname = 'ZCL_ABAPGIT_USER_EXIT' AND cmpname = 'C_DESTINATION' INTO @DATA(lv_exit_dest).
-            lv_routed = xsdbool( lv_exit_text CP 'ZAIK*' AND sy-subrc <> 0 ).
-          ENDIF.
+          DATA(lv_https_error) = ls_github-error.
           IF ls_github-error IS NOT INITIAL AND ( lv_now - lv_start ) DIV 1000000 < 5
-             AND ( ls_project-git_dest IS INITIAL OR lv_routed = abap_true ).
-            DATA(lv_https_error) = ls_github-error.
-            " the routing of a run in this session stays as it was after the read
-            DATA lv_mem_dest  TYPE rfcdest.
-            DATA lt_mem_repos TYPE string_table.
-            CLEAR: lv_mem_dest, lt_mem_repos.
-            IMPORT destination = lv_mem_dest repos = lt_mem_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN'.
-            DATA(lv_had_mem) = xsdbool( sy-subrc = 0 ).
-            IF lv_routed = abap_true.
-              DATA(lv_route_dest) = CONV rfcdest( to_upper( condense( CONV string( ls_project-git_dest ) ) ) ).
-              DATA(lt_route_repos) = VALUE string_table(
-                ( replace( val = to_lower( condense( lv_url ) ) pcre = `(\.git)?/?$` with = `` ) ) ).
-              EXPORT destination = lv_route_dest repos = lt_route_repos TO MEMORY ID 'ZAIK_GIT_LOGIN'.
-            ENDIF.
+             AND ls_project-git_dest IS INITIAL.
             zcl_aik_descriptor=>fetch_abapgit( EXPORTING i_repo   = lv_url
                                                          i_branch = COND #( WHEN ls_project-branch IS NOT INITIAL
                                                                             THEN condense( CONV string( ls_project-branch ) )
                                                                             ELSE `main` )
                                                IMPORTING e_json   = lv_json
                                                          e_error  = ls_github-error ).
-            IF lv_had_mem = abap_true.
-              EXPORT destination = lv_mem_dest repos = lt_mem_repos TO MEMORY ID 'ZAIK_GIT_LOGIN'.
-            ELSEIF lv_routed = abap_true.
-              FREE MEMORY ID 'ZAIK_GIT_LOGIN'.
-            ENDIF.
-            " both failed on a project without destination: the certificate is what the user can fix
-            IF ls_github-error IS NOT INITIAL AND lv_https_error CS `SSL` AND ls_project-git_dest IS INITIAL.
+            " both failed: the certificate is what the user can fix
+            IF ls_github-error IS NOT INITIAL AND lv_https_error CS `SSL`.
               ls_github-error = `SSL`.
             ENDIF.
           ENDIF.
           FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES ls_github-version.
+          " with a destination the list cannot tell a private repository from a missing certificate
           IF ls_github-error IS NOT INITIAL AND ls_project-git_dest IS NOT INITIAL.
-            ls_github-error = `private repository`.    " not readable through its destination either
+            ls_github-error = COND #( WHEN lv_https_error CS `SSL` THEN `private repository or SSL`
+                                      ELSE `private repository` ).
           ENDIF.
         ENDIF.
         INSERT ls_github INTO TABLE gt_github.
@@ -2154,10 +2131,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                           " the descriptor cannot be read or the last run was blocked
                                           WHEN ls_github-error IS NOT INITIAL
                                             THEN |{ COND string( WHEN lv_blocked IS INITIAL
-                                                                  AND ( ls_github-error = `private repository`
+                                                                  AND ( ls_github-error CP `private repository*`
                                                                      OR ls_github-error CS `time limit` )
                                                                  THEN `@0S@` ELSE `@5D@` ) } GitHub not checked ({ COND string( WHEN ls_github-error = `private repository`
                                                                                             THEN `private repository`
+                                                                                          WHEN ls_github-error = `private repository or SSL`
+                                                                                            THEN `private repository - or SSL: STRUST`
                                                                                           WHEN ls_github-error CS `time limit`
                                                                                             THEN `time limit`
                                                                                           WHEN ls_github-error = `SSL`
