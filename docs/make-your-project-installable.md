@@ -32,9 +32,10 @@ Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/inst
    [run log](install-a-project.md#read-the-run-log) shows every step. A correct test run shows your repositories in
    the plan and a `REF_PROJECT` row and a child run for each reference it installs. A package of another release
    shows as a `REPO_RELEASE` row only once its repository is registered; on a first installation the registration
-   (`REPO_MISSING`) excludes its folder: the test run names first the descriptor's packages for other releases
-   (their folders are excluded where the repository has them) and the rule for folders of a newer release (suffix
-   `_YYYY`); the real run excludes only the folders it finds in that repository and says "Excluded before the
+   (`REPO_MISSING`) excludes its folder: the test run's row mentions the rule for folders of a newer release
+   (suffix `_YYYY`) and the descriptor's packages for other releases (their folders are excluded where the
+   repository has them), after any subpackages it may delete – a long row can be cut at 255 characters; the real
+   run excludes only the folders it finds in that repository and says "Excluded before the
    first pull: …".
    A `REPO_DIFFSTAYS` warning after the real run means abapGit writes some files differently from what is in
    your repository: double-click it for the files, bring them in line in Git (serialize them from the system or

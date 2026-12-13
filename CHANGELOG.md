@@ -35,8 +35,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! A reinstall below a root package without change recording no longer fails on abapGit's "Mix of transportable and
   non-transportable packages" when empty subpackages with change recording block the registration: in the safe
   step `REPO_MISSING` the kit deletes them, each with its empty subpackages – only when the repository package
-  records no changes and every one of them can go; the test run names them first – in your request (`P_TRKORR`,
-  through abapGit and CTS; never the repository package itself), registers the repository again; the pull (or
+  records no changes and every one of them can go; its test run names them at the start of its row – in your request
+  (`P_TRKORR`, through abapGit and CTS; never the repository package itself), registers the repository again; the
+  pull (or
   `PKG_RECORD`) creates again those that are folders of the repository, others do not come back. When one of
   them must stay (an object entry in it or below it, also one with the deletion flag of an open request, or it, a
   package below it or one above it up to the root package is in a namespace this system only receives, held by
@@ -68,15 +69,16 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   uninstall, the test run too, before anything is changed (`ROOT_IN_DESC`): give the package above the project's
   packages as root, or for a re-run, repair or uninstall leave the field empty (the kit then finds the root); when
   the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), give that parameter a package below the root
-  for an installation, leave it empty for an uninstall (an uninstall deletes the `P_FAC`/`P_FACNAC` packages with
-  the project);
+  for an installation; for an uninstall, if it is the package the project's content was installed in, give a root
+  above it or leave the field empty, otherwise leave the parameter empty (an uninstall deletes the package it
+  names);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
-  installation `REPO_MISSING`, whose test run names these packages first; the real run excludes only the folders
-  it finds in that repository). Needs folder logic
+  installation `REPO_MISSING`, whose test-run row also mentions them, after any subpackages it may delete; the
+  real run excludes only the folders it finds in that repository). Needs folder logic
   FULL in the repository and works on the releases the kit maps (`SAP_BASIS` 7.55 to 7.58, 8.16, 8.17); on others
   every package is installed (kit 0.2 rejects the key)
 * Language versions `AC` and `NAC` (values and keys); the earlier `abapCloud` / `standardAbap` are still read with

@@ -90,8 +90,9 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
   uninstall also stops on `ROOT_IN_DESC` before anything is changed. For `ROOT_IN_DESC`: give the package above the
   project's packages as root, or for an installed project leave the field empty (the kit then finds the root); when
   the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), give that parameter a package below the root
-  for an installation; for an uninstall leave it empty (the uninstall deletes that package with the project). The
-  uninstall does not check the root's language version
+  for an installation. For an uninstall: if it is the package the project's content was installed in, give a root
+  above it or leave the field empty; otherwise leave the parameter empty (the uninstall deletes the package it
+  names). The uninstall does not check the root's language version
   or abapGit registration: it removes only the project's own packages, wherever the root lies.
 - **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root
   package, installed version (with branch and commit) and version on GitHub. A double click fills the screen with

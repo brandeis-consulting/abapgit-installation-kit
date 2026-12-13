@@ -196,8 +196,9 @@ what happens, whether it is critical, reversible and transported.
    before anything is changed. For `ROOT_IN_DESC`: give the package above the project's packages as root, or for
    an installed project leave the field empty (the run then finds the root); when the row names `P_FAC` or
    `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), give that parameter a package below the root
-   for an installation; for an uninstall leave it empty (the uninstall deletes that package with the project) – an
-   empty root does not help there. The uninstall does not
+   for an installation. For an uninstall: if it is the package the project's content was installed in, give a
+   root above it or leave the field empty; otherwise leave the parameter empty (the uninstall deletes the package
+   it names). The uninstall does not
    check the root's language version or abapGit registration: it removes only the project's own packages,
    wherever the root lies.
    A repository package whose first package above the project's
