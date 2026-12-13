@@ -1639,6 +1639,8 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     const short = abapDocShorttext(o.source, name);
     if (short !== undefined) {
       if (o.description !== undefined && o.description !== short) res.warnings.push(`description "${o.description}" replaced by the ABAP Doc shorttext "${short}" (the system keeps them equal)`);
+      else if (o.description === undefined && cur && repo.values(existing).values?.[type === 'CLAS' ? 'VSEOCLASS' : 'VSEOINTERF']?.DESCRIPT !== short) res.warnings.push(`description set from the ABAP Doc shorttext "${short}"`);
+      if (short.length > 60) res.warnings.push(`ABAP Doc shorttext has ${short.length} characters; the description holds 60 - shorten it, or every pull differs`);
       o = { ...o, description: short };
     }
   }
