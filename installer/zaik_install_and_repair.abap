@@ -1307,7 +1307,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS repo_foreign IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     "! Namespace of the package if this system only receives it (TRNSPACE role C, e.g. SAP's /DMO/) and
     "! the entry repository does not live in it: never deleted by an uninstall; empty = not such
-    METHODS foreign_namespace IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
+    CLASS-METHODS foreign_namespace IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
     METHODS delete_packages IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
@@ -2154,6 +2154,8 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT lt_repos INTO DATA(ls_repo).
       DATA(lr_check) = repo_box_ref( sy-tabix ).
       CHECK lr_check IS BOUND AND lr_check->* = abap_true.
+      " an uninstall keeps a received namespace (REPO_NAMESPACE): not counted
+      CHECK p_uninst = abap_false OR lcl_kit=>foreign_namespace( to_upper( condense( ls_repo-package ) ) ) IS INITIAL.
       screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
                          IMPORTING e_objects = DATA(lv_objects) ).
       e_objects += lv_objects.
@@ -9699,7 +9701,8 @@ CLASS lcl_kit IMPLEMENTATION.
     SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
     CHECK sy-subrc = 0 AND lv_role = 'C'.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_entry).
-      CHECK same_repo( i_url1 = ls_entry-url i_url2 = p_url ) = abap_true.
+      CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` )
+          = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
       IF to_upper( condense( ls_entry-package ) ) CP |{ lv_namespace }*|.
         RETURN.
       ENDIF.
