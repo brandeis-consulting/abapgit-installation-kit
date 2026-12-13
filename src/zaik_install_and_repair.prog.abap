@@ -2060,14 +2060,17 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_left) = 5 - ( lv_now - lv_start ) DIV 1000000.
         IF lv_left < 1.
           ls_github-error = `time limit of the screen start`.
-        ELSEIF ls_project-git_dest IS INITIAL.
+        ELSE.
+          " always the public way first: the destination of the last run may serve only other
+          " repositories of the descriptor (a public repository showed "private repository")
           zcl_aik_descriptor=>fetch( EXPORTING i_url     = zcl_aik_descriptor=>raw_url( lv_url )
                                                i_timeout = lv_left
                                      IMPORTING e_json    = lv_json
                                                e_error   = ls_github-error ).
           FIND PCRE `"version"\s*:\s*"([^"]*)"` IN lv_json SUBMATCHES ls_github-version.
-        ELSE.
-          ls_github-error = `private repository`.    " the SM59 login is not used for the list
+          IF ls_github-error IS NOT INITIAL AND ls_project-git_dest IS NOT INITIAL.
+            ls_github-error = `private repository`.    " the SM59 login is not used for the list
+          ENDIF.
         ENDIF.
         INSERT ls_github INTO TABLE gt_github.
       ENDIF.
@@ -2095,14 +2098,21 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE ls_github-version )
                       state     = COND #( WHEN ls_project-last_verdict = 'R' THEN `@5C@ last run had errors`
                                           " a short reason - the full error text did not fit the column
+                                          " not checked is information (private, time limit); a warning only when
+                                          " the descriptor cannot be read or the last run was blocked
                                           WHEN ls_github-error IS NOT INITIAL
-                                            THEN |@5D@ GitHub not checked ({ COND string( WHEN ls_github-error = `private repository`
+                                            THEN |{ COND string( WHEN lv_blocked IS INITIAL
+                                                                  AND ( ls_github-error = `private repository`
+                                                                     OR ls_github-error CS `time limit` )
+                                                                 THEN `@0S@` ELSE `@5D@` ) } GitHub not checked ({ COND string( WHEN ls_github-error = `private repository`
                                                                                             THEN `private repository`
                                                                                           WHEN ls_github-error CS `time limit`
                                                                                             THEN `time limit`
                                                                                           ELSE `descriptor not readable` ) }){ lv_blocked }|
-                                          WHEN ls_github-version IS INITIAL THEN |@5B@ installed (no version){ lv_blocked }|
-                                          WHEN ls_github-version = ls_project-version THEN |@5B@ up to date{ lv_blocked }|
+                                          WHEN ls_github-version IS INITIAL
+                                            THEN |{ COND string( WHEN lv_blocked IS INITIAL THEN `@5B@` ELSE `@5D@` ) } installed (no version){ lv_blocked }|
+                                          WHEN ls_github-version = ls_project-version
+                                            THEN |{ COND string( WHEN lv_blocked IS INITIAL THEN `@5B@` ELSE `@5D@` ) } up to date{ lv_blocked }|
                                           ELSE |@5D@ update available{ lv_blocked }| )
                       last_run  = |{ lv_date+6(2) }.{ lv_date+4(2) }.{ lv_date(4) } { lv_time(2) }:{ lv_time+2(2) } | &&
                                   |{ COND string( WHEN ls_project-last_mode = 'UNINSTALL' THEN `Uninstall` ELSE `Install` ) }: | &&
@@ -2188,9 +2198,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                  ELSE `Install` ) }| &&
                |{ COND string( WHEN ls_run-run_mode = 'KIT_UPDATE' THEN ``
                                WHEN ls_run-test_run = abap_true THEN `, test` ELSE `, real` ) }| &&
-               |{ COND string( WHEN ls_run-run_user <> sy-uname THEN |, { ls_run-run_user }| ) }| &&
-               |{ COND string( WHEN ls_run-job_name = sy-cprog THEN `, job`
-                               WHEN ls_run-job_name IS NOT INITIAL THEN |, job { ls_run-job_name }| ) }: | &&
+               |{ COND string( WHEN ls_run-run_user <> sy-uname THEN |, { ls_run-run_user }| ) }: | &&
                |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter)`
                                WHEN lv_blocker = 'KIT_RUNNING' THEN `blocked: another run`
                                WHEN lv_blocker IS NOT INITIAL THEN |blocked ({ lv_blocker })|
@@ -2198,6 +2206,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                WHEN ls_run-verdict = 'Y' THEN `steps open`
                                WHEN ls_run-warnings > 0 THEN |{ ls_run-warnings } warning(s)|
                                ELSE `fine` ) }|.
+    " the job last, its name only when it fits: a long name cut off the verdict ("job ZTMP_QA_UN")
+    IF ls_run-job_name IS NOT INITIAL.
+      DATA(lv_job) = COND string( WHEN ls_run-job_name = sy-cprog THEN `, job` ELSE |, job { ls_run-job_name }| ).
+      t_kitrun = COND #( WHEN strlen( t_kitrun ) + strlen( lv_job ) <= 57 THEN t_kitrun && lv_job
+                         ELSE t_kitrun && `, job` ).
+    ENDIF.
   ENDMETHOD.
 
 
