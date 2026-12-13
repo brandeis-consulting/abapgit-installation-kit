@@ -509,25 +509,24 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
 - **Init classes** (`REPO_INITCLASS`, critical): a repository whose descriptor names an init class (`initClass`)
-  gets it as a step after the pulls and before the checks, in every real run in mode Install that includes the
-  repository – also a repair with nothing to update. Every test run lists it as a critical step, so a test run
-  of such a project never ends `all fine, nothing to do`: switch **Run init classes** off for a pure repair. It is code of the repository and runs with your user and your authorizations (in a job: the
+  gets it as a step after the pulls and before the checks, when the run installs, pulls or takes over that
+  repository. When nothing in the repository changes, the row is green: `not needed - nothing in this
+  repository changes in this run`; to run the class anyway, set `S_GO` to `REPO_INITCLASS`. It is code of the repository and runs with your user and your authorizations (in a job: the
   job's user), so it is critical: it runs with **Run all steps** or a click in the column **Action (click)** of its
-  row; with **Run safe steps** it waits for your go. When other critical steps still wait for their go
-  (e.g. `REF_PROJECT`, `REPO_BRANCH`), the row says `the repository is not complete yet` instead and has nothing to
-  click: give those steps their go, then start a new real run. A test run names the class as a step, without checking it;
+  row; with **Run safe steps** it waits for your go. When other steps of the run are still open (e.g. `REF_PROJECT`
+  waiting for its go), run them first; then a click in **Action (click)** of the init class row runs it. A test run names the class as a step, without checking it;
   **Run init classes** (`P_INIT`) off skips the classes for one run. The row's result shows `Output: ` and up to
   245 characters of the output (longer: the first 242 and `...`; `No output` when it writes nothing). When the
   class raises an exception, the row is red and names it – report it to the project; a click in the column
-  **Action (click)** of its row, or the next real installation or update with **Run all steps**, runs it again. The open database changes are rolled back, but what the class
+  **Action (click)** of its row, or a real run with **Run all steps** and `S_GO` `REPO_INITCLASS`, runs it again. The open database changes are rolled back, but what the class
   committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
   Init classes run only in a real run: a click in the column **Action (click)** of its row in a test run's result shows a hint and leaves the row
   as it is (a click on `REF_PROJECT` there starts a real run of the referenced project, with its init classes unless **Run init classes** is off) – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
   runs the class only when the class is a class of the repository's package tree that implements
-  `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
-  complete yet gets its class with the next real run that includes the completed repository; "not a class of …"
+  `IF_OO_ADT_CLASSRUN`, the repository is completely pulled and the run did not stop before – otherwise the row
+  says why: a repository not complete yet gets its class with the next real run that completes it; "not a class of …"
   or "does not implement …" is an error of the project – report it there; a package that another abapGit
   repository holds (`REPO_FOREIGN`) does not get it either. **The init class is code from the repository**, and
   its newest version runs with every update: install only projects you trust, read the class and the code it
@@ -934,7 +933,7 @@ their last installation: `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )` (see
 | `P_SAFE` | Run safe steps | Real run: safe steps run, critical ones wait (`GO NEEDED`) |
 | `P_FULL` | Run all steps | Real run including critical steps, except `UNINST_USED` and `RELEASE_OBJ` |
 | `S_GO` | – | Categories of critical steps that get a go without `P_FULL`; the only go for `UNINST_USED` and `RELEASE_OBJ` |
-| `P_INIT` | Run init classes | Default on: every real run in mode Install (also a repair with nothing to update) offers the init classes of its repositories (`initClass`) after the pulls as critical steps (`REPO_INITCLASS`: they run with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
+| `P_INIT` | Run init classes | Default on: a real run that installs, pulls or takes over a repository offers its init class (`initClass`) after the pulls as a critical step (`REPO_INITCLASS`: it runs with **Run all steps** or a click in a real run's result); off skips them for this run, also in the runs of referenced projects |
 | `P_TRKORR` | Record changes in request | Workbench request; required when a package of the project tree records changes |
 | `P_LPDEV` / `P_LPBAS` / `P_LPUSR` | Fiori apps up to level | Developer (default) / … and Basis (role, business catalog) / … and the user's role assignment – a radio button group: pass all three. Also for an uninstall: without `P_LPBAS` or `P_LPUSR` the role, its user assignments and the business catalog's references to the apps stay |
 | `P_RLTRK` | Customizing request for roles | For the role steps (Basis, My user): required when the client records customizing changes; a request passed with `SUBMIT` or a job is used also when it does not (the screen then hides the field) |
