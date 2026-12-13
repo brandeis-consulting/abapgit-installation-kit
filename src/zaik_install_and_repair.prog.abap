@@ -6143,8 +6143,16 @@ CLASS lcl_kit IMPLEMENTATION.
         CHECK repo_foreign( ls_named-devclass ) IS INITIAL.
         CHECK foreign_namespace( ls_named-devclass ) IS INITIAL.
         CHECK package_exists( ls_named-devclass ) = abap_true.
+        " a subpackage that is not the project's takes its whole subtree with it
+        DATA lt_kept TYPE tt_devclass.
+        CLEAR lt_kept.
         LOOP AT subtree( ls_named-devclass ) INTO DATA(lv_branch).
-          IF NOT line_exists( rt[ table_line = lv_branch ] ) AND foreign_namespace( lv_branch ) IS INITIAL.
+          CHECK NOT line_exists( lt_kept[ table_line = lv_branch ] ).
+          IF foreign_namespace( lv_branch ) IS NOT INITIAL OR repo_foreign( lv_branch ) IS NOT INITIAL.
+            APPEND LINES OF subtree( lv_branch ) TO lt_kept.
+            CONTINUE.
+          ENDIF.
+          IF NOT line_exists( rt[ table_line = lv_branch ] ).
             APPEND lv_branch TO rt.
           ENDIF.
         ENDLOOP.
@@ -6311,6 +6319,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       text_en  = 'Fiori and authorization content - Standard ABAP' ) TO rt.
     ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE name IS NOT INITIAL AND parent IS NOT INITIAL.
+      " a repository package listed here that another abapGit repository holds: never created, moved
+      " or deleted (REPO_FOREIGN)
+      CHECK repo_foreign( ls_package-name ) IS INITIAL.
       APPEND VALUE #( devclass = ls_package-name
                       " ROOT = the chosen root; the descriptor rejects the default root's name
                       " NONE = a top package without parent, e.g. a namespace package /DMO/FLIGHT
@@ -9721,11 +9732,6 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK sy-subrc = 0.
     SELECT SINGLE role FROM trnspace WHERE namespace = @lv_namespace INTO @DATA(lv_role).
     CHECK sy-subrc = 0 AND lv_role = 'C'.
-    " the root chosen for the project in that namespace: the project's own as well (a descriptor read
-    " from a file or P_DESC has no entry repository to compare)
-    IF to_upper( condense( CONV string( p_all ) ) ) CP |{ lv_namespace }*|.
-      RETURN.
-    ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_entry).
       CHECK replace( val = to_lower( condense( ls_entry-url ) ) pcre = `(\.git)?/?$` with = `` )
           = replace( val = to_lower( condense( CONV string( p_url ) ) ) pcre = `(\.git)?/?$` with = `` ).
