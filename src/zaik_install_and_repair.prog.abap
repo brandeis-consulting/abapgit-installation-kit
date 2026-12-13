@@ -766,6 +766,18 @@ CLASS lcl_kit DEFINITION FINAL.
                                               i_forced   TYPE abap_bool
                                               i_pending  TYPE abap_bool DEFAULT abap_false
                                     RETURNING VALUE(r)   TYPE abap_bool.
+    "! Verdict of the init class gate from the facts (no database): foreign I, stop W, open steps O (the
+    "! row stays a step), repository not complete W, not own class or not runnable E - in this order, so
+    "! a class that only comes with an open step (e.g. a branch switch) is not judged before it
+    CLASS-METHODS init_class_verdict IMPORTING it_issues  TYPE tt_issue
+                                               i_package  TYPE csequence
+                                               i_class    TYPE csequence
+                                               i_foreign  TYPE abap_bool
+                                               i_complete TYPE abap_bool
+                                               i_own      TYPE abap_bool
+                                               i_runnable TYPE abap_bool
+                                     EXPORTING e_reason   TYPE string
+                                               e_level    TYPE char1.
     "! another step of the run (priority 1-2, with an action, not done) is still open
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
 
@@ -7677,38 +7689,66 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD init_class_gate.
-    " order: foreign, stop, open steps (the row stays a step), repository not complete, own class - a
-    " class that only comes with an open step (e.g. a branch switch waiting for its go) is not judged yet
+    " the facts from the system, the verdict from INIT_CLASS_VERDICT (unit-tested)
+    DATA lr_tree TYPE RANGE OF devclass.
+    lr_tree = VALUE #( FOR lv_pkg IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
+    DATA(lv_own) = abap_false.
+    " an empty range would match every package
+    IF lr_tree IS NOT INITIAL.
+      SELECT SINGLE devclass FROM tadir
+        WHERE pgmid = 'R3TR' AND object = 'CLAS' AND obj_name = @i_class AND devclass IN @lr_tree
+        INTO @DATA(lv_class_pkg) ##NEEDED.
+      lv_own = xsdbool( sy-subrc = 0 ).
+    ENDIF.
+    SELECT SINGLE clsname FROM seometarel
+      WHERE clsname = @i_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
+      INTO @DATA(lv_runnable) ##NEEDED.
+    DATA(lv_is_runnable) = xsdbool( sy-subrc = 0 ).
+    init_class_verdict( EXPORTING it_issues  = mt_issues
+                                  i_package  = i_package
+                                  i_class    = i_class
+                                  i_foreign  = xsdbool( repo_foreign( i_package ) IS NOT INITIAL )
+                                  i_complete = xsdbool( package_exists( i_package ) = abap_true
+                                                    AND repo_registered( i_package ) = abap_true )
+                                  i_own      = lv_own
+                                  i_runnable = lv_is_runnable
+                        IMPORTING e_reason   = e_reason
+                                  e_level    = e_level ).
+  ENDMETHOD.
+
+
+  METHOD init_class_verdict.
     CLEAR: e_reason, e_level.
-    IF repo_foreign( i_package ) IS NOT INITIAL.
+    IF i_foreign = abap_true.
       e_reason = |package { i_package } belongs to another repository (REPO_FOREIGN)|.
       e_level  = 'I'.
       RETURN.
     ENDIF.
     " a stop of the run (not another run's lock)
-    LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE prio = 0 AND category <> 'KIT_RUNNING' AND category <> 'SUMMARY'
-                                              AND status <> c_done AND status <> c_ok.
+    LOOP AT it_issues TRANSPORTING NO FIELDS WHERE prio = 0 AND category <> 'KIT_RUNNING' AND category <> 'SUMMARY'
+                                               AND status <> c_done AND status <> c_ok.
       e_reason = `the run stopped before`.
       e_level  = 'W'.
       RETURN.
     ENDLOOP.
     " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps",
     " also the repository's own pull or branch switch): the row stays a step, a click runs it after them
-    IF init_class_waits( mt_issues ) = abap_true.
+    IF init_class_waits( it_issues ) = abap_true.
       e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
       e_level  = 'O'.
       RETURN.
     ENDIF.
     " the repository is complete: same gate as the checks after the installation (rows without a step,
     " e.g. REPO_WAITING for another repository)
-    LOOP AT mt_issues TRANSPORTING NO FIELDS
+    DATA(lv_package) = CONV sobj_name( i_package ).
+    LOOP AT it_issues TRANSPORTING NO FIELDS
          WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING'
                  OR category = 'REPO_BRANCH' )
-           AND obj_name = CONV sobj_name( i_package ) AND status <> c_done.
+           AND obj_name = lv_package AND status <> c_done.
       e_reason = `the repository is not complete yet`.
       EXIT.
     ENDLOOP.
-    IF e_reason IS INITIAL AND ( package_exists( i_package ) = abap_false OR repo_registered( i_package ) = abap_false ).
+    IF e_reason IS INITIAL AND i_complete = abap_false.
       e_reason = `the repository is not complete yet`.
     ENDIF.
     IF e_reason IS NOT INITIAL.
@@ -7716,27 +7756,11 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " only the repository's own class: in its package tree, active, with IF_OO_ADT_CLASSRUN
-    DATA lr_tree TYPE RANGE OF devclass.
-    lr_tree = VALUE #( FOR lv_pkg IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
-    " an empty range would match every package
-    IF lr_tree IS INITIAL.
-      e_reason = |package { i_package } has no package tree|.
-      e_level  = 'E'.
-      RETURN.
-    ENDIF.
-    SELECT SINGLE devclass FROM tadir
-      WHERE pgmid = 'R3TR' AND object = 'CLAS' AND obj_name = @i_class AND devclass IN @lr_tree
-      INTO @DATA(lv_class_pkg) ##NEEDED.
-    IF sy-subrc <> 0.
+    IF i_own = abap_false.
       e_reason = |it is not a class of package { i_package } or below|.
       e_level  = 'E'.
-      RETURN.
-    ENDIF.
-    SELECT SINGLE clsname FROM seometarel
-      WHERE clsname = @i_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
-      INTO @DATA(lv_runnable) ##NEEDED.
-    IF sy-subrc <> 0.
-      e_reason = `it does not implement IF_OO_ADT_CLASSRUN (active)`.
+    ELSEIF i_runnable = abap_false.
+      e_reason = |{ i_class } does not implement IF_OO_ADT_CLASSRUN (active)|.
       e_level  = 'E'.
     ENDIF.
   ENDMETHOD.
@@ -13178,6 +13202,9 @@ CLASS ltc_init_class DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION S
     METHODS other_package_is_not_needed FOR TESTING.
     METHODS open_critical_step_waits FOR TESTING.
     METHODS done_steps_do_not_wait FOR TESTING.
+    METHODS branch_open_class_not_judged FOR TESTING.
+    METHODS foreign_class_is_error FOR TESTING.
+    METHODS complete_own_class_may_run FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_init_class IMPLEMENTATION.
@@ -13225,5 +13252,34 @@ CLASS ltc_init_class IMPLEMENTATION.
       ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' )
       ( prio = 1 category = 'DESC_ROOT' status = '@AH@' )
       ( prio = 3 category = 'WORKLIST' action = 'Add' status = '@5C@' ) ) ) ).
+  ENDMETHOD.
+
+  METHOD branch_open_class_not_judged.
+    " I13: the class only comes with the branch switch that waits for its go - a step (O), not an error
+    DATA lv_level TYPE char1.
+    lcl_kit=>init_class_verdict( EXPORTING it_issues = VALUE #(
+                                             ( prio = 2 category = 'REPO_BRANCH' obj_name = 'ZPKG' action = 'Switch branch' status = '@5C@' ) )
+                                           i_package = `ZPKG` i_class = `ZCL_INIT` i_foreign = abap_false
+                                           i_complete = abap_true i_own = abap_false i_runnable = abap_false
+                                 IMPORTING e_level = lv_level ).
+    cl_abap_unit_assert=>assert_equals( act = lv_level exp = 'O' ).
+  ENDMETHOD.
+
+  METHOD foreign_class_is_error.
+    DATA lv_level TYPE char1.
+    lcl_kit=>init_class_verdict( EXPORTING it_issues = VALUE #( ( prio = 2 category = 'REPO_PULL' obj_name = 'ZPKG' status = '@5B@' ) )
+                                           i_package = `ZPKG` i_class = `ZCL_OTHER` i_foreign = abap_false
+                                           i_complete = abap_true i_own = abap_false i_runnable = abap_true
+                                 IMPORTING e_level = lv_level ).
+    cl_abap_unit_assert=>assert_equals( act = lv_level exp = 'E' ).
+  ENDMETHOD.
+
+  METHOD complete_own_class_may_run.
+    DATA lv_reason TYPE string.
+    lcl_kit=>init_class_verdict( EXPORTING it_issues = VALUE #( ( prio = 2 category = 'REPO_BRANCH' obj_name = 'ZPKG' status = '@5B@' ) )
+                                           i_package = `ZPKG` i_class = `ZCL_INIT` i_foreign = abap_false
+                                           i_complete = abap_true i_own = abap_true i_runnable = abap_true
+                                 IMPORTING e_reason = lv_reason ).
+    cl_abap_unit_assert=>assert_initial( lv_reason ).
   ENDMETHOD.
 ENDCLASS.
