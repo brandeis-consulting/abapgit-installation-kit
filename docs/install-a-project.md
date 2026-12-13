@@ -520,13 +520,14 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   abapGit repository holds (`REPO_FOREIGN`) does not run it either. To run a class again,
   repeat the real installation or update. **The init class is code from the repository**, run with your
   authorizations, and its newest version runs with every update: install only projects you trust, read the class
-  at the branch you install, or switch **Run init classes** off and run it yourself.
+  and the code it calls at the branch you install, or switch **Run init classes** off and run it yourself.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
   catalog, user assignment, or their deletion – the kit asks the app deployer once, after the last launchpad
   change of the run (before the checks), to clear the launchpad caches. A step you click in the result does it
   right after the step. Read the row for what was cleared: all caches (`/UI2/INVALIDATE_GLOBAL_CACHES`), or only
   those of your user and `P_USER` when you lack the authorization for the global report (`S_PB_CHIP`, `CHIP_NAME`
-  `X-SAP-UI2*`, `ACTVT` `06`). The global clearing affects all users: their next launchpad start is slower. A
+  `X-SAP-UI2*`, `ACTVT` `06`). The global clearing affects all users in all clients: their next launchpad start is slower; the UI5 resources
+  are reloaded for all users in either case. A
   clearing that was only partial or failed, or an older app deployer, gives a warning row (in the tree under
   **Notes**): run transaction `/UI2/INVAL_CACHES` or have an administrator run it.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
