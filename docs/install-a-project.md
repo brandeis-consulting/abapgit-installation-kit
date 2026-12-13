@@ -524,8 +524,8 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   `Not run - other steps …`): run or repeat them by a click, then click **Action (click)** of the init class row
   in the same result – or start a new real run. Every other open or failed step of the run blocks the class,
   also in a new real run and with `S_GO` `REPO_INITCLASS`: a step you choose not to run keeps the init class
-  from running. When the pull or takeover of its own repository is still open,
-  the row is a warning without a click: complete the repository, then start a new real run. A test run names the class as a step, without checking it; a
+  from running. This includes the pull, takeover or branch switch of its own
+  repository: the class is checked only after them (a class that only comes with the switch is not judged before). A test run names the class as a step, without checking it; a
   click in the column **Action (click)** of its row in a test run's result shows a hint and runs nothing (a click
   on `REF_PROJECT` there starts a real run of the referenced project with all its steps – its init classes run too,
   without a go of their own, unless **Run init classes** is off). **Run init classes** (`P_INIT`) off skips the classes for one run.
