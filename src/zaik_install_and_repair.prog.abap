@@ -8275,7 +8275,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     " the entry repository at the commit its descriptor was read from: a push during the run
-    " mixed an old descriptor with new sources (2025, aik-ux-test f63ff04)
+    " mixed an old descriptor with new sources
     DATA(lv_pin) = xsdbool( mv_desc_sha IS NOT INITIAL AND same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true ).
     DATA(lv_pin_error) = ``.
     IF lv_pin = abap_true.
@@ -11324,7 +11324,9 @@ CLASS lcl_kit IMPLEMENTATION.
                 COND string( WHEN ls_issue-kind IS NOT INITIAL THEN |, area { ls_issue-kind }| ) &&
                 |, priority { ls_issue-prio }</td></tr>| &&
                 COND string( WHEN lv_messages IS NOT INITIAL
-                  THEN |<tr><td valign="top"><b>abapGit messages</b></td><td><ul>{ lv_messages }</ul></td></tr>| ) &&
+                  THEN |<tr><td valign="top"><b>{ COND string( WHEN ls_issue-category = 'REPO_DIFFSTAYS'
+                                                              THEN `Files that still differ` ELSE `abapGit messages` ) }</b></td>| &&
+                       |<td><ul>{ lv_messages }</ul></td></tr>| ) &&
                 |</table>|.
     ENDIF.
     DATA(lv_html) = cl_abap_codepage=>convert_to(
