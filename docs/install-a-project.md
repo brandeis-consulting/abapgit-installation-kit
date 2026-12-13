@@ -91,7 +91,8 @@ authorizations itself (row `NO_AUTH_DEV`, red):
 
 Everything else is checked by SAP's APIs the kit calls (abapGit, package API, CTS, PFCG, launchpad, job and log
 APIs, ABAP Unit, ATC, the gateway cache cleanup and the UI5 app index) when the step runs; a missing authorization
-shows as a red row of that step with SAP's message. The app deployer checks its steps in advance (launchpad content,
+shows as a red row of that step with SAP's message. An init class of the project (`initClass`) runs with your
+authorizations and checks only what it checks itself. The app deployer checks its steps in advance (launchpad content,
 role, role assignment – see below). A run in a background job runs every step under the job step's user, who needs
 the same authorizations; scheduling the job is checked by SAP's job scheduling.
 
@@ -232,7 +233,7 @@ what happens, whether it is critical, reversible and transported.
 6. **Test run – change nothing** (default; it only writes its [run log](#read-the-run-log)), F8. The list starts with
    a plan (repositories, catalogs, apps, job catalogs) and shows every step: what it would do, whether it is
    critical, reversible and transported. Read the critical steps before the real run: the summary
-   names them (`N CRITICAL: …`), a click on a row shows the step and its risk (`CRITICAL`).
+   names them (`N CRITICAL: …`), a double-click on a row shows the step and its risk (`CRITICAL`).
    A test run is one round: its steps and the step count in its summary are what a real run starts with. A real
    run repeats in rounds (up to 16) while it makes progress, so it can run more steps than the test run counts –
    the first row `PLAN_WHAT` names everything the run installs or deletes.
@@ -342,32 +343,34 @@ restore it.
   shows `NO_AUTH`; any other step ends red with SAP's message. Get the authorization and run again.
 
 The line **Last run** in the kit block shows the newest run of the kit in this client and its verdict (Enter
-refreshes it); **Show result** opens its result list from the [run log](#read-the-run-log), also for a run in a
-background job. The result of an older run of a project: click its cell **Last real run** in
+refreshes it); **Show result** opens its result from the [run log](#read-the-run-log), also for a run in a
+background job. The result of a project's last real run: click its cell **Last real run** in
 [Installed projects](#see-the-installed-projects).
 
 ## Read the result
 
 On the screen the result is a tree; a background job (spool) shows the same rows as a flat list. The verdict is
 in the window title and, with the run details, in the lower part when the result opens. The tree has up to four
-groups, each with one node per repository or package and its rows below:
+groups, each with one node per repository, package or topic and its rows below:
 
 - **Stops and errors** – what failed or stopped the run (open).
 - **Steps of this run** (test run: **Steps that would run**, uninstall test run: **Would be removed**) – the steps
   and their state (open).
 - **Notes** – hints and warnings (closed).
-- **In place** – what is already as wanted (closed). When a stop (priority 0) ended the run before the rest was
-  checked, this group is **Not checked – the run stopped before** and its rows say `not checked`.
+- **In place** (test run: **In place / after the run**) – what is already as wanted, and what the run did without a
+  step to click, e.g. the launchpad caches (closed). When a stop (priority 0, red) is among the rows, this group is **Not checked – the run stopped before** and its rows say `not checked`.
 
 Double-click a row for its details below; double-click a group or repository node for all its rows. A click in
-the column **Action (click)** runs that step, as in the list. When a run has exactly one warning, the verdict
+the column **Action (click)** runs that step: it tests the step, asks for your confirmation and then runs it (a
+result opened from the run log is for reading: there it runs nothing). When a run has exactly one warning, the verdict
 names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
 
 - **First row** `PLAN_WHAT`: what the run installs or deletes, in one line – e.g. "Would install: repository Core,
   repository Tools, catalog ZABAP_PROCESSING_CENTER, launchpad app "Processing Center"", or for an uninstall
   "Would delete: 600 objects of Core, …, role ZABAP_PROCESSING_CENTER (+1 user assignment(s))". The plan rows
   below show each part; a part the run changes has no info icon.
-- **Verdict** in the title and the summary row: **red** = at least one error (a failed step, a blocker that
+- **Verdict** in the window title and in the details shown when the result opens (background list: the summary
+  row): **red** = at least one error (a failed step, a blocker that
   stopped the run, a run that did not complete), **yellow** = something waits for you (an open step, a critical
   step waiting for your go, or "start it again" when another run was active), the run is done with warnings, or
   ATC was not verified, **green** = nothing open, no warning. A run done with warnings shows yellow in the list,
@@ -377,23 +380,25 @@ names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   **TEST RUN (nothing changed)** or **REAL RUN**, followed by the next action, e.g.
   `next - run again with "Run all steps" (3 step(s), 1 CRITICAL: pull and overwrite) or click single rows (column
   ACTION)`.
-- **Numbers:** in the details of the summary row (click it): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
+- **Numbers:** in the details shown when the result opens (background list: the summary row): `Rows: 3 plan, 2 done, 0 open, …` counts every row of
   the run once (plan rows, steps by status, log rows).
-- **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
+- **Order (background list):** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
   then what is in place – repositories, apps, job catalogs, catalog, authorizations, launchpad –, unit tests, ATC
   and translations; then rows about the kit itself (`KIT_*`); the run details last.
 - **Short list (background list only):** three or more rows of one topic that are all fine show as one row – click
   it for the full list.
   Translation files that were not imported are one row with the count per repository. Rows with something to do
   or to read always show on their own.
-- **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
+- **Colours (background list):** green only where the run created, changed or fixed something; rows that were already as wanted
   stay neutral; yellow and red are findings.
-- **Rows:** status, topic, object, finding, action, result. The status is an icon; its tooltip says what it means
+- **Rows:** in the tree the columns Finding, State (a word: done, in place, open, error, warning, note, would
+  run, not checked), Action (click), Risk and Result; a group or repository node shows the worst state of its rows.
+  In the background list: status, topic, object, finding, action, result. The status is an icon; its tooltip says what it means
   (e.g. "Test run - this step would run"). In the run log it is a word: `TESTED` (a test run: a real run would run
   this step), `OPEN` (click the action to run it), `DONE`, `OK`, `ERROR`, `WARNING`, `HINT` (information, nothing
   to do). The technical category is in the layout and in the run
   log; Action and Result are hidden when no row has one, and the object is left out when it is only the root
-  package. A click on a row shows all details below: the step and its risk, the result, what the step does, the
+  package. A double-click on a row (background list: a click) shows all details below: the step and its risk, the result, what the step does, the
   object and the abapGit messages (for `REPO_DIFFSTAYS`: the files that still differ).
 - **Foreign objects:** an object outside the project that cannot be activated because it uses a missing object of
   the project gets its own warning row `ACT_FOREIGN` (object, package, missing entities).
@@ -478,18 +483,25 @@ names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   and the row counts.
 - **Init classes** (`REPO_INITCLASS`): a repository whose descriptor names an init class (`initClass`) gets it run
   once in every real installation or update that includes the repository, after the pulls and before the checks
-  – with your user and your authorizations (in a job: the job's user). The row shows the first 242 characters of
-  the class's output as its result, or the exception text in red; the database changes the class has not
-  committed itself are rolled back. A test run names the class it would run, without checking it; **Run init
-  classes** (`P_INIT`) off skips them for one run. The kit runs a class only when it is a class of the
-  repository's package tree that implements `IF_OO_ADT_CLASSRUN`, and only when the repository is completely
-  pulled – otherwise the row says why it did not run. What the class does is up to the project: read the
-  project's documentation before the real run.
+  – with your user and your authorizations (in a job: the job's user). The column Result shows the first 247
+  characters of its output (`No output` when it writes nothing). When the class raises an exception, the row is
+  red and names it; the open database changes are rolled back, but what the class committed, explicitly or
+  implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or an error message the class
+  sends, ends the whole run before the checks: run again with **Run init classes** off and report it to the
+  project. A test run names the class it would run, without checking it; **Run init classes** (`P_INIT`) off
+  skips them for one run. The kit runs a class only when it is a class of the repository's package tree that
+  implements `IF_OO_ADT_CLASSRUN`, and only when the repository is completely pulled – otherwise the row says why
+  it did not run: a repository not complete yet runs its class with the next real run that completes it; "not a
+  class of …" or "does not implement …" is an error of the project – report it there. To run a class again,
+  repeat the real installation or update. **The init class is code from the repository**, run with your
+  authorizations, and its newest version runs with every update: install only projects you trust, read the class
+  at the branch you install, or switch **Run init classes** off and run it yourself.
 - **Launchpad caches** (`LP_CACHE`): after the launchpad changes of a real run – catalogs, apps, role, business
   catalog, user assignment, or their deletion – the kit asks the app deployer once, after the last launchpad
   change of the run (before the checks), to clear the launchpad caches. A step you click in the result does it
   right after the step. Read the row for what was cleared: all caches (`/UI2/INVALIDATE_GLOBAL_CACHES`), or only
-  those of your user and `P_USER` when you lack the authorization for the global report. When the row says the
+  those of your user and `P_USER` when you lack the authorization for the global report (`S_PB_CHIP`, `CHIP_NAME`
+  `X-SAP-UI2*`, `ACTVT` `06`). The global clearing affects all users: their next launchpad start is slower. When the row says the
   caches were not (fully) cleared, only for some users, or is a warning (an older app deployer), run transaction
   `/UI2/INVAL_CACHES` or have an administrator run it.
 - **Checks:** after a real installation the kit runs the unit tests of every installed repository of the project –
@@ -633,7 +645,7 @@ is critical: with **Run safe steps** nothing of the project is deleted, the step
   **Run all steps** runs all rounds and removes everything `PLAN_WHAT` lists, except what a row says stays
   (`UNINST_AUTH`, `REPO_FOREIGN`, `REPO_NAMESPACE`); a referenced project it lists (`P_UNREF`) goes by its child run,
   which
-  `UNINST_USED` can stop. A click on a row runs that one step only – do not remove a project row by row.
+  `UNINST_USED` can stop. A click in the column **Action (click)** runs that one step only – do not remove a project row by row.
 - The plan rows of the repositories say `to be removed` in the test run and `gone` after the real uninstall – except
   a repository the kit keeps: `<other repository> - left as it is (REPO_FOREIGN)` or
   `namespace /<NS>/ - kept (REPO_NAMESPACE)`, checked or not. `PLAN_WHAT` does not name such a repository.

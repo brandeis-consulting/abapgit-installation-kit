@@ -76,10 +76,10 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   give that parameter a package below the root (installation) or leave it empty (uninstall – it would delete that
   package);
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
-* The kit asks the app deployer to clear the launchpad caches once per project in a real run, after its last launchpad change
-  (row `LP_CACHE` says what was cleared) – was: after every single launchpad step, up to about 15 times in a run
-  with 12 apps. A step clicked in the result asks right after it. Needs the app deployer of this kit version (`KIT_UPDATE`); an older one gives a
-  warning to run `/UI2/INVAL_CACHES`
+* The kit asks the app deployer to clear the launchpad caches once per project in a real run, after its last
+  launchpad change (row `LP_CACHE` says what was cleared; a partial clearing is a warning) – was: after every single
+  launchpad step, up to about 15 times in a run with 12 apps. A step clicked in the result asks right after it.
+  Needs the app deployer of this kit version (`KIT_UPDATE`); an older one gives a warning to run `/UI2/INVAL_CACHES`
 
 **Screen and result**
 * The result on the screen is a tree: stops and errors, the steps of the run, notes and what is in place, each by
@@ -94,7 +94,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 **Descriptor**
 + Key `repositories[].initClass`: a class of the repository (`IF_OO_ADT_CLASSRUN`) that a real installation or
   update calls once after the pulls and before the checks, e.g. for sample data (row `REPO_INITCLASS`: its output,
-  or its exception, with its uncommitted database changes rolled back). A test run names it without checking it;
+  or its exception, with the open database LUW rolled back). A test run names it without checking it;
   `P_INIT` (**Run init classes**, default on) switches it off for a run. Kit 0.2 rejects the key
 + Key `packages[].stacks` (e.g. `["2023", "2025"]`; or `CLOUD`): a package only for these releases, matched
   exactly; on other releases it is not created and its folder is not pulled (`REPO_RELEASE`; on a first
