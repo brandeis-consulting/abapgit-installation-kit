@@ -8274,6 +8274,10 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_error) = lv_error.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
+        WHEN lv_removed IS NOT INITIAL
+          THEN |Mixed change recording, retry failed after deleting { lv_removed }: align the recording of | &&
+               |{ ls_repo-package }, its subpackages and the root (SE21) or take the deleted names out of the | &&
+               |open request (SE01), run again|
         WHEN lt_recording IS INITIAL
           THEN |Mixed change recording in { ls_repo-package }: give it, its subpackages and the root the same | &&
                |recording (SE21), run again|
@@ -8283,8 +8287,7 @@ CLASS lcl_kit IMPLEMENTATION.
         WHEN lv_mix_auth = abap_false
           THEN |Mixed change recording: deleting the empty { lv_mix_list } needs S_TABU_DIS (NO_AUTH_DEV) - or | &&
                |align their recording (SE21), run again|
-        ELSE |Mixed change recording{ COND string( WHEN lv_removed IS NOT INITIAL THEN | (deleted: { lv_removed })| ) }: | &&
-             |align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
+        ELSE |Mixed change recording: align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
              |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
