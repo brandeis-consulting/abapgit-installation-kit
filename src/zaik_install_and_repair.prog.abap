@@ -1310,7 +1310,11 @@ CLASS lcl_kit DEFINITION FINAL.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     " init classes of the repositories (descriptor key initClass, P_INIT): after the pulls, before VERIFY
     METHODS run_init_classes.
-    METHODS init_class_run IMPORTING i_class TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    METHODS init_class_run IMPORTING i_class TYPE sobj_name i_package TYPE devclass i_test TYPE abap_bool
+                           RETURNING VALUE(r) TYPE string.
+    " gates of an init class: empty E_REASON = may run; E_LEVEL E error, W warning, I note
+    METHODS init_class_gate IMPORTING i_class TYPE sobj_name i_package TYPE devclass
+                            EXPORTING e_reason TYPE string e_level TYPE char1.
     "! Real run: the launchpad caches cleared once, after the last launchpad change of the run (the app
     "! deployer skips its own clearing in every single step, P_NOCACH) - row LP_CACHE
     "! I_CLICK: a step clicked in the result list (also of a test run)
@@ -7551,45 +7555,15 @@ CLASS lcl_kit IMPLEMENTATION.
         fix( EXPORTING i_test = abap_true CHANGING cs_issue = mt_issues[ lines( mt_issues ) ] ).
         CONTINUE.
       ENDIF.
-      " the repository is complete: same gate as the checks after the installation - a class not run
-      " always gets a row (a developer looks for REPO_INITCLASS)
-      DATA(lv_open_pull) = abap_false.
-      LOOP AT mt_issues TRANSPORTING NO FIELDS
-           WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING' )
-             AND obj_name = CONV sobj_name( ls_repo-package ) AND status <> c_done.
-        lv_open_pull = abap_true.
-        EXIT.
-      ENDLOOP.
-      IF repo_foreign( ls_repo-package ) IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
-             i_devclass = ls_repo-package
-             i_info = |{ ls_repo-name }: init class { lv_name } not run - package { ls_repo-package } belongs to | &&
-                      |another repository (REPO_FOREIGN)| ).
-        CONTINUE.
-      ENDIF.
-      IF lv_open_pull = abap_true OR line_exists( mt_issues[ category = 'POSTPONED' ] )
-         OR package_exists( ls_repo-package ) = abap_false OR repo_registered( ls_repo-package ) = abap_false.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
-             i_devclass = ls_repo-package i_warn = abap_true
-             i_info = |{ ls_repo-name }: init class { lv_name } not run - the repository is not complete yet| ).
-        CONTINUE.
-      ENDIF.
-      " only the repository's own class: in its package tree, active, with IF_OO_ADT_CLASSRUN
-      DATA lr_tree TYPE RANGE OF devclass.
-      lr_tree = VALUE #( FOR lv_pkg IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
-      SELECT SINGLE devclass FROM tadir
-        WHERE pgmid = 'R3TR' AND object = 'CLAS' AND obj_name = @lv_name AND devclass IN @lr_tree
-        INTO @DATA(lv_class_pkg).
-      DATA(lv_own) = xsdbool( sy-subrc = 0 ).
-      SELECT SINGLE clsname FROM seometarel
-        WHERE clsname = @ls_repo-init_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
-        INTO @DATA(lv_runnable).
-      IF lv_own = abap_false OR sy-subrc <> 0.
-        add( i_prio = 1 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
-             i_devclass = ls_repo-package i_error = abap_true
-             i_info = |{ ls_repo-name }: init class { lv_name } not run - | &&
-                      COND string( WHEN lv_own = abap_false THEN |it is not a class of package { ls_repo-package } or below|
-                                   ELSE `it does not implement IF_OO_ADT_CLASSRUN (active)` ) ).
+      " the gates (complete repository, own package tree, IF_OO_ADT_CLASSRUN) - the same method as for a
+      " click on the row: a class not run always gets a row (a developer looks for REPO_INITCLASS)
+      init_class_gate( EXPORTING i_class = lv_name i_package = CONV #( ls_repo-package )
+                       IMPORTING e_reason = DATA(lv_reason) e_level = DATA(lv_level) ).
+      IF lv_reason IS NOT INITIAL.
+        add( i_prio = COND #( WHEN lv_level = 'E' THEN 1 ELSE 2 ) i_kind = c_install i_category = 'REPO_INITCLASS'
+             i_object = 'CLAS' i_name = lv_name i_devclass = ls_repo-package
+             i_error = xsdbool( lv_level = 'E' ) i_warn = xsdbool( lv_level = 'W' )
+             i_info = |{ ls_repo-name }: init class { lv_name } not run - { lv_reason }| ).
         CONTINUE.
       ENDIF.
       " CRITICAL: runs with "Run all steps", a click on the row or S_GO REPO_INITCLASS; with "Run safe
@@ -7605,19 +7579,19 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD init_class_run.
     " the init class of a repository (descriptor key initClass): MAIN once, then COMMIT; an exception
-    " rolls back the open database LUW. Gates (own package tree, complete pull) are checked before the
-    " step is offered; here only that it still implements IF_OO_ADT_CLASSRUN (a click comes later)
+    " rolls back the open database LUW. The gates run here again: a click on the row of a test run's
+    " result (pull still open) or of a later state must not run a class the real run would not
     IF i_test = abap_true.
       r = |Would run { i_class }: code of the repository, with your user and your authorizations|.
       RETURN.
     ENDIF.
-    SELECT SINGLE clsname FROM seometarel
-      WHERE clsname = @i_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
-      INTO @DATA(lv_runnable).
-    IF sy-subrc <> 0.
-      r = fail( |ERROR: { i_class } does not implement IF_OO_ADT_CLASSRUN (active)| ).
+    init_class_gate( EXPORTING i_class = i_class i_package = i_package
+                     IMPORTING e_reason = DATA(lv_reason) ).
+    IF lv_reason IS NOT INITIAL.
+      r = fail( |Not run - { lv_reason }| ).
       RETURN.
     ENDIF.
+    DATA(lv_runnable) = CONV seoclsname( i_class ).
     DATA(lo_out) = NEW lcl_classrun_out( ).
     DATA lo_init TYPE REF TO object.
     TRY.
@@ -7633,6 +7607,49 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN lv_output IS INITIAL THEN `No output`
                 WHEN strlen( lv_output ) > 245 THEN |Output: { substring( val = lv_output len = 242 ) }...|
                 ELSE |Output: { lv_output }| ).
+  ENDMETHOD.
+
+
+  METHOD init_class_gate.
+    CLEAR: e_reason, e_level.
+    IF repo_foreign( i_package ) IS NOT INITIAL.
+      e_reason = |package { i_package } belongs to another repository (REPO_FOREIGN)|.
+      e_level  = 'I'.
+      RETURN.
+    ENDIF.
+    " the repository is complete: same gate as the checks after the installation
+    LOOP AT mt_issues TRANSPORTING NO FIELDS
+         WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING' )
+           AND obj_name = CONV sobj_name( i_package ) AND status <> c_done.
+      e_reason = `the repository is not complete yet`.
+      EXIT.
+    ENDLOOP.
+    IF e_reason IS INITIAL AND ( line_exists( mt_issues[ category = 'POSTPONED' ] )
+       OR package_exists( i_package ) = abap_false OR repo_registered( i_package ) = abap_false ).
+      e_reason = `the repository is not complete yet`.
+    ENDIF.
+    IF e_reason IS NOT INITIAL.
+      e_level = 'W'.
+      RETURN.
+    ENDIF.
+    " only the repository's own class: in its package tree, active, with IF_OO_ADT_CLASSRUN
+    DATA lr_tree TYPE RANGE OF devclass.
+    lr_tree = VALUE #( FOR lv_pkg IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid = 'R3TR' AND object = 'CLAS' AND obj_name = @i_class AND devclass IN @lr_tree
+      INTO @DATA(lv_class_pkg) ##NEEDED.
+    IF sy-subrc <> 0.
+      e_reason = |it is not a class of package { i_package } or below|.
+      e_level  = 'E'.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE clsname FROM seometarel
+      WHERE clsname = @i_class AND refclsname = 'IF_OO_ADT_CLASSRUN' AND version = '1'
+      INTO @DATA(lv_runnable) ##NEEDED.
+    IF sy-subrc <> 0.
+      e_reason = `it does not implement IF_OO_ADT_CLASSRUN (active)`.
+      e_level  = 'E'.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -9582,7 +9599,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = deployer_item( i_category = cs_issue-category i_object = cs_issue-object
                                    i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REPO_INITCLASS'.
-        lv_result = init_class_run( i_class = cs_issue-obj_name i_test = i_test ).
+        lv_result = init_class_run( i_class = cs_issue-obj_name i_package = cs_issue-devclass i_test = i_test ).
       WHEN 'UNINST_JOB'.
         lv_result = delete_jobs( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'UNINST_APPLOG'.
