@@ -995,6 +995,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS check_root.
     "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
+    "! Which package of the installation descriptor the root package is (empty: none)
+    METHODS root_own_kind RETURNING VALUE(r) TYPE string.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
     METHODS find_role_request.
@@ -6028,21 +6030,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " the root is the parent of the project's packages, never one of them (it would become its own
     " superpackage: the real run stops half-way with PKG_PARENT)
-    DATA(lv_own) = ``.
-    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_own_pkg) WHERE name IS NOT INITIAL.
-      IF to_upper( condense( ls_own_pkg-name ) ) = p_all.
-        lv_own = `packages`.
-      ENDIF.
-    ENDLOOP.
-    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_own_repo) WHERE package IS NOT INITIAL.
-      IF to_upper( condense( ls_own_repo-package ) ) = p_all.
-        lv_own = |repository { ls_own_repo-name }|.
-      ENDIF.
-    ENDLOOP.
-    IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = p_all
-       OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = p_all.
-      lv_own = `fioriAuthContent`.
-    ENDIF.
+    DATA(lv_own) = root_own_kind( ).
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = |Root package { p_all } is a package of the installation descriptor ({ lv_own }): choose the | &&
@@ -8280,14 +8268,16 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @lt_recording.
+      " remedy first: the run log keeps 255 characters (abapGit's own text goes last)
+      DATA(lv_mix_error) = lv_error.
       IF lt_recording IS INITIAL.
-        lv_error = |{ lv_error } - no subpackage records changes: compare the change recording of { ls_repo-package } | &&
-                   |with that of its subpackages and of the root package (SE21) and run again|.
+        lv_error = |Mixed change recording below { ls_repo-package } (abapGit refuses it): give it, its subpackages | &&
+                   |and the root the same change recording (SE21) and run again. abapGit: { lv_mix_error }|.
       ELSE.
-        lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
-                   |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
-                   |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
-                   |take the names out of that request (SE01) and run again|.
+        lv_error = |Mixed change recording below { ls_repo-package } (abapGit refuses it). Subpackages with recording | &&
+                   |left (objects, foreign below, or not deletable): align their recording (SE21), or empty and | &&
+                   |delete them and take their names out of the open request (SE01); run again: | &&
+                   |{ concat_lines_of( table = lt_recording sep = `, ` ) }. abapGit: { lv_mix_error }|.
       ENDIF.
     ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
@@ -9165,6 +9155,14 @@ CLASS lcl_kit IMPLEMENTATION.
     find_kit( ).
     " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
     find_role_request( ).
+    " the root is the parent of the project's packages: one of them as root would take the whole
+    " package (and an abapGit purge of whoever holds it) into the root step - stop before any change
+    DATA(lv_root_desc) = root_own_kind( ).
+    IF lv_root_desc IS NOT INITIAL.
+      add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |Nothing changed: root package { p_all } is a package of the project ({ lv_root_desc }) - | &&
+                    |give the package above the project's packages as root (P_ALL), or leave it empty| ).
+    ENDIF.
     IF line_exists( mt_issues[ prio = 0 ] ).
       RETURN.
     ENDIF.
@@ -9946,6 +9944,26 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD root_own_kind.
+    " which package of the installation descriptor the root P_ALL is (empty: none)
+    CHECK p_all IS NOT INITIAL.
+    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_own_pkg) WHERE name IS NOT INITIAL.
+      IF to_upper( condense( ls_own_pkg-name ) ) = p_all.
+        r = `packages`.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_own_repo) WHERE package IS NOT INITIAL.
+      IF to_upper( condense( ls_own_repo-package ) ) = p_all.
+        r = |repository { ls_own_repo-name }|.
+      ENDIF.
+    ENDLOOP.
+    IF zcl_aik_descriptor=>gs-fiori_auth_content-abap_cloud = p_all
+       OR zcl_aik_descriptor=>gs-fiori_auth_content-standard_abap = p_all.
+      r = `fioriAuthContent`.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD check_root_foreign.
     " an installation puts the project's packages below the root: a root that abapGit holds for another
     " repository would take them into that repository (its next pull or uninstall would treat them as its
@@ -10090,10 +10108,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package)    = CONV devclass( i_name ).
     " the root package is never purged with abapGit: a registration there is another repository's
     " (the root is never a package of the project), and its purge would delete that whole repository
-    " (unless the root was given as one of the project's repository packages: that one is purged)
-    DATA(lt_purge_catalog) = repo_catalog( ).
-    DATA(lv_registered) = xsdbool( repo_registered( lv_package ) = abap_true AND
-                                   ( lv_package <> p_all OR line_exists( lt_purge_catalog[ package = lv_package ] ) ) ).
+    " (a root that is one of the project's packages stops the uninstall before: ROOT_IN_DESC)
+    DATA(lv_registered) = xsdbool( lv_package <> p_all AND repo_registered( lv_package ) = abap_true ).
     DATA(lv_before)     = lines( release_content( lv_package ) ).
     IF i_test = abap_true.
       r = |{ COND string( WHEN lv_registered = abap_true THEN `abapGit purge` ELSE `abapGit delete` ) } | &&
