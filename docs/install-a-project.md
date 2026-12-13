@@ -517,7 +517,7 @@ verdict names it, e.g. `done, 1 warning: ATC Demos (ZDEMO)`.
   committed, explicitly or implicitly (RFC, `WAIT`, `SUBMIT`, a started job), stays. A runtime error (dump), or
   an error message the class sends, ends the whole run before the checks; the run log then shows the run as
   still running, without its result: run again with **Run init classes** off and report it to the project.
-  Init classes run only in a real run: a click on the row in a test run's result shows a hint and leaves the row
+  Init classes run only in a real run: a click in the column **Action (click)** of its row in a test run's result shows a hint and leaves the row
   as it is – start a real run with **Run all steps**, or with **Run safe steps** and click its column **Action (click)** there. The kit
   runs the class only when the class is a class of the repository's package tree that implements
   `IF_OO_ADT_CLASSRUN` and the repository is completely pulled – otherwise the row says why: a repository not
