@@ -8207,8 +8207,21 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
+      " a tree with and without change recording: abapGit refuses it, the real run may then delete the
+      " empty recording subpackages (only abapGit's answer tells, so the test run names the candidates)
+      DATA lr_test_tree TYPE RANGE OF devclass.
+      lr_test_tree = VALUE #( FOR lv_test_sub IN subtree( ls_repo-package ) ( sign = 'I' option = 'EQ' low = lv_test_sub ) ).
+      SELECT devclass, korrflag FROM tdevc WHERE devclass IN @lr_test_tree INTO TABLE @DATA(lt_test_rec).
+      DATA lt_test_cand TYPE string_table.
+      LOOP AT lt_test_rec INTO DATA(ls_test_rec) WHERE korrflag = abap_true AND devclass <> ls_repo-package.
+        APPEND CONV string( ls_test_rec-devclass ) TO lt_test_cand.
+      ENDLOOP.
+      DATA(lv_test_mixed) = xsdbool( lt_test_cand IS NOT INITIAL AND line_exists( lt_test_rec[ korrflag = abap_false ] ) ).
       r = |Register { ls_repo-url } for { ls_repo-package } (branch { branch_for( ls_repo-url ) }, | &&
-          |folder logic FULL, language version any)|.
+          |folder logic FULL, language version any)| &&
+          COND string( WHEN lv_test_mixed = abap_true
+            THEN |; mixed change recording - if abapGit refuses it, the real run deletes the empty ones of | &&
+                 |{ concat_lines_of( table = lt_test_cand sep = `, ` ) } (P_TRKORR) when all can go| ).
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -8307,9 +8320,6 @@ CLASS lcl_kit IMPLEMENTATION.
         WHEN lv_mix_auth = abap_false
           THEN |Mixed change recording: deleting the empty { lv_mix_list } needs S_TABU_DIS (NO_AUTH_DEV) - or | &&
                |align their recording (SE21), run again|
-        WHEN lt_recording IS NOT INITIAL
-          THEN |Mixed change recording: deleting the empty { lv_mix_list } failed - align their recording | &&
-               |(SE21) or take their names out of the open request (SE01), run again. { lv_mix_fail }|
         ELSE |Mixed change recording: align the recording of { lv_mix_list } (SE21) or take their names out of the open request | &&
              |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
