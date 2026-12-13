@@ -241,11 +241,14 @@
 *&                (TADIR STRW, others &NC&) as well
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
-*&                never registered twice, pulled or deleted
+*&                never registered twice, pulled or deleted; an error in an
+*&                uninstall when abapGit cannot say who holds a selected
+*&                repository's package: the uninstall stops, nothing changed
 *&  REPO_NAMESPACE uninstall: the package is in a namespace the system only
 *&                receives (TRNSPACE role C) - kept; an error when such a
 *&                package (or a foreign one) lies below a repository
-*&                package: the whole uninstall stops, nothing changed
+*&                package or, in a whole-project uninstall, below another
+*&                package of the project: the uninstall stops, nothing changed
 *&  REF_PROJECT   another project of references[] (own descriptor):
 *&                installed or updated by its own kit run as a child of
 *&                this run (P_PARENT); CRITICAL - its go runs all steps of
@@ -2477,7 +2480,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_what = `Request in which the kit records every change (packages, pulls, activation, launchpad, SU24), ` &&
                   `so that a transport landscape receives the same state. Needed for a real run when a ` &&
                   `package of the project tree records changes; a local root package needs none. A local root with a ` &&
-                  `package that records changes below it cannot run either way (NO_REQUEST without, ROOT_LOCAL with a ` &&
+                  `project package that records changes below it cannot run either way (NO_REQUEST without, ROOT_LOCAL with a ` &&
                   `request): move or delete that package first (SE21).`.
         lv_transport = `Yes - this is the request that is transported.`.
       WHEN 'P_TEST'.
@@ -4052,8 +4055,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `still registers it - other projects or SAP content may use it. The project leaves the ` &&
                                  `installed projects all the same. To remove it, use abapGit (Uninstall) and SE80 ` &&
                                  `yourself. Changes nothing. As an error: such a package (or one another abapGit ` &&
-                                 `repository holds) lies below a repository package of the project - the abapGit purge ` &&
-                                 `would delete it with the repository, so the whole uninstall stops before any change; ` &&
+                                 `repository holds) lies below a repository package of the project, or - when the whole ` &&
+                                 `project goes - below another package of the project (packages, Fiori and authorization ` &&
+                                 `content); the deletion would take it along, so the whole uninstall stops before any change; ` &&
                                  `move the package out (SE21) and run again.`
       WHEN 'DESC_OLDNAMES'  THEN `Hint for the project's author: the installation descriptor uses the old names abapCloud / ` &&
                                  `standardAbap (values of rootLanguageVersion and packages[].languageVersion, keys of ` &&
@@ -9935,10 +9939,10 @@ CLASS lcl_kit IMPLEMENTATION.
           r = `registered in abapGit as an offline repository (ZIP import)`.
         ENDIF.
       ENDIF.
-      " abapGit could not answer: not the project's for this run (never deleted on a guess), not cached
+      " abapGit could not answer: not the project's for this run (never deleted on a guess); cached, so every
+      " step of the run (blocker check, uninstall loop, run log) sees the same answer
       IF r IS INITIAL AND lv_error IS NOT INITIAL.
         r = |not known to be the project's - abapGit could not say who holds it ({ lv_error })|.
-        RETURN.
       ENDIF.
     ENDIF.
     APPEND |{ lv_package }\|{ r }| TO mt_foreign.
