@@ -954,6 +954,9 @@ CLASS lcl_kit DEFINITION FINAL.
            END OF ty_row.
 
     DATA mt_issues   TYPE tt_issue.
+    " a result read from the run log (Show result, Last real run): for reading - its steps would run
+    " with the settings of the current screen, not those of that run
+    DATA mv_read_only TYPE abap_bool.
     DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
@@ -2021,6 +2024,7 @@ CLASS lcl_kit IMPLEMENTATION.
                       info = ls_item-info action = ls_item-action result = ls_item-result_text risk = ls_item-risk
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
     ENDLOOP.
+    lo_list->mv_read_only = abap_true.
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_warnings = ls_run-warnings.
     lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
@@ -12392,6 +12396,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " category or finding: show the details; action: run the step
     IF column <> 'ACTION'.
       show_detail( row ).
+      RETURN.
+    ENDIF.
+    IF mv_read_only = abap_true.
+      MESSAGE `Result of an earlier run, for reading: to run its steps, load the project and start a test run`
+              TYPE 'I'.
       RETURN.
     ENDIF.
     ASSIGN mt_issues[ row ] TO FIELD-SYMBOL(<issue>).
