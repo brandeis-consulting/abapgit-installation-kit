@@ -196,6 +196,7 @@ names the entry when:
 - `uninstallable` is not `true` or `false` without quotes;
 - a repository lacks `name` or `package`, its `url` is not `https://github.com/<owner>/<repository>`, or its name
   is longer than 40 characters;
+- a repository's `initClass` is no ABAP class name (letters, digits, `_` and `/`, at most 30 characters);
 - a `dependsOn` names neither a repository nor a reference, or a `dependsOn` chain leads back to a repository
   (a cycle: a repository that depends on itself or on a repository that depends on it); a reference ends a chain;
 - a reference lacks `name` or `url`, its URL is not a GitHub repository URL, its name is longer than 40

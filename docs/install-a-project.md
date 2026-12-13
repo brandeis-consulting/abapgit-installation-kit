@@ -393,7 +393,8 @@ there it runs nothing). When a run has exactly one warning, the verdict names it
 - **Order:** the result first; then what needs attention (errors, warnings, open steps, the steps of the plan);
   then what is in place – repositories, apps, job catalogs, catalog, authorizations, launchpad –, unit tests, ATC
   and translations; then rows about the kit itself (`KIT_*`); the run details last.
-- **Short list:** three or more rows of one topic that are all fine show as one row; its details list them all.
+- **Short list:** three or more fine rows of one category (in a real run also five or more done steps of one
+  category) show as one row; its details list them all.
   Translation files that were not imported are one row with the count per repository. Rows with something to do
   or to read always show on their own.
 - **Colours:** green only where the run created, changed or fixed something; rows that were already as wanted
@@ -481,11 +482,11 @@ there it runs nothing). When a run has exactly one warning, the verdict names it
 - **Content for another release** (`RELEASE_OBJ`, warning): objects in a package meant for another release or
   stack. A run never deletes them, because something may still use them. Delete them yourself if nothing uses them,
   or give the go `S_GO = RELEASE_OBJ` ([without the screen](#call-without-the-screen-submit-job-ai)).
-- **Objects:** the details shown when the result opens (flat list: the summary row) count the objects of the project –
+- **Objects:** the details of the result row (shown when the result opens) count the objects of the project –
   the packages of its descriptor
   below the root package – before and after the run
   (`objects of this project (packages of its descriptor below ZROOT): 0 at start, 25 at end (+25)`). The run
-  details (shown when the result opens; flat list: at its end) name the descriptor source, the requests that were used
+  details (in the details of the result row, and as rows at the end of the list) name the descriptor source, the requests that were used
   – or why none was needed
   (test run, packages that record no changes, a client that records no customizing changes) –, the repositories
   and the row counts.
@@ -1006,7 +1007,7 @@ rows after every round): a run without `FINISHED_AT` that no longer runs stopped
 | `RUN_ID`, `PARENT_ID` | ID of the run; the run of a caller it belongs to (e.g. `ZAIK_REGRESSION`, or the run that installed or uninstalled a referenced project) |
 | `SYSTEM_ID`, `REPO_URL`, `RUN_MODE`, `STAGE`, `TEST_RUN` | system, entry repository, `INSTALL` / `UNINSTALL` / `KIT_UPDATE`, Fiori level, test run |
 | `STARTED_AT`, `FINISHED_AT` | UTC time stamps |
-| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow on the screen (node **Result**, flat list) |
+| `VERDICT`, `ERRORS`, `WARNINGS`, `OPEN_STEPS`, `SUMMARY` | `G` nothing open, `Y` steps open or ATC not verified (`VERIFY_ATC`), `R` errors; a `G` run with `WARNINGS` shows yellow on the screen (the result row) |
 | `RUN_USER`, `JOB_NAME`, `JOB_COUNT`, `TRKORR` | who, which background job, which request |
 | `ROOT_PACKAGE`, `REPOS`, `GIT_DEST`, `VERSION` | root package, the repository check boxes (`X`/`-`), the SM59 destination and the project's version: what **Installed projects** fills the screen with |
 | `BRANCH`, `COMMIT_SHA` | branch and commit of the entry repository the descriptor was read from; `BRANCH` keeps 60 characters (`P_BRANCH` takes 100), a longer name is cut here and in **Installed projects** |
