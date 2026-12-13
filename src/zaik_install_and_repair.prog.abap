@@ -2536,15 +2536,17 @@ CLASS lcl_kit IMPLEMENTATION.
                   `the descriptor (fine-grained, read-only, with an expiry date) as password. The kit tests ` &&
                   `the destination (GIT_DEST) and makes abapGit use it for the repositories of the ` &&
                   `descriptor only: its user exit ZCL_ABAPGIT_USER_EXIT, created in $TMP if there is none ` &&
-                  `(GIT_EXIT), holds no token and no destination - the run passes both in its ABAP memory (ID ` &&
-                  `ZAIK_GIT_LOGIN), so other users and sessions are not affected. The memory ID is not cleared ` &&
+                  `(GIT_EXIT), holds no token and no destination - the run passes the destination name and ` &&
+                  `the repository URLs in its ABAP memory (ID ZAIK_GIT_LOGIN; the token stays in SM59), so ` &&
+                  `other users and sessions are not affected. The memory ID is not cleared ` &&
                   `at the end: a program calling the kit with SUBMIT AND RETURN keeps the routing for its own ` &&
                   `later abapGit calls to these repositories in the same session. An own exit: ` &&
                   `IMPORT destination = lv_dest repos = lt_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN' in ` &&
                   `CREATE_HTTP_CLIENT. Public repositories need no destination.`.
         lv_critical = `No. The token stays in the SAP secure store of the destination (SM59), as for any ` &&
-                      `destination - the kit does not read it back, show it or put it into a variant. The exit routes only runs of the kit that pass ` &&
-                      `a destination; for everybody else abapGit works as without it.`.
+                      `destination - the kit does not read it back, show it or put it into a variant. The exit routes only the session of a ` &&
+                      `kit run that passes a destination (and its SUBMIT AND RETURN caller); for everybody else ` &&
+                      `abapGit works as without it.`.
         lv_reversible = `Yes: delete the class ZCL_ABAPGIT_USER_EXIT (SE24) and the destination (SM59).`.
         lv_transport = `Not transported: the exit is local ($TMP), destinations are maintained per system.`.
       WHEN 'P_UNREF'.
@@ -8144,7 +8146,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD direct_tables_allowed.
     " the groups of the tables the kit writes (TDDAT): TADIR STRW; DD02L, DDDDLSRC and object tables
-    " have none (&NC&). Checked on 2025; read again for the customer's system
+    " have none (&NC&) on the systems checked; read again for the customer's system
     DATA lr_groups TYPE RANGE OF tddat-cclass.
     SELECT 'I' AS sign, 'EQ' AS option, cclass AS low FROM tddat
       WHERE tabname IN ('TADIR', 'DD02L', 'DDDDLSRC') AND cclass <> @space
