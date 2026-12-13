@@ -62,7 +62,7 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   repository because its package tree mixes packages with and without change recording, and the repository
   package itself records no changes, the kit deletes the empty subpackages with recording (for example left by an
   uninstall), each with its empty subpackages, in your request (`P_TRKORR`) and registers the repository again;
-  the pull (or `PKG_RECORD`) creates again those that are folders of the repository, the next run (`PKG_MISSING`)
+  the pull (or `PKG_RECORD`) creates again those that are folders of the repository, a later round (`PKG_MISSING`)
   those that are packages of the descriptor; others do not come back.
   Empty means no object entry in it or below it at all, also none with the deletion flag of an open request. It
   deletes them only when every one of them can go. When one must stay – it is not empty, or it, a package below it
@@ -198,8 +198,8 @@ what happens, whether it is critical, reversible and transported.
    before anything is changed. For `ROOT_IN_DESC`: give the package above the project's packages as root, or for
    an installed project leave the field empty (the run then finds the root). When the row names `P_FAC` or
    `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), in every mode: if it is the package the
-   project's content is or was installed in, give a root above it (an uninstall can also leave the field empty);
-   otherwise give that parameter a package below the root (installation) or leave it empty (uninstall – it would
+   project's content is or was installed in, give a root above it (an uninstall can also leave the root
+   `P_ALL` empty); otherwise give that parameter a package below the root (installation) or leave it empty (uninstall – it would
    delete that package). The uninstall does not
    check the root's language version or abapGit registration: it removes only the project's own packages,
    wherever the root lies.
@@ -255,7 +255,7 @@ package records no changes, every one of them can go and `S_TABU_DIS` is granted
 or below it, also none with the deletion flag of an open request, and none is, has below it or has above it up to
 the root package a package in a namespace this system only receives, one another abapGit repository holds or one
 abapGit cannot say who holds; each goes with its empty subpackages; those that are folders of the repository
-come back with the pull once the registration works, packages of the descriptor in the next run (`PKG_MISSING`),
+come back with the pull once the registration works, packages of the descriptor in a later round (`PKG_MISSING`),
 others do not – the first deletion that fails stops the
 deletions and leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test
 run names these subpackages at the start of
