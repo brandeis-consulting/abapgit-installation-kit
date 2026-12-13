@@ -126,8 +126,9 @@ child run in the run log) before the repositories that name it in `dependsOn`.
   repository of the reference, its optional ones too (although `REF_PROJECT` installed only its required ones),
   and usages of it outside stop that run (`UNINST_USED`: the go is not passed on). Without the option, or when that run
   stops, uninstall a reference with its own entry repository. The repositories of your descriptor go with your project, also those
-  from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), which stays
-  as it is.
+  from other GitHub repositories – except a package another abapGit repository holds (`REPO_FOREIGN`), and a
+  package in a namespace the system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/`) unless the package of
+  your entry repository is in that namespace (`REPO_NAMESPACE`): both stay as they are.
 
 ## Installation descriptor reference
 

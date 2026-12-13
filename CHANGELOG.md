@@ -103,10 +103,14 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 * Uninstall: any repository can be left out, so an optional one can go alone; dependents follow (`UNINST_ADDED`).
   The project stays in **Installed projects** with the repositories that are left, also after several partial
   uninstalls (every uninstall since the installation that ends `all fine` or `done, N warning(s)` removes its
-  checked repositories, unless a row `UNINST_JOB_RUN` or `REPO_FOREIGN` says one stayed; such an uninstall, or one
-  with steps open or errors, removes nothing, so the project stays listed with its repositories until a clean
-  uninstall or a new installation; a repository whose package another abapGit repository holds keeps the project
-  listed as long as that registration exists). The installation shown is the newest one a blocker did not stop
+  checked repositories, unless a row `UNINST_JOB_RUN` says one stayed; such an uninstall, or one with steps open or
+  errors, removes nothing, so the project stays listed with its repositories until a clean uninstall or a new
+  installation; a package that stays with `REPO_FOREIGN` or `REPO_NAMESPACE` is not the project's and does not
+  keep it listed). The installation shown is the newest one a blocker did not stop
++ Uninstall never deletes a repository whose package is in a namespace this system only receives (role C in
+  `TRNSPACE`, e.g. SAP's `/DMO/`), unless the package of the project's entry repository is in that namespace:
+  warning `REPO_NAMESPACE`, also when no abapGit repository holds the package; it does not make the run red
+  (`NOT_FINISHED`)
 + Uninstall option **Also uninstall referenced projects no other project uses** (`P_UNREF`, default off): an
   uninstall of the whole project also uninstalls each referenced project by its own child run after the project
   is gone (`UNINST_REF`, critical), at the run's Fiori level, with all its installed repositories (optional ones
@@ -124,7 +128,7 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   records the inactive objects in the request before activating them (`SAPSQL_DATA_LOSS`, also in 0.2.0); it now
   records the main object of such a sub-object (e.g. the BSP application), which was not recorded before
 ! **Installed projects**: the last real run shows `warnings` after a run that ended `done, N warning(s)` (was:
-  `fine`), so an uninstall with a warning that keeps the project listed (`REPO_FOREIGN`) is visible
+  `fine`), so an uninstall with a warning is visible
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project
