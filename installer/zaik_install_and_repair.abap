@@ -4983,8 +4983,10 @@ CLASS lcl_kit IMPLEMENTATION.
     CLEAR: et_objects, e_users.
     DATA lr_tree TYPE RANGE OF devclass.
     " objects directly in the root package are not the project's (as in release_content)
-    lr_tree = VALUE #( FOR lv_tree IN subtree( i_package ) WHERE ( table_line <> p_all OR i_package <> p_all )
-                       ( sign = 'I' option = 'EQ' low = lv_tree ) ).
+    lr_tree = VALUE #( FOR lv_tree IN subtree( i_package ) ( sign = 'I' option = 'EQ' low = lv_tree ) ).
+    IF i_package = p_all.
+      DELETE lr_tree WHERE low = p_all.
+    ENDIF.
     CHECK lr_tree IS NOT INITIAL.
     SELECT object, obj_name FROM tadir
       WHERE pgmid = 'R3TR' AND object IN ('SUSO', 'AUTH', 'APIS') AND devclass IN @lr_tree
