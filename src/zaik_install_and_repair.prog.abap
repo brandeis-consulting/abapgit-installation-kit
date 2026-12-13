@@ -3635,6 +3635,23 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " Prio 0 - precondition: root package exists with rootLanguageVersion of the descriptor (+ abapGit)
     check_root( ).
+    " the packages for Fiori and authorization content receive the project's content (packages, catalogs,
+    " apps, moved objects): one that is not the project's stops an installation before any change
+    IF p_uninst = abap_false.
+      DATA(lt_fac_pkgs) = VALUE string_table( ( CONV string( p_fac ) ) ( CONV string( p_facnac ) ) ).
+      LOOP AT lt_fac_pkgs INTO DATA(lv_fac_pkg) WHERE table_line IS NOT INITIAL.
+        DATA(lv_fac_why) = COND string(
+          WHEN foreign_namespace( lv_fac_pkg ) IS NOT INITIAL THEN |in the received namespace { foreign_namespace( lv_fac_pkg ) }|
+          WHEN repo_foreign( lv_fac_pkg ) IS NOT INITIAL THEN repo_foreign( lv_fac_pkg )
+          WHEN foreign_above( lv_fac_pkg ) = abap_true THEN `below a package that is not the project's` ).
+        CHECK lv_fac_why IS NOT INITIAL.
+        add( i_prio = 0 i_kind = c_struct i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( lv_fac_pkg )
+             i_error = abap_true
+             i_info = |Package { lv_fac_pkg } for Fiori and authorization content is not known to be the project's | &&
+                      |({ lv_fac_why }) - nothing is changed. Choose another package (P_FAC, P_FACNAC) or move it | &&
+                      |(SE21), then run again; if abapGit could not say who holds it, just run again| ).
+      ENDLOOP.
+    ENDIF.
 
     " Prio 1 - packages: structure and attributes (language version) before any object
     IF has_blocking( ) = abap_false.
@@ -9193,17 +9210,20 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_kept_sub) = ``.
       LOOP AT subtree( ls_check-package ) INTO DATA(lv_sub_pkg) WHERE table_line <> ls_check-package.
         IF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
-          lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg }|.
+          lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg } | &&
+                        |({ COND string( WHEN foreign_namespace( lv_sub_pkg ) IS NOT INITIAL
+                                         THEN |received namespace { foreign_namespace( lv_sub_pkg ) }|
+                                         ELSE repo_foreign( lv_sub_pkg ) ) })|.
         ENDIF.
       ENDLOOP.
       IF lv_kept_sub IS NOT INITIAL.
         " a blocker (prio 0): the run stops before any change, references included
         add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
-             i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, which is not the | &&
-                      |project's (received namespace or another abapGit repository) and would be deleted with it - | &&
-                      |nothing is uninstalled. Move it out of { ls_check-package } first (SE21), then run again. If | &&
-                      |abapGit could not say who holds it (REPO_FOREIGN error row), just run again| ).
+             i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, not known to be the | &&
+                      |project's, which would be deleted with it - nothing is uninstalled. Move it out of | &&
+                      |{ ls_check-package } first (SE21), then run again; where abapGit could not say who holds it, | &&
+                      |just run again| ).
         lv_blocked = abap_true.
         CONTINUE.
       ENDIF.
@@ -9297,13 +9317,29 @@ CLASS lcl_kit IMPLEMENTATION.
         LOOP AT lt_children INTO DATA(lv_child).
           CHECK NOT line_exists( lt_root_tree[ table_line = lv_child ] ).
           CHECK foreign_namespace( lv_child ) IS NOT INITIAL OR repo_foreign( lv_child ) IS NOT INITIAL.
+          DATA(lv_child_why) = COND string( WHEN foreign_namespace( lv_child ) IS NOT INITIAL
+                                            THEN |received namespace { foreign_namespace( lv_child ) }|
+                                            ELSE repo_foreign( lv_child ) ).
           add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = CONV #( lv_tree_pkg )
                i_error = abap_true
-               i_info = |Below { lv_tree_pkg } lies { lv_child }, which is not the project's (received namespace or | &&
-                        |another abapGit repository) - nothing is uninstalled. Move it out of { lv_tree_pkg } first | &&
-                        |(SE21), then run again. If abapGit could not say who holds it, just run again| ).
+               i_info = |Below { lv_tree_pkg } lies { lv_child } ({ lv_child_why }), not known to be the project's - | &&
+                        |nothing is uninstalled. Move it out of { lv_tree_pkg } first (SE21), then run again; where | &&
+                        |abapGit could not say who holds it, just run again| ).
           lv_blocked = abap_true.
         ENDLOOP.
+      ENDLOOP.
+      " a package of the project that abapGit could not answer for is left out of the root tree: it would
+      " stay while the run ends green - stop instead
+      DATA(lt_named) = VALUE string_table( ( CONV string( p_fac ) ) ( CONV string( p_facnac ) )
+                                           ( LINES OF VALUE string_table( FOR ls_named_pkg IN zcl_aik_descriptor=>gs-packages
+                                                                          ( to_upper( ls_named_pkg-name ) ) ) ) ).
+      LOOP AT lt_named INTO DATA(lv_named) WHERE table_line IS NOT INITIAL.
+        CHECK package_exists( CONV devclass( lv_named ) ) = abap_true AND repo_foreign( lv_named ) CS `abapGit could not say`.
+        add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_FOREIGN' i_object = 'DEVC' i_name = CONV #( lv_named )
+             i_error = abap_true
+             i_info = |{ lv_named }: { repo_foreign( lv_named ) } - nothing is uninstalled; run again when abapGit | &&
+                      |answers| ).
+        lv_blocked = abap_true.
       ENDLOOP.
     ENDIF.
     IF lv_blocked = abap_true OR lv_no_request = abap_true.
