@@ -4231,9 +4231,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
                                  `and DDDDLSRC like the kit's direct table changes) and registers again; PKG_RECORD creates them again ` &&
-                                 `after the pull. Only when every one can go: one with objects in or below it, or with a package ` &&
-                                 `that is not the project's below or above it, or no S_TABU_DIS - nothing is deleted, the row says ` &&
-                                 `what to align (SE21). A deletion that fails: no retry, the row names the deleted ones (take them ` &&
+                                 `after the pull (with their empty subpackages). Only when every one can go and the repository package ` &&
+                                 `records no changes: one with objects (also deleted ones of an open request) in or below it, one ` &&
+                                 `that is, or has below or above it, a package that is not the project's, or no S_TABU_DIS - nothing ` &&
+                                 `is deleted, the row says what to align (SE21). The test run names the candidates. A deletion that ` &&
+                                 `fails stops the deletions: no retry, the row names the deleted ones (take them ` &&
                                  `out of the open request, SE01) and the failure. Long-term: the package is synchronized with GitHub. ` &&
                                  `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages come back ` &&
                                  `with PKG_RECORD once the registration works.`
@@ -8216,12 +8218,14 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT lt_test_rec INTO DATA(ls_test_rec) WHERE korrflag = abap_true AND devclass <> ls_repo-package.
         APPEND CONV string( ls_test_rec-devclass ) TO lt_test_cand.
       ENDLOOP.
-      DATA(lv_test_mixed) = xsdbool( lt_test_cand IS NOT INITIAL AND line_exists( lt_test_rec[ korrflag = abap_false ] ) ).
-      r = |Register { ls_repo-url } for { ls_repo-package } (branch { branch_for( ls_repo-url ) }, | &&
-          |folder logic FULL, language version any)| &&
-          COND string( WHEN lv_test_mixed = abap_true
-            THEN |; mixed change recording - if abapGit refuses it, the real run deletes the empty ones of | &&
-                 |{ concat_lines_of( table = lt_test_cand sep = `, ` ) } (P_TRKORR) when all can go| ).
+      DATA(lv_test_mixed) = xsdbool( lt_test_cand IS NOT INITIAL
+                                     AND line_exists( lt_test_rec[ devclass = ls_repo-package korrflag = abap_false ] ) ).
+      " candidates first: the run log keeps 255 characters
+      r = COND string( WHEN lv_test_mixed = abap_true
+            THEN |Mixed change recording - if abapGit refuses it, the real run deletes these subpackages | &&
+                 |when all are empty and can go (P_TRKORR): { concat_lines_of( table = lt_test_cand sep = `, ` ) }. | ) &&
+          |Register { ls_repo-url } for { ls_repo-package } (branch { branch_for( ls_repo-url ) }, | &&
+          |folder logic FULL, language version any)|.
       RETURN.
     ENDIF.
     DATA(lv_pool) = git_pool( ).
@@ -8250,8 +8254,9 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT lt_recording INTO DATA(ls_recording).
         DATA lr_one TYPE RANGE OF devclass.
         lr_one = VALUE #( FOR lv_one IN subtree( ls_recording-devclass ) ( sign = 'I' option = 'EQ' low = lv_one ) ).
+        " entries with deletion flag count too: they belong to an open request (perhaps another one's)
         SELECT COUNT(*) FROM tadir
-          WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one AND delflag = @space
+          WHERE pgmid = 'R3TR' AND object <> 'DEVC' AND devclass IN @lr_one
           INTO @DATA(lv_content).
         " not the project's (received namespace, another abapGit repository) anywhere in its subtree: the
         " deletion would take it along - never deleted
@@ -8271,7 +8276,9 @@ CLASS lcl_kit IMPLEMENTATION.
       " deleting packages (CTS API) is gated like the direct table changes: authorization gate
       DATA(lv_mix_auth) = direct_tables_allowed( ).
       DATA(lv_mix_fail) = ``.
-      IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true.
+      " deleting recording subpackages only helps below a repository package without recording
+      SELECT SINGLE korrflag FROM tdevc WHERE devclass = @ls_repo-package INTO @DATA(lv_mix_repo_rec).
+      IF lt_mix_kept IS INITIAL AND lv_mix_auth = abap_true AND lv_mix_repo_rec = abap_false.
         LOOP AT lt_recording INTO ls_recording.
           DATA(lv_deleted) = delete_packages( i_name = CONV #( ls_recording-devclass ) i_test = abap_false ).
           IF package_exists( ls_recording-devclass ) = abap_true.
@@ -8279,7 +8286,8 @@ CLASS lcl_kit IMPLEMENTATION.
             IF lv_mix_fail IS INITIAL.
               lv_mix_fail = |{ ls_recording-devclass }: { lv_deleted }|.
             ENDIF.
-            CONTINUE.
+            " stop at the first failure: the rest stays
+            EXIT.
           ENDIF.
           lv_removed = |{ lv_removed }{ COND string( WHEN lv_removed IS NOT INITIAL THEN `, ` ) }{ ls_recording-devclass }|.
           CLEAR lv_deleted.
@@ -8302,6 +8310,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_mix_error) = lv_error.
       DATA(lv_mix_list) = concat_lines_of( table = lt_recording sep = `, ` ).
       lv_error = COND string(
+        WHEN lv_mix_repo_rec = abap_true
+          THEN |Mixed change recording: { ls_repo-package } records changes, some subpackages do not - give them | &&
+               |the same recording (SE21), run again|
         WHEN lv_mix_fail IS NOT INITIAL
           THEN |Mixed change recording, a deletion failed: align the recording of { lv_mix_list } (SE21)| &&
                |{ COND string( WHEN lv_removed IS NOT INITIAL
