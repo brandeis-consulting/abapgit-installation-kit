@@ -196,7 +196,8 @@ what happens, whether it is critical, reversible and transported.
    before anything is changed. For `ROOT_IN_DESC`: give the package above the project's packages as root, or for
    an installed project leave the field empty (the run then finds the root); when the row names `P_FAC` or
    `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), give that parameter a package below the root
-   instead, or leave it empty for the descriptor's – an empty root does not help there. The uninstall does not
+   for an installation; for an uninstall leave it empty (the uninstall deletes that package with the project) – an
+   empty root does not help there. The uninstall does not
    check the root's language version or abapGit registration: it removes only the project's own packages,
    wherever the root lies.
    A repository package whose first package above the project's
@@ -860,6 +861,8 @@ matter when you decide who may call the kit with `SUBMIT`:
   new packages then take software component and transport layer from the packages the caller names (and the
   `PKG_ATTR` check compares with them), and moved Fiori and authorization content goes there. `P_FAC` and
   `P_FACNAC` lie below the root package: the root itself or a package above it stops the run (`ROOT_IN_DESC`).
+  An uninstall of the whole project deletes the `P_FAC` and `P_FACNAC` packages with their subpackages and
+  objects: pass only the packages the project's content was installed in, or leave both empty.
 - `P_USER` (default: the calling user) is the user the Fiori level **My user** assigns the role to; the app
   deployer checks `S_USER_GRP` for that user's group.
 - `P_KITUPD` (default on), `P_KITURL` and `P_KITPKG` (default `$ZAIK`) control the kit's own update: which
