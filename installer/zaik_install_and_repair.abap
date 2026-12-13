@@ -1532,7 +1532,7 @@ CLASS lcl_kit IMPLEMENTATION.
     t_test   = 'Test run - change nothing'.
     t_safe   = 'Run safe steps - critical ones wait for your click'.
     t_full   = 'Run all steps - including critical ones'.
-    t_init   = 'Run the init classes of the repositories after the pull'.
+    t_init   = 'Run init classes'.
     t_b03    = 'Fiori apps: deploy up to level (app deployer, all apps)'.
     t_lpdev  = 'Developer: catalog, launchpad app, SU24 values'.
     t_lpbas  = '... and Basis: role with the catalogs, business catalog'.
