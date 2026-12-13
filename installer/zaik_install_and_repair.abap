@@ -4054,7 +4054,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'ROOT_IN_DESC' THEN `Stop, in every mode including uninstall: the chosen root package is, or lies below, a ` &&
                                  `package of the installation descriptor (packages, a repository package or ` &&
                                  `fioriAuthContent) or the run's P_FAC / P_FACNAC. The root is only the parent of ` &&
-                                 `the project's packages; choose or create a package above them. Nothing is changed.`
+                                 `the project's packages; choose or create a package above them, or for an installed project leave ` &&
+                                 `P_ALL empty. When the row names P_FAC / P_FACNAC: give it a package below the root, or leave it ` &&
+                                 `empty for the descriptor's. Nothing is changed.`
       WHEN 'ROOT_PARENTS'   THEN `Warning: repository packages of the project are installed below another root than the chosen ` &&
                                  `one. An installation moves them below the chosen root (PKG_REPARENT, CRITICAL). To keep them ` &&
                                  `where they are, choose their root (F4).`
@@ -6044,7 +6046,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_own) = root_own_kind( ).
     IF lv_own IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_struct i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = COND string( WHEN lv_own CS `P_FAC`
+           i_info = COND string( WHEN lv_own = `P_FAC` OR lv_own = `P_FACNAC`
                       THEN |Give { lv_own } a package below the root (or leave it empty for the descriptor's). | &&
                            |Root package { p_all } is or lies below the run's { lv_own }|
                       ELSE |Root package { p_all } is or lies below a package of the descriptor ({ lv_own }): choose a | &&
@@ -8251,8 +8253,8 @@ CLASS lcl_kit IMPLEMENTATION.
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @DATA(lt_recording).
       " empty recording subpackages (e.g. left by an uninstall) block it: when every one of them can go,
-      " they are deleted and the registration tried again - after it PKG_RECORD creates them with
-      " recording, which abapGit no longer checks. One that must stay (objects, a package that is not the
+      " they are deleted and the registration tried again - the pull (or PKG_RECORD) creates again those
+      " that are folders of the repository. One that must stay (objects, a package that is not the
       " project's below it) or no authorization: nothing is deleted, the row names what to do
       DATA lt_mix_kept TYPE string_table.
       LOOP AT lt_recording INTO DATA(ls_recording).
@@ -8304,7 +8306,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                           CHANGING lv_error.
         IF lv_error IS INITIAL.
           r = |Registered in abapGit (branch { lv_branch }) after deleting the empty recording package(s) | &&
-              |{ lv_removed } - created again after the pull (PKG_RECORD)|.
+              |{ lv_removed } - the pull creates again those that are folders of the repository|.
           RETURN.
         ENDIF.
       ENDIF.
@@ -9225,7 +9227,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_root_desc) = root_own_kind( ).
     IF lv_root_desc IS NOT INITIAL.
       add( i_prio = 0 i_kind = c_uninst i_category = 'ROOT_IN_DESC' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = COND string( WHEN lv_root_desc CS `P_FAC`
+           i_info = COND string( WHEN lv_root_desc = `P_FAC` OR lv_root_desc = `P_FACNAC`
                       THEN |Nothing changed: give { lv_root_desc } a package below the root (or leave it empty for the | &&
                            |descriptor's). Root { p_all } is or lies below the run's { lv_root_desc }|
                       ELSE |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
@@ -10042,7 +10044,9 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_kind = `P_FACNAC`.
       ENDIF.
       IF lv_kind IS NOT INITIAL.
-        r = COND #( WHEN lv_at = p_all THEN lv_kind ELSE |below { lv_at }, { lv_kind }| ).
+        " a run parameter is returned bare (the rows compare it exactly and name the parameter)
+        r = COND #( WHEN lv_at = p_all OR lv_kind = `P_FAC` OR lv_kind = `P_FACNAC` THEN lv_kind
+                    ELSE |below { lv_at }, { lv_kind }| ).
         RETURN.
       ENDIF.
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_at INTO @DATA(lv_up).
