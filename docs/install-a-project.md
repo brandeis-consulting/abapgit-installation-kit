@@ -358,7 +358,7 @@ client: the last real installation per entry repository in the [run log](#read-t
 not stop, without the ones whose repositories the clean uninstalls since then removed completely and the ones
 whose root package is gone. Only a clean uninstall – its summary says `all fine` (verdict `G`, no warning) – removes
 its checked repositories from the list. An uninstall with a warning (`done, N warning(s)`, e.g. a repository that
-waits for a job), with steps still open (e.g. critical steps waiting for a go, or only the safe steps run) or with
+waits for a job, or `UNINST_AUTH` for authorization objects that stay), with steps still open (e.g. critical steps waiting for a go, or only the safe steps run) or with
 errors removes nothing, even if it removed some
 repositories: the run log keeps no result per repository, so the list keeps a project rather than drop it too
 early. After such a run the project stays in the list with the repositories it had, until a clean uninstall
@@ -370,7 +370,10 @@ entry repository, root package, the installed version with the branch and commit
 also for a project installed with `P_BRANCH`; read once when the screen opens, about 5 seconds at most for all
 projects) and the last real run. A private repository (SM59 destination) is not read for the list. The state compares the two: `up to date`, `update available`, `installed (no version)` (the descriptor
 has no `version`), `GitHub not checked (…)` with the reason (`private repository`, `time limit` or
-`descriptor not readable`), or `last run had errors`.
+`descriptor not readable`), or `last run had errors`. The last real run shows date, time, `Install` or
+`Uninstall` and its result: `fine` (`all fine`), `warnings` (`done, N warning(s)`), `steps open` (also for ATC
+not verified) or `errors`. A project whose last real run is an uninstall with `warnings`, `steps open` or
+`errors` stays listed with all the repositories it had.
 
 - A real run that a blocker stopped before any change (a row with prio 0, e.g. `NO_REQUEST`) does not decide the
   state; the state names it as "last … blocked". A run still running is not counted until it ends.
@@ -478,7 +481,8 @@ What the uninstall removes and checks:
   role with its user assignments and the business catalog's references to the project's apps stay. Pass
   `p_lpbas` or `p_lpusr` as `abap_true` (the other two buttons of the group as `space`) to remove them too, as in
   the example below.
-- Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`). The kit
+- Authorization objects that a role or SU24 values outside the project still use stay (row `UNINST_AUTH`, a warning
+  that keeps the project in [Installed projects](#see-the-installed-projects)). The kit
   itself stays.
 - Only the project goes: the repository packages and the packages the installation descriptor names (with the
   Fiori and authorization content). The root package, objects directly in it and other packages below it stay.
@@ -542,10 +546,16 @@ On a sandbox, [`ZAIK_REGRESSION`](#check-a-project-on-a-sandbox-regression-run) 
 **Check that it worked:** the summary of the real uninstall says `all fine` (green) or `done, N warning(s)`
 (yellow, e.g. `UNINST_AUTH` for authorization objects that stay, or `KIT_OUTDATED`) – no error, nothing open; the
 first row says "Deleted: …" with nothing still to delete; the plan rows of the removed repositories say `gone`;
-the project is gone from [Installed projects](#see-the-installed-projects) (or shows only the repositories that
-stay); and your request holds the deletions. Only an uninstall that ends `all fine` changes the list: after one with a warning, steps still
-open (e.g. waiting for a go) or errors, the project stays there with all the repositories it had, until a
-clean uninstall (`all fine`) removes them or a new installation replaces the entry.
+and your request holds the deletions. In [Installed projects](#see-the-installed-projects):
+
+- after `all fine` the project is gone from the list (or shows only the repositories that stay);
+- after `done, N warning(s)` the project stays listed with all the repositories it had, and its last real run
+  shows `Uninstall: warnings`. That is expected: check the plan rows `gone` and the request for what was removed.
+  The project leaves the list when a later uninstall ends `all fine` (for `UNINST_AUTH`: once the roles no longer
+  use the authorization objects) or a new installation replaces the entry.
+
+An uninstall with steps still open (e.g. waiting for a go) or errors did not complete; it also keeps the project
+listed with all its repositories.
 
 ## Update the kit
 

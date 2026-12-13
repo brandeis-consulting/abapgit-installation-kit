@@ -118,6 +118,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 + Uninstall despite usages outside the project: the go `S_GO = UNINST_USED` (`ZAIK_REGRESSION`: `P_USEGO`) now
   names the objects that break, as the where-used index lists them (`UNINST_IGNORED`)
 ! A test run without root package no longer dumps (`DBSQL_STMNT_TOO_LARGE`)
+! A real run with inactive sub-objects (e.g. BSP pages) and a request in `P_TRKORR` no longer dumps when it
+  records the inactive objects in the request before activating them (`SAPSQL_DATA_LOSS`, also in 0.2.0); it now
+  records the main object of such a sub-object (e.g. the BSP application), which was not recorded before
+! **Installed projects**: the last real run shows `warnings` after a run that ended `done, N warning(s)` (was:
+  `fine`), so an uninstall with a warning (e.g. `UNINST_AUTH`) that keeps the project listed is visible
 * `UNINST_USED` also names users of users (up to three steps) and says that it relies on the where-used index
 ! `UNINST_COLLECT` also checks the sub-object entries (`LIMU`) of the other request: it merges only when every
   entry belongs to the project
