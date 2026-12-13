@@ -101,7 +101,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   such a package stops an installation before any change, the test run too (error `REPO_FOREIGN`, the row names
   the reason): choose another package or move it (SE21), then run again; when abapGit could not say who holds
   it, just run again (was: the project's packages, catalogs and apps could still be put into it); the same check
-  stops every run, uninstall included, for the root package (`P_ALL`)
+  stops every run, uninstall included, for the root package (`P_ALL`) – in a reference's own run below
+  its parent's root only the abapGit registration of the root is checked
 + An existing package in a namespace this system only receives (role C in `TRNSPACE`, e.g. SAP's `/DMO/FLIGHT`)
   that is not the project's own is never moved below the root or another parent (no `PKG_PARENT` or
   `PKG_REPARENT`) and gets no `PKG_ATTR`, `PKG_LANG` or `PKG_TEXT`. As a repository package that abapGit holds for
