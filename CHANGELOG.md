@@ -84,6 +84,9 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
 ! `tools/abapgit-files`: the command line (`serialize`, `deserialize`) finds the package of the starting folder of
   a `FOLDER_LOGIC` `FULL` repository from the descriptor like the MCP server (was: "package … not found"), unless
   `--root-package` or `--descriptor` is given
+! `tools/abapgit-files`: the description of a class or interface follows its ABAP Doc
+  `<p class="shorttext synchronized">` above the definition, in the XML and in the `.po` entry; a different
+  `description` is replaced with a `WARN` (was: such a description differed from every pull)
 * The kit reads its own descriptor from the branch its repository in `$ZAIK` is on; its tools follow that branch
   where their repository has it, else `main`
 

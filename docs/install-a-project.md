@@ -317,7 +317,7 @@ background job.
   to do). The technical category is in the layout and in the run
   log; Action and Result are hidden when no row has one, and the object is left out when it is only the root
   package. A click on a row shows all details below: the step and its risk, the result, what the step does, the
-  object and the abapGit messages.
+  object and the abapGit messages (for `REPO_DIFFSTAYS`: the files that still differ).
 - **Foreign objects:** an object outside the project that cannot be activated because it uses a missing object of
   the project gets its own warning row `ACT_FOREIGN` (object, package, missing entities).
 - **A package held by another repository** (`REPO_FOREIGN`, warning): abapGit connects the repository's package to
@@ -328,9 +328,12 @@ background job.
   repository completely in this run – no error message, nothing skipped for data loss, no package without change
   recording – but the same files still differ from GitHub: abapGit writes them differently from the files in Git,
   e.g. a final line break. Another pull would change nothing, so the kit does not pull it again and the run goes
-  on with the next steps (launchpad content included). Double-click the row for the files; each is also a detail
-  row in the run log. Fix: make the files in the repository match what abapGit writes. A pull with errors is no
-  such case: the kit pulls the repository again in the next round and shows the errors (`PULL_LOG`).
+  on with the next steps (launchpad content included). Double-click the row for the files (heading **Files that
+  still differ**); each is also a detail row in the run log. The cause is in the project's files, not in your
+  system: report the listed files to the project's maintainers, who align them in Git. Until they do, the state
+  stays: the kit knows it only within one real run, so every later real run pulls that repository once more
+  before the warning comes back, and every test run lists that pull as a step. A pull with errors is
+  no such case: the kit pulls the repository again in the next round and shows the errors (`PULL_LOG`).
 - **Content for another release** (`RELEASE_OBJ`, warning): objects in a package meant for another release or
   stack. A run never deletes them, because something may still use them. Delete them yourself if nothing uses them,
   or give the go `S_GO = RELEASE_OBJ` ([without the screen](#call-without-the-screen-submit-job-ai)).

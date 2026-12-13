@@ -78,7 +78,7 @@ objects in one tool call instead of shelling out to the CLI with JSON files.
 | Tool | Input | Result |
 |------|-------|--------|
 | `info` | `repo` | layout: which package the starting folder is, each package with folder, parent, language version and object count, and descriptor packages not yet in the repo. Saves the agent from listing files. |
-| `write_objects` | `repo`, `objects` (per-object JSON as below), optional `packages` (`[{name, description, parent}]`, created first), optional `package` (default package of new objects without one; else the only new package of the call), optional `commit` (commit message) | `OK: ...` or `ERRORS: ...`, then one line per object (`created`/`updated`/`unchanged`/`deleted`, files, `WARN:`). A failing object does not stop the others; its line says what to fix. Then the reference check of the written objects (as `check`). With `commit`: the written folders are committed in the same call, only if there is no error and no check problem; `push: true` pushes as well (default: no push). File names taken from the input (type, `files` suffix, `po` language) must not contain a path: nothing is written or deleted outside the starting folder. `edits` (`[{old, new, key?}]`) instead of `source` changes an existing object by replacement: each `old` must occur exactly once (`key` selects another source part such as `localsImp`). New objects with a source take `description` from `@EndUserText.label` if it is omitted. Enum values ignore case, blanks, `_` and `-`; unambiguous synonyms of a key (`extensible`, `version`, `binding`, `columns`, `ddlSource`) are read as the real key with a `WARN`, other unknown keys get a "did you mean" hint. |
+| `write_objects` | `repo`, `objects` (per-object JSON as below), optional `packages` (`[{name, description, parent}]`, created first), optional `package` (default package of new objects without one; else the only new package of the call), optional `commit` (commit message) | `OK: ...` or `ERRORS: ...`, then one line per object (`created`/`updated`/`unchanged`/`deleted`, files, `WARN:`). A failing object does not stop the others; its line says what to fix. Then the reference check of the written objects (as `check`). With `commit`: the written folders are committed in the same call, only if there is no error and no check problem; `push: true` pushes as well (default: no push). File names taken from the input (type, `files` suffix, `po` language) must not contain a path: nothing is written or deleted outside the starting folder. `edits` (`[{old, new, key?}]`) instead of `source` changes an existing object by replacement: each `old` must occur exactly once (`key` selects another source part such as `localsImp`). New objects with a source take `description` from `@EndUserText.label` if it is omitted; for a class or interface the ABAP Doc shorttext decides (see [Keys per type](#keys-per-type)). Enum values ignore case, blanks, `_` and `-`; unambiguous synonyms of a key (`extensible`, `version`, `binding`, `columns`, `ddlSource`) are read as the real key with a `WARN`, other unknown keys get a "did you mean" hint. |
 | `read_objects` | `repo`, `objects` (`["TYPE:NAME", "NAME"]`) | compact JSON as `deserialize`, to edit and write back; tables come as table DDL in `source` (as in ADT), so `edits` can change single lines. `write_objects` accepts a TABL either as `source` (table DDL: `@EndUserText.label`, `@AbapCatalog.enhancement.category`/`deliveryClass`/`dataMaintenance`, `define table|structure`, `[key] name : type [not null];`, `include`, `@Semantics.amount.currencyCode`/`quantity.unitOfMeasure` for references) or as `fields`. |
 | `check` | `repo`, optional `package` (with sub-packages) | local check without SAP: names referenced in CDS (`select from`, `join`, `projection on`, `composition of`, `association to`, `redirected to`), BDEF (`define behavior for`, `persistent table`, `draft table`, `implementation in class`), SRVD (`expose`), DDLX, DCLS, SRVB and behavior pools exist in the repo; names not starting with Z/Y count as SAP objects; names found in another abapGit clone next to the repo are reported as info. Also: declared name = file name (DDLS, CLAS, INTF, SRVD, BDEF), XML parses. Runs the `abaplint` CLI in addition if it is installed. |
 | `commit_push` | `repo`, `message`, optional `paths` (default: starting folder and `installer/`), optional `push` (default false) | `OK <hash> committed on <branch> (not pushed ...)`, with `push: true` `OK <hash> pushed to <branch>`, or the git error. Never forces. |
@@ -177,8 +177,8 @@ A bare array or a single object is accepted as well. Rules:
 
 | Type | Source keys (file) | Other keys | Generated for new objects |
 |------|--------------------|------------|---------------------------|
-| CLAS | `source` (.clas.abap), `testclasses`, `localsDef`, `localsImp`, `macros` | `description`, `descriptionDe` | `CATEGORY` from the class definition (`FOR TESTING` 05 + duration/risk, `FOR BEHAVIOR OF` 06 + `CLSDEFINT`, `FOR EVENTS OF` 07, `INHERITING FROM cx_*` 40); `WITH_UNIT_TESTS` from `testclasses` |
-| INTF | `source` (.intf.abap) | `description`, `descriptionDe` | |
+| CLAS | `source` (.clas.abap), `testclasses`, `localsDef`, `localsImp`, `macros` | `description` (or the ABAP Doc shorttext, below), `descriptionDe` | `CATEGORY` from the class definition (`FOR TESTING` 05 + duration/risk, `FOR BEHAVIOR OF` 06 + `CLSDEFINT`, `FOR EVENTS OF` 07, `INHERITING FROM cx_*` 40); `WITH_UNIT_TESTS` from `testclasses` |
+| INTF | `source` (.intf.abap) | `description` (or the ABAP Doc shorttext, below), `descriptionDe` | |
 | PROG | `source` (.prog.abap) | `description` (report title), `texts` (`[["I","001","Text"],["S","P_TEST","Test mode"]]`, optional 4th element = length), `programType` (`"1"`, `"I"`) | text pool lengths |
 | DDLS | `source` (.ddls.asddls) | `description`, `sourceType` | `SOURCE_TYPE` from the source (W view entity, P projection, V classic view, A abstract, Q custom, F table function, H hierarchy) |
 | DCLS | `source` (.dcls.asdcls) | `description` | |
@@ -192,6 +192,16 @@ A bare array or a single object is accepted as well. Rules:
 | TABL | - | `description`, `fields`, `tableCategory`, `deliveryClass`, `dataMaintenance`, `enhancementCategory`, `dataClass`, `authorizationGroup` | see [TABL](#tabl) |
 | SRVB | - | `description`, `serviceDefinition`, `bindingType`, `serviceVersion`, `published` | see [SRVB](#srvb) |
 | any other | - | `xml`, `files`; `description` for SUSO | nothing - give the full `xml` |
+
+ABAP Doc shorttext (CLAS, INTF): when the input has a `source` (sent whole or
+changed by `edits`) whose ABAP Doc comment lines (`"!`) right above
+`CLASS <name> DEFINITION` or `INTERFACE <name>` contain
+`<p class="shorttext synchronized">Text</p>`, that text is the description: the
+system keeps the two equal, so any other description would differ from every pull.
+It is written as `DESCRIPT` into the XML and as the English text of the `.po`
+entry, with `&quot;`, `&apos;`, `&lt;`, `&gt;` and `&amp;` decoded. A new class or
+interface then needs no `description`; an explicit `description` that differs is
+replaced, with a `WARN`.
 
 `descriptionDe` (CLAS, INTF, DDLS) writes the German description into the XML and the
 `.po` file (only when the repo uses LXE translations with `DE`). When the English
