@@ -4082,8 +4082,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `again when abapGit answers; an unselected one counts as installed (partial uninstall). ` &&
                                  `Also an error, stopping the run before any change: an installation whose root package (P_ALL) ` &&
                                  `abapGit holds for another repository or cannot answer for - remove that registration in abapGit ` &&
-                                 `(Remove, not Uninstall) or choose another root (an installed project is then moved, ` &&
-                                 `PKG_REPARENT), or run again when abapGit answers; an installation whose package for ` &&
+                                 `(Remove, not Uninstall; a new installation can also choose another root), or run ` &&
+                                 `again when abapGit answers; an installation whose package for ` &&
                                  `Fiori and authorization content (P_FAC, P_FACNAC) is held by another repository, in a ` &&
                                  `received namespace or below such a package - choose another package or move it (SE21) - ` &&
                                  `or that abapGit could not answer for - run again; ` &&
@@ -4439,7 +4439,11 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_OBJ'     THEN `CRITICAL: deletes all objects of the repository incl. table data (abapGit purge, ` &&
                                  `recorded in P_TRKORR - a transport deletes them in the follow-on systems too). Leftover ` &&
                                  `directory entries without object and the deletion flags of the open request are removed ` &&
-                                 `directly, so a new installation starts clean. Not reversible except by a new installation.`
+                                 `directly, so a new installation starts clean. Not reversible except by a new installation. ` &&
+                                 `On the root package (row "Root tree"): the objects of the project's packages below the root ` &&
+                                 `(Fiori and authorization content), deleted with the abapGit API without a purge - the root, ` &&
+                                 `objects directly in it and packages the descriptor does not name stay; the empty packages go ` &&
+                                 `afterwards (UNINST_PKG).`
       WHEN 'UNINST_PKG'     THEN `CRITICAL: deletes the empty packages (abapGit API, recorded). Before that, TADIR entries ` &&
                                  `with deletion flag of the open request are removed (TR_TADIR_INTERFACE, directly where CTS ` &&
                                  `refuses) - the request keeps the deletion. ` &&
@@ -8272,10 +8276,15 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       SELECT devclass FROM tdevc WHERE devclass IN @lr_tree AND devclass <> @ls_repo-package AND korrflag = @abap_true
         INTO TABLE @lt_recording.
-      lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
-                 |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
-                 |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
-                 |take the names out of that request (SE01) and run again|.
+      IF lt_recording IS INITIAL.
+        lv_error = |{ lv_error } - no subpackage records changes: compare the change recording of { ls_repo-package } | &&
+                   |with that of its subpackages and of the root package (SE21) and run again|.
+      ELSE.
+        lv_error = |{ lv_error } - packages with change recording in a tree without it: | &&
+                   |{ concat_lines_of( table = lt_recording sep = `, ` ) }. Usually their name is still recorded | &&
+                   |as deleted in an open request (CTS then demands recording): delete these empty packages, | &&
+                   |take the names out of that request (SE01) and run again|.
+      ENDIF.
     ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
                 ELSE fail( |ERROR: { lv_error }| ) ).
@@ -9946,8 +9955,8 @@ CLASS lcl_kit IMPLEMENTATION.
          i_error = abap_true
          i_info = |Root package { p_all } is { lv_root_why } - nothing is changed. If that registration is | &&
                   |not needed, remove it in abapGit (Remove, not Uninstall: objects stay) and run again; | &&
-                  |otherwise choose another root package (P_ALL) - an installed project is then moved | &&
-                  |there (PKG_REPARENT, critical); if abapGit could not say who holds it, just run again| ).
+                  |for a new installation you can also choose another root package (P_ALL); if abapGit could | &&
+                  |not say who holds it, just run again| ).
   ENDMETHOD.
 
 
@@ -10077,11 +10086,15 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package)    = CONV devclass( i_name ).
     " the root package is never purged with abapGit: a registration there is another repository's
     " (the root is never a package of the project), and its purge would delete that whole repository
-    DATA(lv_registered) = xsdbool( lv_package <> p_all AND repo_registered( lv_package ) = abap_true ).
+    " (unless the root was given as one of the project's repository packages: that one is purged)
+    DATA(lt_purge_catalog) = repo_catalog( ).
+    DATA(lv_registered) = xsdbool( repo_registered( lv_package ) = abap_true AND
+                                   ( lv_package <> p_all OR line_exists( lt_purge_catalog[ package = lv_package ] ) ) ).
     DATA(lv_before)     = lines( release_content( lv_package ) ).
     IF i_test = abap_true.
       r = |{ COND string( WHEN lv_registered = abap_true THEN `abapGit purge` ELSE `abapGit delete` ) } | &&
-          |of { lv_before } object(s) and their packages| &&
+          |of { lv_before } object(s){ COND string( WHEN lv_registered = abap_true THEN ` and their packages`
+                                                    ELSE ` (the empty packages go afterwards)` ) }| &&
           COND string( WHEN p_trkorr IS NOT INITIAL THEN |, request { p_trkorr }| ).
       RETURN.
     ENDIF.
