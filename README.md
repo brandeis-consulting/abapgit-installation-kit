@@ -87,8 +87,10 @@ which the kit installs as a local tool in `$ZFAD` when it is missing.
   repair before anything is changed. For `REPO_FOREIGN`: if that registration is not needed, remove it in abapGit
   (*Remove*, not *Uninstall* – the objects stay) and run again – for an installed project the only way; a new
   installation can also choose another root package. If abapGit cannot say who holds the root, just run again. An
-  uninstall also stops on `ROOT_IN_DESC` before anything is changed: give the package above the project's packages
-  as root, or leave the field empty (the kit then finds the root). It does not check the root's language version
+  uninstall also stops on `ROOT_IN_DESC` before anything is changed. For `ROOT_IN_DESC`: give the package above the
+  project's packages as root, or for an installed project leave the field empty (the kit then finds the root); when
+  the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), give that parameter a package below the root
+  instead, or leave it empty for the descriptor's. The uninstall does not check the root's language version
   or abapGit registration: it removes only the project's own packages, wherever the root lies.
 - **Installed projects:** a list at the bottom of the screen with every project installed by the kit, its root
   package, installed version (with branch and commit) and version on GitHub. A double click fills the screen with

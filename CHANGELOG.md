@@ -36,19 +36,21 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   non-transportable packages" when empty subpackages with change recording block the registration: in the safe
   step `REPO_MISSING` the kit deletes them, each with its empty subpackages – only when the repository package
   records no changes and every one of them can go; the test run names them first – in your request (`P_TRKORR`,
-  through abapGit and CTS; never the repository package itself), registers the repository again and creates them
-  again after the pull (`PKG_RECORD`). When one of them must stay (an object entry in it or below it, also one
-  with the deletion flag of an open request, or it, a package below it or one above it up to the root package is
-  in a namespace this system only receives, held by another abapGit repository or one abapGit cannot say who
-  holds), nothing is deleted: the row names the subpackages that must stay and asks you to align the change
+  through abapGit and CTS; never the repository package itself), registers the repository again; the pull (or
+  `PKG_RECORD`) creates again those that are folders of the repository, others do not come back. When one of
+  them must stay (an object entry in it or below it, also one with the deletion flag of an open request, or it, a
+  package below it or one above it up to the root package is in a namespace this system only receives, held by
+  another abapGit repository or one abapGit cannot say who holds), nothing is deleted: the row names the subpackages
+  that must stay and asks you to align the change
   recording (SE21). When the repository package records changes, nothing is deleted: the row asks you to give its
   subpackages the same change recording (SE21). Without `S_TABU_DIS` nothing is deleted either and the row says
   so (or align the change recording). The first deletion that fails stops the deletions (the rest stays); there
-  is no retry and no registration: the subpackages already deleted stay deleted in your request (not created
-  again until a later run registers the repository); the row asks you to align the change recording (SE21), names
-  them (take them out of the open request, SE01) and ends with the failure. If every deletion works but the
-  registration still fails, the row names the deleted subpackages and asks you to align the change recording
-  (SE21) or take their names out of the open request (SE01). When neither the repository package nor a subpackage
+  is no retry and no registration: the subpackages already deleted stay deleted in your request (those that are
+  folders of the repository come back only once a later run registers it); the row asks you to align the change
+  recording (SE21), names them (take them out of the open request, SE01) and ends with the failure. If every
+  deletion works but the registration still fails, the row names the deleted subpackages and asks you to align
+  the change recording (SE21) or take their names out of the open request (SE01). When neither the repository package
+  nor a subpackage
   records changes: give the repository package, its subpackages and the root the same change recording (SE21).
   abapGit's own text comes last. `PKG_RECORD` is a red row instead of a step when the tree records no
   changes and the repository is not registered yet: register it first (`REPO_MISSING`), then run again
@@ -62,9 +64,11 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   only receives or held by another abapGit repository stops the uninstall, `REPO_NAMESPACE`). The root, objects
   directly in it and other packages below the root stay
 ! A root package that is, or lies below, a package of the descriptor (an entry of `packages`, a repository package
-  or a `fioriAuthContent` package) or the run's `P_FAC`/`P_FACNAC` stops every installation, update, repair and uninstall, the test run too, before
-  anything is changed (`ROOT_IN_DESC`): give the package above the project's packages as root, or for a re-run,
-  repair or uninstall leave the field empty (the kit then finds the root);
+  or a `fioriAuthContent` package) or the run's `P_FAC`/`P_FACNAC` stops every installation, update, repair and
+  uninstall, the test run too, before anything is changed (`ROOT_IN_DESC`): give the package above the project's
+  packages as root, or for a re-run, repair or uninstall leave the field empty (the kit then finds the root); when
+  the row names `P_FAC` or `P_FACNAC` (set by a `SUBMIT` caller), give that parameter a package below the root,
+  or leave it empty for the descriptor's;
   was, for an installation: the test run passed, the real run created packages and then failed (`PKG_PARENT`)
 
 **Descriptor**

@@ -61,20 +61,22 @@ authorizations itself (row `NO_AUTH_DEV`, red):
 - **The safe step `REPO_MISSING`, only when it must delete empty subpackages:** when abapGit refuses to register a
   repository because its package tree mixes packages with and without change recording, and the repository
   package itself records no changes, the kit deletes the empty subpackages with recording (for example left by an
-  uninstall), each with its empty subpackages, in your request (`P_TRKORR`), registers the repository again and
-  creates them again after the pull (`PKG_RECORD`). Empty means no object entry in it or below it at all, also
-  none with the deletion flag of an open request. It deletes them only when every one of them can go. When one
-  must stay – it is not empty, or it, a package below it or a package above it (between it and the root package)
+  uninstall), each with its empty subpackages, in your request (`P_TRKORR`) and registers the repository again;
+  the pull (or `PKG_RECORD`) creates again those that are folders of the repository, others do not come back.
+  Empty means no object entry in it or below it at all, also none with the deletion flag of an open request. It
+  deletes them only when every one of them can go. When one must stay – it is not empty, or it, a package below it
+  or a package above it (between it and the root package)
   is not the project's: in a namespace this system only receives, held by another abapGit repository, or one
   abapGit cannot say who holds – nothing is deleted: the row names the subpackages that must stay and asks you to
   align the change recording (SE21), then run again. When the repository package records changes, nothing is
   deleted: the row asks you to give its subpackages the same change recording (SE21), then run again. The kit
   checks `S_TABU_DIS` as above; without it nothing is deleted and the row says so (`NO_AUTH_DEV`; or align the
   change recording). The first deletion that fails stops the deletions (the rest stays); there is no retry and the
-  repository is not registered: the subpackages already deleted stay deleted in your request and are not created
-  again until a later run registers the repository; the row asks you to align the change recording (SE21), names
-  the deleted subpackages (take them out of the open request, SE01) and ends with the failure. The test run names
-  the subpackages that may be deleted at the start of its row when the tree mixes change recording below a
+  repository is not registered: the subpackages already deleted stay deleted in your request; those that are
+  folders of the repository come back only once a later run registers it; the row asks you to align the change
+  recording (SE21), names the deleted subpackages (take them out of the open request, SE01) and ends with the
+  failure. The test run names the subpackages that may be deleted at the start of its row when the tree mixes change
+  recording below a
   repository package without recording. If every deletion works but the registration still fails, the row names
   the deleted subpackages and asks you to align the change recording (SE21) or take their names out of the open
   request (SE01), then run again. When neither the repository package nor a subpackage records changes: give the
@@ -182,7 +184,8 @@ what happens, whether it is critical, reversible and transported.
    anything is changed when the root is empty or missing (`ROOT_MISSING`). It also stops when the root has
    another language version (`ROOT_LANG`), or is local (`$...`) while a request is set (`ROOT_LOCAL`). It also
    stops when the root is, or lies below, a package of the project's descriptor – an entry of `packages`, a
-   repository package, a `fioriAuthContent` package or the `P_FAC`/`P_FACNAC` of the run (`ROOT_IN_DESC`; the root is the package above them).
+   repository package, a `fioriAuthContent` package – or the `P_FAC`/`P_FACNAC` of the run (`ROOT_IN_DESC`; the
+   root is the package above the project's packages, and `P_FAC`/`P_FACNAC` lie below it).
    And it stops when abapGit holds the root for another repository, or cannot say who holds it (`REPO_FOREIGN`).
    If that registration is not needed, remove it in abapGit (*Remove*, not *Uninstall* – the objects stay) and run
    again – for an installed project the only way; a new installation can also choose another root package. If
@@ -190,8 +193,12 @@ what happens, whether it is critical, reversible and transported.
    own abapGit registration counts: a root in a namespace this system only receives is fine (a vendor's own,
    or a reference's root below its parent's root), and the packages above the root are not checked. A
    reference's own run is checked like any run. An uninstall, the test run too, also stops on `ROOT_IN_DESC`
-   before anything is changed: give the package above the project's packages as root, or leave the field empty
-   (the run then finds the root). It does not check the root's language version or abapGit registration: it removes only the project's own packages, wherever the root lies.
+   before anything is changed. For `ROOT_IN_DESC`: give the package above the project's packages as root, or for
+   an installed project leave the field empty (the run then finds the root); when the row names `P_FAC` or
+   `P_FACNAC` (set by a `SUBMIT` caller; they lie below the root), give that parameter a package below the root
+   instead, or leave it empty for the descriptor's – an empty root does not help there. The uninstall does not
+   check the root's language version or abapGit registration: it removes only the project's own packages,
+   wherever the root lies.
    A repository package whose first package above the project's
    own packages is not the chosen root is named with a warning (`ROOT_PARENTS`; below an entry of `packages` is
    fine): a real run with a go moves the packages to where the descriptor expects them, below the chosen root
@@ -243,9 +250,10 @@ change recording that block abapGit's registration of a repository (`REPO_MISSIN
 package records no changes, every one of them can go and `S_TABU_DIS` is granted – none has an object entry in it
 or below it, also none with the deletion flag of an open request, and none is, has below it or has above it up to
 the root package a package in a namespace this system only receives, one another abapGit repository holds or one
-abapGit cannot say who holds; each goes with its empty subpackages; created again after the pull once the
-registration works – the first deletion that fails stops the deletions and leaves the ones already deleted in
-your request, see "Authorizations of the installing user"; the test run names these subpackages at the start of
+abapGit cannot say who holds; each goes with its empty subpackages; those that are folders of the repository
+come back with the pull once the registration works, others do not – the first deletion that fails stops the
+deletions and leaves the ones already deleted in your request, see "Authorizations of the installing user"; the test
+run names these subpackages at the start of
 its row when the tree mixes change recording below a repository package without recording, since only abapGit's
 answer in the real run decides), and install
 a missing tool (`KIT_UPDATE`) – on a system with kit 0.2 this also uninstalls the app deployer's old
@@ -850,7 +858,8 @@ matter when you decide who may call the kit with `SUBMIT`:
   object checks under [critical steps](#install-update-or-repair)).
 - `P_TPLAC` / `P_TPLNAC` and `P_FAC` / `P_FACNAC` override the descriptor's `templates` and `fioriAuthContent`:
   new packages then take software component and transport layer from the packages the caller names (and the
-  `PKG_ATTR` check compares with them), and moved Fiori and authorization content goes there.
+  `PKG_ATTR` check compares with them), and moved Fiori and authorization content goes there. `P_FAC` and
+  `P_FACNAC` lie below the root package: the root itself or a package above it stops the run (`ROOT_IN_DESC`).
 - `P_USER` (default: the calling user) is the user the Fiori level **My user** assigns the role to; the app
   deployer checks `S_USER_GRP` for that user's group.
 - `P_KITUPD` (default on), `P_KITURL` and `P_KITPKG` (default `$ZAIK`) control the kit's own update: which
