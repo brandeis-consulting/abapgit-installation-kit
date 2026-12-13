@@ -2029,7 +2029,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_run_id IS NOT INITIAL.
       lr_run = VALUE #( ( sign = 'I' option = 'EQ' low = i_run_id ) ).
     ENDIF.
-    SELECT run_id, started_at, finished_at, summary, warnings, test_run, run_mode, repo_url FROM zaik_run
+    SELECT run_id, started_at, finished_at, summary, errors, warnings, open_steps, test_run, run_mode, repo_url
+      FROM zaik_run
       WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
       INTO @DATA(ls_run) UP TO 1 ROWS.
@@ -2056,6 +2057,12 @@ CLASS lcl_kit IMPLEMENTATION.
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
     ENDLOOP.
     lo_list->mv_read_only = abap_true.
+    " the run details from the row SUMMARY_MORE (the run log keeps them, cut at 255 characters)
+    READ TABLE lo_list->mt_issues INTO DATA(ls_more) WITH KEY category = 'SUMMARY_MORE'.
+    IF sy-subrc = 0.
+      SPLIT ls_more-info AT `; ` INTO TABLE lo_list->mt_more.
+      APPEND |Errors { ls_run-errors }, warnings { ls_run-warnings }, open steps { ls_run-open_steps }| TO lo_list->mt_more.
+    ENDIF.
     lo_list->mv_run_test = xsdbool( ls_run-test_run IS NOT INITIAL ).
     lo_list->mv_run_uninst = xsdbool( ls_run-run_mode = `UNINSTALL` ).
     lo_list->mv_run_url = condense( CONV string( ls_run-repo_url ) ).
@@ -2669,7 +2676,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_TEST'.
         lv_what = `Test run: the kit checks everything and shows for every step what it would do (status ` &&
                   `TESTED). Nothing is changed except the run log (ZAIK_RUN, ZAIK_RUN_ITEM). Default of the execution mode. Afterwards: run again with "Run ` &&
-                  `safe steps" or "Run all steps", or click single steps (column ACTION) in the result list.`.
+                  `safe steps" or "Run all steps", or click single steps (column Action (click)) in the result.`.
       WHEN 'S_REPO'.
         lv_what = `Repositories and references (names from the installation descriptor) for runs without dialog (SUBMIT, ` &&
                   `background). Empty: install = the required repositories, uninstall = all. Install: required ` &&
@@ -3486,22 +3493,22 @@ CLASS lcl_kit IMPLEMENTATION.
                                                   THEN |, { lv_crit } CRITICAL: { concat_lines_of( table = lt_crit sep = `, ` ) }| ) &&
                                      COND string( WHEN p_uninst = abap_true
                                                   THEN |; further rounds remove the rest listed in PLAN_WHAT)|
-                                                  ELSE |) or click single rows (column ACTION)| )
+                                                  ELSE |) or click single steps (column Action (click))| )
                               WHEN lv_go > 0
-                                THEN |{ lv_go } CRITICAL step(s) wait for your go - click the row (column ACTION) | &&
+                                THEN |{ lv_go } CRITICAL step(s) wait for your go - click in the column Action (click) | &&
                                      |or run again with "Run all steps"| &&
-                                     COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the yellow rows| )
+                                     COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the open steps| )
                               WHEN lv_open > 0
-                                THEN |{ lv_open } step(s) open - see the yellow rows|
+                                THEN |{ lv_open } step(s) open - see the open steps|
                               " warnings: done, but not "all fine"
                               WHEN lv_warn = 1 AND p_test = abap_true AND lv_done = 0
                                 THEN |nothing to do, 1 warning: { lv_warn_what }|
                               WHEN lv_warn = 1
                                 THEN |done, 1 warning: { lv_warn_what }|
                               WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0
-                                THEN |nothing to do, { lv_warn } warning(s) - see the yellow rows|
+                                THEN |nothing to do, { lv_warn } warning(s) - see the warnings|
                               WHEN lv_warn > 0
-                                THEN |done, { lv_warn } warning(s) - see the yellow rows|
+                                THEN |done, { lv_warn } warning(s) - see the warnings|
                               WHEN p_test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
@@ -10331,6 +10338,7 @@ CLASS lcl_kit IMPLEMENTATION.
                    WITH p_lpusr  = lv_lpusr
                    WITH p_rltrk  = lv_rltrk
                    WITH p_test   = lv_test
+                   WITH p_init   = p_init
                    WITH p_safe   = abap_false
                    WITH p_full   = lv_full
                    WITH p_nodisp = abap_true
