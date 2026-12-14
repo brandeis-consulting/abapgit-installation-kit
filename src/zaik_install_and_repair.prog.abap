@@ -3046,12 +3046,16 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     " an uninstall deletes objects and packages through direct TADIR changes at its end: without
-    " S_TABU_DIS it would stop half done (jobs, role, launchpad content gone) - so it stops before
-    IF p_uninst = abap_true AND p_test = abap_false AND direct_tables_allowed( ) = abap_false.
-      add( i_prio = 0 i_kind = c_install i_category = 'NO_AUTH_DEV' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_error = abap_true
+    " S_TABU_DIS it would stop half done (jobs, role, launchpad content gone) - so it stops before;
+    " a test run names it and goes on (like S_DEVELOP above)
+    IF p_uninst = abap_true AND direct_tables_allowed( ) = abap_false.
+      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
+           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
            i_info = |An uninstall needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT) for its last steps - | &&
-                    |nothing checked or changed. Ask your role administration for it| ).
+                    |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
+                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+    ENDIF.
+    IF p_uninst = abap_true AND p_test = abap_false AND direct_tables_allowed( ) = abap_false.
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
