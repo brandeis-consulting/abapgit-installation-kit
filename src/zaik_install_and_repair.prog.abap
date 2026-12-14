@@ -1144,6 +1144,9 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS delete_jobs IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS delete_app_logs IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     METHODS find_content.
+    " the authority check of /IWFND/R_MED_CACHE_CLEANUP before it runs: that report ends with MESSAGE
+    " TYPE E on a missing authorization, which cancels a background job - empty = allowed
+    METHODS gw_cache_denied RETURNING VALUE(r) TYPE string.
     METHODS refresh_caches RETURNING VALUE(r) TYPE string.
     METHODS catalog_references IMPORTING i_catalog TYPE string i_broken TYPE abap_bool
                                RETURNING VALUE(r) TYPE string.
@@ -6140,17 +6143,70 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD gw_cache_denied.
+    " the same checks as the report (2025: SACF scenario V4 or the configuration view /IWFND/I_MED_CTC,
+    " S_TABU_NAM / S_TABU_DIS), called dynamically - no static dependency on the gateway
+    DATA lv_sacf TYPE abap_bool.
+    DATA lv_ok   TYPE abap_bool.
+    TRY.
+        ASSIGN ('/IWBEP/CL_AUTHORITY_OBSOLETE=>GCS_SACF_SCENARIO_NAME') TO FIELD-SYMBOL(<ls_scen>).
+        IF sy-subrc = 0.
+          ASSIGN COMPONENT 'V4' OF STRUCTURE <ls_scen> TO FIELD-SYMBOL(<lv_v4>).
+        ENDIF.
+        IF <lv_v4> IS ASSIGNED.
+          CALL METHOD ('/IWBEP/CL_AUTHORITY_OBSOLETE')=>('IS_SACF_SCENARIO_ENABLED')
+            EXPORTING iv_sacf_scenario_name = <lv_v4>
+            RECEIVING rv_is_sacf_scenario_enabled = lv_sacf.
+        ENDIF.
+        IF lv_sacf = abap_true.
+          ASSIGN ('/IWBEP/CL_AUTHORITY=>GCS_AREA') TO FIELD-SYMBOL(<ls_area>).
+          ASSIGN COMPONENT 'OPERATION' OF STRUCTURE <ls_area> TO FIELD-SYMBOL(<ls_op_area>).
+          ASSIGN COMPONENT 'SUPPORT' OF STRUCTURE <ls_op_area> TO FIELD-SYMBOL(<lv_support>).
+          ASSIGN ('/IWBEP/CL_AUTHORITY=>GCS_ACTIVITY') TO FIELD-SYMBOL(<ls_act>).
+          ASSIGN COMPONENT 'OPERATION' OF STRUCTURE <ls_act> TO FIELD-SYMBOL(<ls_op_act>).
+          ASSIGN COMPONENT 'CHANGE' OF STRUCTURE <ls_op_act> TO FIELD-SYMBOL(<lv_change>).
+          IF <lv_support> IS NOT ASSIGNED OR <lv_change> IS NOT ASSIGNED.
+            RETURN.    " another release: the report decides itself
+          ENDIF.
+          CALL METHOD ('/IWBEP/CL_AUTHORITY_OBSOLETE')=>('IS_OK_FOR_OPERATION_IF_SACF')
+            EXPORTING iv_operation_area     = <lv_support>
+                      iv_activity           = <lv_change>
+                      iv_sacf_scenario_name = <lv_v4>
+            RECEIVING rv_has_authority      = lv_ok.
+          IF lv_ok = abap_false.
+            r = `missing authorization for gateway operation (SACF scenario V4)`.
+          ENDIF.
+        ELSE.
+          CALL METHOD ('/IWFND/CL_COF_UTIL')=>('AUTHORITY_CHECK_CONFIG')
+            EXPORTING iv_db_name          = '/IWFND/I_MED_CTC'
+                      iv_read_only_access = abap_true.
+        ENDIF.
+      CATCH cx_sy_dyn_call_error cx_sy_assign_error.
+        " another release without these APIs: the report decides itself
+        CLEAR r.
+      CATCH cx_root INTO DATA(lx_auth).
+        r = exception_text( lx_auth ).
+    ENDTRY.
+  ENDMETHOD.
+
+
   METHOD refresh_caches.
     " SAP's own reports, no objects changed, nothing to transport: the gateway model and service
     " alias cache (/IWFND/CACHE_CLEANUP) and the UI5 app index of the apps' BSP applications
-    TRY.
-        SUBMIT /iwfnd/r_med_cache_cleanup WITH allmodel = abap_true WITH allproxy = abap_true
-          EXPORTING LIST TO MEMORY AND RETURN.
-        CALL FUNCTION 'LIST_FREE_MEMORY'.
-        r = `Gateway cache cleared (/IWFND/R_MED_CACHE_CLEANUP)`.
-      CATCH cx_root INTO DATA(lx_gw).
-        r = fail( |ERROR gateway cache: { exception_text( lx_gw ) }| ).
-    ENDTRY.
+    DATA(lv_gw_denied) = gw_cache_denied( ).
+    IF lv_gw_denied IS NOT INITIAL.
+      r = fail( |ERROR gateway cache not cleared - { lv_gw_denied }. Have it cleared with transaction | &&
+                |/IWFND/CACHE_CLEANUP by a user with this authorization| ).
+    ELSE.
+      TRY.
+          SUBMIT /iwfnd/r_med_cache_cleanup WITH allmodel = abap_true WITH allproxy = abap_true
+            EXPORTING LIST TO MEMORY AND RETURN.
+          CALL FUNCTION 'LIST_FREE_MEMORY'.
+          r = `Gateway cache cleared (/IWFND/R_MED_CACHE_CLEANUP)`.
+        CATCH cx_root INTO DATA(lx_gw).
+          r = fail( |ERROR gateway cache: { exception_text( lx_gw ) }| ).
+      ENDTRY.
+    ENDIF.
     DATA(lv_apps) = 0.
     LOOP AT content( )-apps INTO DATA(ls_app) WHERE bsp IS NOT INITIAL.
       DATA(lv_bsp) = to_upper( ls_app-bsp ).
