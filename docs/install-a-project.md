@@ -55,7 +55,7 @@ authorizations itself (row `NO_AUTH_DEV`, red):
   `TADIR`, `DD02L` and `DDDDLSRC` from table `TDDAT` (on a standard system `STRW` for `TADIR`, none for the
   other two) and always adds `&NC&` (tables without group). It does not read the groups of the object tables the
   steps `DRAFT_NOTADIR` and `G4BA_NOHASH` delete from: it assumes they have none (`&NC&`). A real uninstall without
-  this authorization stops before any change (`NO_AUTH_DEV`). The other steps of the list below need it every time
+  this authorization stops before any change (`NO_AUTH_DEV`); an uninstall test run shows the row and goes on. The other steps of the list below need it every time
   they run, whether or not a direct change turns out to be needed: without it such a step is not run and fails
   with `NO_AUTH_DEV` (also on a click in the result); the other steps of the run go on. A click on any uninstall step
   of a test run's result (`UNINST_*`) also needs `S_TABU_DIS`; without it the step is not run (`NO_AUTH_DEV`).

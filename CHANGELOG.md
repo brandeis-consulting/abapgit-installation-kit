@@ -15,9 +15,8 @@ and ABAP Platform 2023 (`SAP_BASIS` 7.58) – including the stack value `"2023"`
   every step that changes SAP tables directly, a click on an uninstall row (`UNINST_*`) and `REPO_MISSING` before
   it deletes empty subpackages also need
   `S_TABU_DIS` (`ACTVT` `02`, the groups of `TADIR`, `DD02L` and `DDDDLSRC` from `TDDAT` – on a standard system
-  `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run names a missing `S_DEVELOP`, and a
-  missing `S_TABU_DIS` only for a direct table step it lists – an uninstall test run may not name it; the real run
-  then stops before any change (`NO_AUTH_DEV`). Existing jobs and `SUBMIT` callers without these authorizations now stop: grant them to the user
+  `STRW` – and `&NC&`); an uninstall without it stops before any change. A test run names what is missing and goes on
+  (`NO_AUTH_DEV`): `S_DEVELOP` always, `S_TABU_DIS` for an uninstall and for a direct table step it lists. Existing jobs and `SUBMIT` callers without these authorizations now stop: grant them to the user
   that runs the kit. This beta has been tested only with a user who has these authorizations; a run without them
   has been checked by code review only
 * A referenced project's child run (`REF_PROJECT`, `UNINST_REF`) needs `S_DEVELOP` for the root package that
