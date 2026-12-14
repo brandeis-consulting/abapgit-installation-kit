@@ -1421,7 +1421,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Installed projects other than this one and I_URL whose descriptor names I_URL (empty: none)
     METHODS reference_users IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS find_inactive.
-    METHODS inactive_objects IMPORTING i_stale TYPE abap_bool DEFAULT abap_false
+    " IT_PACKAGES: these packages instead of the installation tree (the kit's own tool packages)
+    METHODS inactive_objects IMPORTING i_stale     TYPE abap_bool DEFAULT abap_false
+                                       it_packages TYPE tt_devclass OPTIONAL
                              RETURNING VALUE(rt) TYPE tt_inactive.
     METHODS register_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                           RETURNING VALUE(r) TYPE string.
@@ -6075,6 +6077,17 @@ CLASS lcl_kit IMPLEMENTATION.
       r = fail( |{ r }ERROR: { mv_pool_error }| ).
       RETURN.
     ENDIF.
+    " stale worklist entries of the kit's tools (a source without inactive version, left by an earlier
+    " pull, seen for ZAIK_REGRESSION): the pull's activation stops on them ("Activation cancelled") -
+    " removed first, as for a project; all tool packages, also one that is up to date itself
+    DATA lt_tool_tree TYPE tt_devclass.
+    LOOP AT lt_tools INTO DATA(ls_any_tool).
+      APPEND LINES OF subtree( CONV #( ls_any_tool-package ) ) TO lt_tool_tree.
+    ENDLOOP.
+    LOOP AT inactive_objects( i_stale = abap_true it_packages = lt_tool_tree ) INTO DATA(ls_stale_tool).
+      r = |{ r }{ delete_worklist( i_object = ls_stale_tool-object i_name = CONV #( ls_stale_tool-obj_name )
+                                   i_test   = abap_false ) } / |.
+    ENDLOOP.
     DATA(lv_error) = ``.
     DATA(lv_empty) = ``.
     DATA(lv_url)   = ls_tool-url.
@@ -8665,8 +8678,14 @@ CLASS lcl_kit IMPLEMENTATION.
     " - without packages of a newer release (they cannot be activated here)
     DATA lr_tree TYPE RANGE OF devclass.
     DATA(lt_skip) = release_tree( ).
-    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line IS NOT INITIAL AND table_line <> p_all )
-                       ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    IF it_packages IS SUPPLIED.
+      lr_tree = VALUE #( FOR lv_tool IN it_packages WHERE ( table_line IS NOT INITIAL )
+                         ( sign = 'I' option = 'EQ' low = lv_tool ) ).
+      CLEAR lt_skip.
+    ELSE.
+      lr_tree = VALUE #( FOR lv_pack IN root_tree( ) WHERE ( table_line IS NOT INITIAL AND table_line <> p_all )
+                         ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    ENDIF.
     LOOP AT lt_skip INTO DATA(lv_skip).
       DELETE lr_tree WHERE low = lv_skip.
     ENDLOOP.
