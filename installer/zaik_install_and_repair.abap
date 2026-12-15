@@ -973,7 +973,8 @@ CLASS lcl_kit DEFINITION FINAL.
                c_warn    TYPE c LENGTH 4 VALUE '@AH@',    " works, but a function fails until someone acts (outside the kit)
                c_green   TYPE c LENGTH 4 VALUE '@08@',    " summary: nothing open, no error
                c_yellow  TYPE c LENGTH 4 VALUE '@09@',    " summary: steps open or need an explicit go
-               c_red     TYPE c LENGTH 4 VALUE '@0A@'.    " summary: errors
+               c_red     TYPE c LENGTH 4 VALUE '@0A@',    " summary: errors
+               c_waiting TYPE c LENGTH 4 VALUE '@5D@'.    " ICON_LED_YELLOW, list only: an open step waits
     " result prefix of an error of an earlier round whose finding the last round no longer has
     CONSTANTS c_resolved TYPE string VALUE `Resolved in a later round - was:`.
 
@@ -12149,7 +12150,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF is_restart( ls_issue ) = abap_true.
         " nothing broken, start again: yellow like an open step
         ls_color = VALUE #( col = col_total ).
-        <ls_row>-status = c_open.
+        <ls_row>-status = c_waiting.
       ELSEIF is_error( ls_issue ) = abap_true
           OR ( ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok ).
         " a blocker is an error: red with the error icon, as counted in the summary
@@ -12161,6 +12162,10 @@ CLASS lcl_kit IMPLEMENTATION.
         <ls_row>-status = c_plan.
       ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
         ls_color = VALUE #( col = col_total ).
+        " an open step waits (yellow LED); red stays for errors - display only, the status keeps C_OPEN
+        IF ls_issue-status = c_open.
+          <ls_row>-status = c_waiting.
+        ENDIF.
       ELSEIF ls_issue-status = c_done.
         " green only where the run created, changed or fixed something; "already there" stays neutral,
         " so the rows that changed stand out (replaces "success is success")
