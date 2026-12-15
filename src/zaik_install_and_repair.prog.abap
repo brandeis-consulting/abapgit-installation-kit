@@ -1233,6 +1233,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! NO_AUTH_DEV: the authorizations the app deployer misses for the launchpad part of an uninstall -
     "! its own advance checks (NO_AUTH rows of a test run), not a second check in the kit
     METHODS lp_auth_missing RETURNING VALUE(r) TYPE string.
+    "! NO_AUTH_DEV: authorizations SAP's delete APIs check for objects of the root tree that the kit
+    "! deletes itself (abapGit uninstall) - classes of a restricted language version, SICF, service bindings
+    METHODS uninst_auth_missing RETURNING VALUE(r) TYPE string.
     METHODS direct_table_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
@@ -3071,7 +3074,18 @@ CLASS lcl_kit IMPLEMENTATION.
     " names what is missing (NO_AUTH): the uninstall stops before any change
     DATA(lv_lp_missing) = COND string( WHEN p_uninst = abap_true THEN lp_auth_missing( ) ).
     DATA(lv_lp_denied) = xsdbool( lv_lp_missing IS NOT INITIAL ).
-    IF lv_lp_denied = abap_true.
+    " and for the objects the uninstall deletes itself: SAP's APIs check them per object - a missing one
+    " left six objects of aik-ux-test after the others were gone (kit auth test A5c, 2025)
+    DATA(lv_obj_missing) = COND string( WHEN p_uninst = abap_true THEN uninst_auth_missing( ) ).
+    IF lv_obj_missing IS NOT INITIAL.
+      lv_lp_denied = abap_true.
+      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
+           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
+           i_info = |Deleting the objects needs { lv_obj_missing } - | &&
+                    |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
+                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+    ENDIF.
+    IF lv_lp_missing IS NOT INITIAL.
       add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
            i_info = |Removing the launchpad content (app deployer): { lv_lp_missing } - | &&
@@ -9004,6 +9018,81 @@ CLASS lcl_kit IMPLEMENTATION.
       ID 'P_GROUP'  DUMMY
       ID 'ACTVT'    FIELD '02'.
     r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD uninst_auth_missing.
+    DATA lt_tree TYPE RANGE OF devclass.
+    lt_tree = VALUE #( FOR lv_pkg IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
+    CHECK lt_tree IS NOT INITIAL.
+    SELECT object, obj_name FROM tadir
+      WHERE pgmid = 'R3TR' AND devclass IN @lt_tree AND object IN ('CLAS', 'INTF', 'PROG', 'SICF', 'SRVB')
+      INTO TABLE @DATA(lt_objects).
+    " SICF: CL_ICF_TREE checks the node delete (any host and node: the kit does not know the host)
+    IF line_exists( lt_objects[ object = 'SICF' ] ).
+      AUTHORITY-CHECK OBJECT 'S_ICF_ADM'
+        ID 'ICF_TYPE' FIELD 'NODE'
+        ID 'ACTVT'    FIELD '06'
+        ID 'ICF_HOST' DUMMY
+        ID 'ICF_NODE' DUMMY.
+      IF sy-subrc <> 0.
+        r = |{ r }S_ICF_ADM (ICF_TYPE NODE, ACTVT 06) for the SICF services; |.
+      ENDIF.
+    ENDIF.
+    " service bindings: /IWBEP/CL_AUTHORITY checks the gateway support area
+    IF line_exists( lt_objects[ object = 'SRVB' ] ).
+      AUTHORITY-CHECK OBJECT 'S_GW_OP'
+        ID 'GW_OPAREA'  FIELD 'SUPPORT'
+        ID 'GW_USERCAT' DUMMY
+        ID 'ACTVT'      FIELD '06'.
+      IF sy-subrc <> 0.
+        r = |{ r }S_GW_OP (GW_OPAREA SUPPORT, ACTVT 06) for the service bindings; |.
+      ENDIF.
+    ENDIF.
+    " the language versions of the sources (TRDIR-UCCHECK of the class / interface pool or program):
+    " SAP's own check (SACF scenario ABAP_LANGUAGE_VERSION, S_ABPLNGVS) decides which need what -
+    " a class delete checks activity 02 (A5c) and 06
+    DATA lt_progs TYPE RANGE OF trdir-name.
+    LOOP AT lt_objects INTO DATA(ls_object) WHERE object <> 'SICF' AND object <> 'SRVB'.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = SWITCH #( ls_object-object
+        WHEN 'CLAS' THEN |{ ls_object-obj_name WIDTH = 30 PAD = '=' }CP|
+        WHEN 'INTF' THEN |{ ls_object-obj_name WIDTH = 30 PAD = '=' }IP|
+        ELSE ls_object-obj_name ) ) TO lt_progs.
+    ENDLOOP.
+    CHECK lt_progs IS NOT INITIAL.
+    SELECT DISTINCT uccheck FROM trdir WHERE name IN @lt_progs INTO TABLE @DATA(lt_versions).
+    " typed as the API returns it (a RECEIVING of REF TO OBJECT would not fit), called dynamically
+    DATA lo_lang TYPE REF TO object.
+    DATA lr_handler TYPE REF TO data.
+    FIELD-SYMBOLS <lo_handler> TYPE any.
+    TRY.
+        CREATE DATA lr_handler TYPE REF TO ('IF_ABAP_LANGUAGE_VERSION').
+        ASSIGN lr_handler->* TO <lo_handler>.
+        CALL METHOD ('CL_ABAP_LANGUAGE_VERSION')=>('GET_INSTANCE') RECEIVING ro_version_handler = <lo_handler>.
+        lo_lang = <lo_handler>.
+      CATCH cx_root.
+        RETURN.    " older release: no language version check
+    ENDTRY.
+    CHECK lo_lang IS BOUND.
+    DATA lv_ok TYPE abap_bool.
+    LOOP AT lt_versions INTO DATA(lv_version).
+      LOOP AT VALUE string_table( ( `02` ) ( `06` ) ) INTO DATA(lv_actvt).
+        TRY.
+            CALL METHOD lo_lang->('IF_ABAP_LANGUAGE_VERSION~IS_USER_AUTHORIZED')
+              EXPORTING iv_object_type = 'CLAS' iv_version = lv_version iv_activity = CONV activ_auth( lv_actvt )
+              RECEIVING rv_is_authorized = lv_ok.
+          CATCH cx_root.
+            lv_ok = abap_true.    " cannot be determined: SAP decides at the delete
+        ENDTRY.
+        IF lv_ok = abap_false.
+          r = |{ r }S_ABPLNGVS (ABP_LNG_VS { lv_version }, ACTVT { lv_actvt }) for the sources; |.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+    r = condense( r ).
+    IF r CP '*;'.
+      r = substring( val = r len = strlen( r ) - 1 ).
+    ENDIF.
   ENDMETHOD.
 
 
