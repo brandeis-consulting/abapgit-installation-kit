@@ -158,7 +158,7 @@ what was missing.
 - **My user:** you assign the role to yourself. In a system where developers may not assign roles, leave this level
   to the role administration.
 - **Uninstall:** it also needs `S_TABU_DIS` (above). With launchpad apps it also needs `S_WDR_ADM` (`WD_ACTVT` =
-  `02`) – checked by the kit in advance: without it a real uninstall stops before any change (`NO_AUTH_DEV`), a
+  `02`) – checked in advance by a test run of the app deployer, for its other steps as well: without it a real uninstall stops before any change (`NO_AUTH_DEV`), a
   test run shows the row and goes on – and, when the system has the SACF scenario `ABAP_LANGUAGE_VERSION` active,
   `S_ABPLNGVS` (`ACTVT` = `06`, `ABP_LNG_VS` = the language version of the apps) and `S_DEVELOP` with `OBJTYPE` =
   `WDCC`, `ACTVT` = `02` – SAP's checks when the app is deleted *(test)*. The uninstall deletes scheduled jobs of the project of every user: classic
