@@ -382,7 +382,7 @@ you do:
 | abapGit holds the package for another URL or an offline import (`REPO_FOREIGN`) | Leaves it: no pull, no second registration, no move, no deletion | Remove that registration in abapGit ("Remove", the objects stay) and run again – or uninstall it with the tool that installed it |
 | Objects are locked in another open request (`LOCKED_IN_REQ`) | Cannot record its changes in `P_TRKORR` | Release that request or merge it into `P_TRKORR` (SE09) – its owner decides |
 | An object outside the project fails to activate (`ACT_FOREIGN`) | Warns: its error stops the activation of the pulled repository | Uninstall the other product first, install it again after this project |
-| Objects of the project were changed in the system since the last pull (`REPO_TAKEOVER`) | Asks before the pull overwrites them (critical) | Keep the changes in Git first if you need them; then let the pull overwrite them |
+| Objects of the project were changed in the system since the last pull (`REPO_TAKEOVER`) | Overwrites them only with your go (critical) | Keep the changes in Git first if you need them; then let the pull overwrite them |
 
 When several of these come together, or the state is unclear (half installed by hand, objects in several roots),
 an uninstall followed by a fresh installation is the clean way: see [Uninstall](#uninstall). First run the
