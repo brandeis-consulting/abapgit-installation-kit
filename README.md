@@ -56,7 +56,7 @@ interrupted run.
   assignments, running a repository's init class (code of the repository, with your user) – run only with an explicit go. "Safe" means only "not in the
   list of critical steps", no promise: safe steps may remove directory and worklist entries of objects that no
   longer exist, delete empty subpackages that block abapGit's registration of a repository (only when the
-  repository package records no changes, every one of them can go and `S_TABU_DIS` is granted – none has an
+  repository package records no changes, every one of them can go and you may change the tables – none has an
   object entry in or below it, also none with the deletion flag of an open request, none is, has below it or has
   above it up to the root package a package in a namespace the system only receives, one another abapGit
   repository holds or one abapGit cannot say who holds; each goes with its empty subpackages; the first deletion
@@ -69,13 +69,9 @@ interrupted run.
   gateway cache of the whole system (`/IWFND/R_MED_CACHE_CLEANUP`, all models) and recalculates the UI5 app index
   of the project's apps – no objects change; the first service calls afterwards are slower. After a launchpad change
   it also clears the launchpad caches (with the authorization: of all users in all clients; their next launchpad
-  start is slower). A real run needs
-  `S_DEVELOP` (`OBJTYPE` = `DEVC`, `DEVCLASS` and `OBJNAME` = the root package, `ACTVT` = `02`; for a
-  referenced project also on the root package that project is installed in); an uninstall,
-  the direct table changes and the deletion of empty subpackages before a registration (`REPO_MISSING`) also
-  `S_TABU_DIS` (`ACTVT` = `02`, `DICBERCLS` = the groups of `TADIR`, `DD02L`,
-  `DDDDLSRC` and `&NC&`), both checked by the kit (`NO_AUTH_DEV`): see
-  [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
+  start is slower).
+  It runs with your user's authorizations and shows what is missing before it changes anything:
+  see [authorizations](docs/install-a-project.md#authorizations-of-the-installing-user).
 - **Repairs instead of instructions:** known broken states are detected and fixed – [problems the kit solves](docs/problems-it-solves.md).
 - **Says what happened:** every run ends with a verdict and a run log, for a human and for an AI.
 
