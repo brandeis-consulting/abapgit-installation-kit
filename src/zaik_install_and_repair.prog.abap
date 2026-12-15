@@ -9080,13 +9080,13 @@ CLASS lcl_kit IMPLEMENTATION.
       LOOP AT VALUE string_table( ( `02` ) ( `06` ) ) INTO DATA(lv_actvt).
         TRY.
             CALL METHOD lo_lang->('IF_ABAP_LANGUAGE_VERSION~IS_USER_AUTHORIZED')
-              EXPORTING iv_object_type = 'CLAS' iv_version = lv_version iv_activity = CONV activ_auth( lv_actvt )
+              EXPORTING iv_object_type = 'CLAS' iv_version = lv_version-uccheck iv_activity = CONV activ_auth( lv_actvt )
               RECEIVING rv_is_authorized = lv_ok.
           CATCH cx_root.
             lv_ok = abap_true.    " cannot be determined: SAP decides at the delete
         ENDTRY.
         IF lv_ok = abap_false.
-          r = |{ r }S_ABPLNGVS (ABP_LNG_VS { lv_version }, ACTVT { lv_actvt }) for the sources; |.
+          r = |{ r }S_ABPLNGVS (ABP_LNG_VS { lv_version-uccheck }, ACTVT { lv_actvt }) for the sources; |.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
