@@ -131,7 +131,9 @@ developer who develops in the root package has the Developer level, the Basis ad
 role), the user administration the level My user (the assignment). The kit and the app deployer check in advance
 what they can, run what you may, and name what is missing (rows `NO_AUTH_DEV`, `NO_AUTH`). Run the kit up to the
 level you have, and hand the rest over to whoever has it: they run that step on its own with the app deployer
-(report `ZFAD_APP_DEPLOYER`, step Basis or My user). The table below is a reference: to see why a
+(report `ZFAD_APP_DEPLOYER`, step Basis or My user; its steps and their authorizations:
+[app deployer, authorizations](https://github.com/brandeis-consulting/abap-fiori-deployer/blob/main/docs/authorizations.md)).
+The table below is a reference: to see why a
 step stopped, or to set up a dedicated installation or job user.
 
 **What each level needs.** Besides the two checks above, the values are what SAP's tools check; the kit
