@@ -1227,6 +1227,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! NO_AUTH_DEV: direct changes of SAP tables (TADIR, DD02L, DDDDLSRC, object tables) need
     "! S_TABU_DIS 02 for table class SS
     METHODS direct_tables_allowed RETURNING VALUE(r) TYPE abap_bool.
+    "! NO_AUTH_DEV: deleting launchpad apps (UNINST_LP) changes their Web Dynpro configuration - SAP's
+    "! launchpad API checks S_WDR_ADM (WD_ACTVT 02) only when it deletes, after the catalogs are gone
+    METHODS lp_delete_allowed RETURNING VALUE(r) TYPE abap_bool.
     METHODS direct_table_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
@@ -3057,7 +3060,19 @@ CLASS lcl_kit IMPLEMENTATION.
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
                                     ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
     ENDIF.
-    IF p_uninst = abap_true AND p_test = abap_false AND direct_tables_allowed( ) = abap_false.
+    " the same for the launchpad apps: SAP checks S_WDR_ADM only when the app is deleted - after the
+    " catalogs, which leaves half a launchpad (kit auth test A5, 2025)
+    DATA(lv_lp_denied) = xsdbool( p_uninst = abap_true AND content( )-apps IS NOT INITIAL
+                                  AND lp_delete_allowed( ) = abap_false ).
+    IF lv_lp_denied = abap_true.
+      add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
+           i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
+           i_info = |Deleting the launchpad apps needs S_WDR_ADM (WD_ACTVT 02) - | &&
+                    |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
+                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+    ENDIF.
+    IF p_uninst = abap_true AND p_test = abap_false
+       AND ( direct_tables_allowed( ) = abap_false OR lv_lp_denied = abap_true ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
@@ -8981,6 +8996,16 @@ CLASS lcl_kit IMPLEMENTATION.
       ID 'OBJNAME'  FIELD lv_package
       ID 'P_GROUP'  DUMMY
       ID 'ACTVT'    FIELD '02'.
+    r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD lp_delete_allowed.
+    " the check of /UI2/CL_AUTH_UTILS (HAS_AUTH_WDR_ADM) for a change of a configuration
+    AUTHORITY-CHECK OBJECT 'S_WDR_ADM'
+      ID 'WD_ACTVT'  FIELD '02'
+      ID 'WD_COMPID' DUMMY
+      ID 'WD_APPLID' DUMMY.
     r = xsdbool( sy-subrc = 0 ).
   ENDMETHOD.
 
