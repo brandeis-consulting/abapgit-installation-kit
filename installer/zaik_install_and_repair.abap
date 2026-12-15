@@ -8591,6 +8591,10 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name } is on branch { lv_branch_have }, this run wants { lv_branch_want }| &&
                       COND string( WHEN p_branch IS INITIAL AND lv_branch_want = `main` THEN ` (no branch given: main)` )
              i_action = |Switch to { lv_branch_want }| ).
+        " no pull or takeover row before the switch: it would compare with the old branch, and a click
+        " on it would pull that branch (deleting objects of the wanted one); the next round or run checks
+        APPEND ls_repo-name TO lt_open.
+        CONTINUE.
       ENDIF.
 
       " packages for a newer release: exclude their folders locally before anything is pulled
