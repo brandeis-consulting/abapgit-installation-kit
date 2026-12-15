@@ -1230,9 +1230,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! NO_AUTH_DEV: direct changes of SAP tables (TADIR, DD02L, DDDDLSRC, object tables) need
     "! S_TABU_DIS 02 for table class SS
     METHODS direct_tables_allowed RETURNING VALUE(r) TYPE abap_bool.
-    "! NO_AUTH_DEV: deleting launchpad apps (UNINST_LP) changes their Web Dynpro configuration - SAP's
-    "! launchpad API checks S_WDR_ADM (WD_ACTVT 02) only when it deletes, after the catalogs are gone
-    METHODS lp_delete_allowed RETURNING VALUE(r) TYPE abap_bool.
+    "! NO_AUTH_DEV: the authorizations the app deployer misses for the launchpad part of an uninstall -
+    "! its own advance checks (NO_AUTH rows of a test run), not a second check in the kit
+    METHODS lp_auth_missing RETURNING VALUE(r) TYPE string.
     METHODS direct_table_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
@@ -3066,14 +3066,15 @@ CLASS lcl_kit IMPLEMENTATION.
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
                                     ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
     ENDIF.
-    " the same for the launchpad apps: SAP checks S_WDR_ADM only when the app is deleted - after the
-    " catalogs, which leaves half a launchpad (kit auth test A5, 2025)
-    DATA(lv_lp_denied) = xsdbool( p_uninst = abap_true AND content( )-apps IS NOT INITIAL
-                                  AND lp_delete_allowed( ) = abap_false ).
+    " the same for the launchpad part: a real run of the deployer skips a step it lacks authorizations
+    " for and runs the others - the catalog went, the app stayed (kit auth test A5, 2025). Its test run
+    " names what is missing (NO_AUTH): the uninstall stops before any change
+    DATA(lv_lp_missing) = COND string( WHEN p_uninst = abap_true THEN lp_auth_missing( ) ).
+    DATA(lv_lp_denied) = xsdbool( lv_lp_missing IS NOT INITIAL ).
     IF lv_lp_denied = abap_true.
       add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
-           i_info = |Deleting the launchpad apps needs S_WDR_ADM (WD_ACTVT 02) - | &&
+           i_info = |Removing the launchpad content (app deployer): { lv_lp_missing } - | &&
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
                                     ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
     ENDIF.
@@ -9006,13 +9007,18 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD lp_delete_allowed.
-    " the check of /UI2/CL_AUTH_UTILS (HAS_AUTH_WDR_ADM) for a change of a configuration
-    AUTHORITY-CHECK OBJECT 'S_WDR_ADM'
-      ID 'WD_ACTVT'  FIELD '02'
-      ID 'WD_COMPID' DUMMY
-      ID 'WD_APPLID' DUMMY.
-    r = xsdbool( sy-subrc = 0 ).
+  METHOD lp_auth_missing.
+    " the deployer's test run with the steps of the real uninstall (P_LPDEV/P_LPBAS/P_LPUSR): one NO_AUTH
+    " row per step it would skip. No deployer or no launchpad content: nothing to check here
+    DATA(ls_content) = content( ).
+    CHECK ls_content-apps IS NOT INITIAL OR ls_content-catalogs IS NOT INITIAL.
+    deployer( EXPORTING is_content = ls_content
+                        i_uninst   = abap_true
+                        i_test     = abap_true
+              IMPORTING et_rows    = DATA(lt_rows) ).
+    LOOP AT lt_rows INTO DATA(ls_row) WHERE category = 'NO_AUTH'.
+      r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `; ` ) }{ ls_row-info }|.
+    ENDLOOP.
   ENDMETHOD.
 
 
