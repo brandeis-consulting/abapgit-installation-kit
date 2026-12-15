@@ -12864,11 +12864,13 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(ls_test) = <issue>.
     fix( EXPORTING i_test = abap_true CHANGING cs_issue = ls_test ).
 
-    DATA(lv_question) = |{ COND string( WHEN <issue>-risk = 'CRITICAL' THEN `CRITICAL (see its details) - ` ) }| &&
-                        |{ <issue>-action }: { <issue>-object } { <issue>-obj_name }? Test run: { ls_test-result }|.
+    " the action first: the popup may show only the start of the text; CRITICAL goes into the title
+    DATA lv_popup_title TYPE c LENGTH 70.
+    lv_popup_title = COND #( WHEN <issue>-risk = 'CRITICAL' THEN `CRITICAL step` ELSE `abapGit Installation Kit` ).
+    DATA(lv_question) = |{ <issue>-action } ({ <issue>-obj_name })? Test run: { ls_test-result }|.
     CALL FUNCTION 'POPUP_TO_CONFIRM'
       EXPORTING
-        titlebar              = 'abapGit Installation Kit'
+        titlebar              = lv_popup_title
         text_question         = lv_question
         text_button_1         = 'Execute'
         text_button_2         = 'Cancel'
