@@ -369,6 +369,25 @@ refreshes it); **Show result** opens its result from the [run log](#read-the-run
 background job. The result of a project's last real run: click its cell **Last real run** in
 [Installed projects](#see-the-installed-projects).
 
+### What repair cannot fix – and when to uninstall
+
+A repair run works on the packages below the root package (`P_ALL`) and on what the installation descriptor names.
+For the cases below it stops, warns or leaves things as they are. The row tells you what it found; this is what
+you do:
+
+| Situation | What the kit does | What you do |
+|---|---|---|
+| Objects of the project lie outside the root tree (e.g. left from an installation by hand) | Sees only the root tree: does not find, move or delete them | Move them into the project's package by hand, or delete them; then run again |
+| The repository packages hang below another root (a second root, `ROOT_PARENTS`) | Warns; an installation moves them below the chosen root (`PKG_REPARENT`, critical) | To keep them where they are, choose their root (F4); otherwise let the run move them |
+| abapGit holds the package for another URL or an offline import (`REPO_FOREIGN`) | Leaves it: no pull, no second registration, no move, no deletion | Remove that registration in abapGit ("Remove", the objects stay) and run again – or uninstall it with the tool that installed it |
+| Objects are locked in another open request (`LOCKED_IN_REQ`) | Cannot record its changes in `P_TRKORR` | Release that request or merge it into `P_TRKORR` (SE09) – its owner decides |
+| An object outside the project fails to activate (`ACT_FOREIGN`) | Warns: its error stops the activation of the pulled repository | Uninstall the other product first, install it again after this project |
+| Objects of the project were changed in the system since the last pull (`REPO_TAKEOVER`) | Asks before the pull overwrites them (critical) | Keep the changes in Git first if you need them; then let the pull overwrite them |
+
+When several of these come together, or the state is unclear (half installed by hand, objects in several roots),
+an uninstall followed by a fresh installation is the clean way: see [Uninstall](#uninstall). First run the
+uninstall as a test run and read what it would delete.
+
 ## Read the result
 
 The result is a list: on the screen in the upper part, with the details of a row below it; a background job
