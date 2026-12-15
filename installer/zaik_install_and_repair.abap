@@ -2104,7 +2104,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     lo_list->mv_verdict = ls_run-summary.
     lo_list->mv_warnings = ls_run-warnings.
-    lo_list->mv_head = |Run of { lv_date DATE = USER } { lv_time TIME = USER }: { ls_run-summary }|.
+    lo_list->mv_head = |{ lv_date DATE = USER } { lv_time TIME = USER } { ls_run-summary }|.
     lo_list->display( ).
   ENDMETHOD.
 
@@ -3564,18 +3564,18 @@ CLASS lcl_kit IMPLEMENTATION.
                               WHEN lv_go > 0
                                 THEN |{ lv_go } CRITICAL step(s) wait for your go - click in the column Action (click) | &&
                                      |or run again with "Run all steps"| &&
-                                     COND string( WHEN lv_open > 0 THEN |; { lv_open } more open - see the open steps| )
+                                     COND string( WHEN lv_open > 0 THEN |; { lv_open } more open| )
                               WHEN lv_open > 0
-                                THEN |{ lv_open } step(s) open - see the open steps|
+                                THEN |{ lv_open } step(s) open|
                               " warnings: done, but not "all fine"
                               WHEN lv_warn = 1 AND p_test = abap_true AND lv_done = 0
                                 THEN |nothing to do, 1 warning: { lv_warn_what }|
                               WHEN lv_warn = 1
                                 THEN |done, 1 warning: { lv_warn_what }|
                               WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0
-                                THEN |nothing to do, { lv_warn } warning(s) - see the warnings|
+                                THEN |nothing to do, { lv_warn } warning(s)|
                               WHEN lv_warn > 0
-                                THEN |done, { lv_warn } warning(s) - see the warnings|
+                                THEN |done, { lv_warn } warning(s)|
                               WHEN p_test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
