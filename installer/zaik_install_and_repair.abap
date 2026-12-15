@@ -1917,7 +1917,8 @@ CLASS lcl_kit IMPLEMENTATION.
       " left an empty screen after F3 (Marcel, I8 on 2023) - SUBMIT AND RETURN comes back to this screen
       " as it was
       IF gv_proj_row > 0 AND gv_proj_row <= lines( gt_projects ) AND gt_projects[ gv_proj_row ]-last_run_id IS NOT INITIAL.
-        SUBMIT (sy-repid) WITH p_shwrun = gt_projects[ gv_proj_row ]-last_run_id AND RETURN.
+        DATA(lv_show_run) = gt_projects[ gv_proj_row ]-last_run_id.    " SUBMIT WITH takes no table expression
+        SUBMIT (sy-repid) WITH p_shwrun = lv_show_run AND RETURN.
       ENDIF.
       sscrfields-ucomm = lv_prs_ucomm.
       RETURN.
