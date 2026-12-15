@@ -1392,6 +1392,7 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS on_project_link FOR EVENT link_click OF cl_salv_events_table IMPORTING row column.
     METHODS topic IMPORTING i_category TYPE ty_issue-category RETURNING VALUE(r) TYPE string.
     METHODS story_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
+    CLASS-METHODS clean_text IMPORTING i_text TYPE string RETURNING VALUE(r) TYPE string.
     METHODS repo_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS abapgit_installed RETURNING VALUE(r) TYPE abap_bool.
     METHODS git_credentials EXPORTING e_user TYPE string e_token TYPE string.
@@ -2092,7 +2093,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                       ELSE c_open ).
       APPEND VALUE #( prio = ls_item-prio status = lv_status kind = ls_item-kind category = ls_item-category
                       object = ls_item-object obj_name = ls_item-obj_name devclass = ls_item-devclass
-                      info = ls_item-info action = ls_item-action result = ls_item-result_text risk = ls_item-risk
+                      info = clean_text( CONV #( ls_item-info ) ) action = ls_item-action
+                      result = clean_text( CONV #( ls_item-result_text ) ) risk = ls_item-risk
                       explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
     ENDLOOP.
     lo_list->mv_read_only = abap_true.
@@ -2102,9 +2104,12 @@ CLASS lcl_kit IMPLEMENTATION.
       SPLIT ls_more-info AT `; ` INTO TABLE lo_list->mt_more.
       APPEND |Errors { ls_run-errors }, warnings { ls_run-warnings }, open steps { ls_run-open_steps }| TO lo_list->mt_more.
     ENDIF.
-    lo_list->mv_verdict = ls_run-summary.
+    " runs saved before 4754559 keep the old verdict text: shown without it; the title is the verdict
+    " without the row counts that follow it
+    DATA(lv_sum) = clean_text( CONV #( ls_run-summary ) ).
+    lo_list->mv_verdict = lv_sum.
     lo_list->mv_warnings = ls_run-warnings.
-    lo_list->mv_head = |{ lv_date DATE = USER } { lv_time TIME = USER } { ls_run-summary }|.
+    lo_list->mv_head = |{ lv_date DATE = USER } { lv_time TIME = USER } { segment( val = lv_sum sep = `. ` index = 1 ) }|.
     lo_list->display( ).
   ENDMETHOD.
 
@@ -12338,6 +12343,13 @@ CLASS lcl_kit IMPLEMENTATION.
     INSERT LINES OF lt_top INTO mt_issues INDEX 1.
     APPEND LINES OF lt_kit TO mt_issues.
     APPEND LINES OF lt_last TO mt_issues.
+  ENDMETHOD.
+
+
+  METHOD clean_text.
+    " verdict texts of runs saved before 4754559
+    r = replace( val = i_text sub = ` - see the warnings` with = `` occ = 0 ).
+    r = replace( val = r sub = ` - see the open steps` with = `` occ = 0 ).
   ENDMETHOD.
 
 
