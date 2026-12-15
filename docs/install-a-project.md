@@ -126,7 +126,15 @@ group you set by hand is still set.
   they use CTS (`TR_TADIR_INTERFACE`); when CTS refuses it for an entry in an open request, they set or delete
   the `TADIR` entry directly.
 
-**What you need, per Fiori level.** Besides the two checks above, the values are what SAP's tools check; the kit
+**You need no new role for the kit.** Each level asks for what the people who do that work have already: a
+developer who develops in the root package has the Developer level, the Basis administration the level Basis (the
+role), the user administration the level My user (the assignment). The kit and the app deployer check in advance
+what they can, run what you may, and name what is missing (rows `NO_AUTH_DEV`, `NO_AUTH`). Run the kit up to the
+level you have, and hand the rest over to whoever has it: they run that step on its own with the app deployer
+(report `ZFAD_APP_DEPLOYER`, step Basis or My user). The table below is a reference: to see why a
+step stopped, or to set up a dedicated installation or job user.
+
+**What each level needs.** Besides the two checks above, the values are what SAP's tools check; the kit
 does not check them in advance. The rows marked *(test)* were found with a background job user on SAP S/4HANA 2025
 that had only the authorizations of this table: another release or project may need more – the user's SU53 names
 what was missing.
@@ -182,8 +190,9 @@ what was missing.
   SAP (`S_ENQUE`) when you delete it.
 
 When the app deployer finds one of its authorizations missing, it skips that whole step (Developer, Basis or My
-user) and says which authorization is missing (row `NO_AUTH`); the other steps still run. Ask your role
-administration for it, or let them run the step.
+user) and says which authorization is missing (row `NO_AUTH`); the other steps still run. Hand that step over to
+whoever does that work (Basis: the role, user administration: the assignment): they run it on its own with the app
+deployer (report `ZFAD_APP_DEPLOYER`).
 
 ## Install, update or repair
 
