@@ -616,6 +616,8 @@ PARAMETERS p_kiturl TYPE string NO-DISPLAY.
 PARAMETERS p_kitpkg TYPE devclass DEFAULT '$ZAIK' NO-DISPLAY.
 PARAMETERS p_kitsrc TYPE string NO-DISPLAY.
 PARAMETERS p_parent TYPE sysuuid_x16 NO-DISPLAY.
+" P_SHWRUN: only show the result of this run ("Last real run" in "Installed projects" submits it)
+PARAMETERS p_shwrun TYPE sysuuid_x16 NO-DISPLAY.
 
 " result list in the dialog: the list above (one row per finding, what it is about), the details of
 " the chosen row below. A selection screen is only the frame for the two controls - the kit is one
@@ -799,6 +801,7 @@ CLASS lcl_kit DEFINITION FINAL.
                                           is_desc   TYPE zcl_aik_descriptor=>ty_descriptor
                                 RETURNING VALUE(r)  TYPE devclass.
     CLASS-METHODS screen_output.
+    CLASS-METHODS show_last_run IMPORTING i_run_id TYPE sysuuid_x16 OPTIONAL.
     CLASS-METHODS screen_check.
     CLASS-METHODS screen_ready RETURNING VALUE(r) TYPE abap_bool.
     "! the kit against GitHub at the screen start, short timeout, never blocking
@@ -1355,7 +1358,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
     METHODS verify_progress IMPORTING i_text TYPE string.
     " I_RUN_ID: this run (the last real run of a project in "Installed projects"), else the newest
-    CLASS-METHODS show_last_run IMPORTING i_run_id TYPE sysuuid_x16 OPTIONAL.
     TYPES: BEGIN OF ty_project_row,
              name      TYPE c LENGTH 40,    " the entry repository's name
              state     TYPE c LENGTH 80,
@@ -1903,12 +1905,16 @@ CLASS lcl_kit IMPLEMENTATION.
     " the kit-only run that "Update kit" submits has no project: no project field check may stop it
     " before the pull ("Press Load first" stopped it)
     CHECK p_kitonl = abap_false.
+    CHECK p_shwrun IS INITIAL.    " only a result to show: no field check may stop it
     " the result of the last run: always, also while the kit is outdated
     " the last real run of a project clicked in "Installed projects": its result, like "Show result"
     IF sscrfields-ucomm = 'KITPRS' AND sy-batch = abap_false.
       DATA(lv_prs_ucomm) = sscrfields-ucomm.
-      IF gv_proj_row > 0 AND gv_proj_row <= lines( gt_projects ).
-        show_last_run( gt_projects[ gv_proj_row ]-last_run_id ).
+      " in its own internal session: the list called from the click on the container of screen 1000
+      " left an empty screen after F3 (Marcel, I8 on 2023) - SUBMIT AND RETURN comes back to this screen
+      " as it was
+      IF gv_proj_row > 0 AND gv_proj_row <= lines( gt_projects ) AND gt_projects[ gv_proj_row ]-last_run_id IS NOT INITIAL.
+        SUBMIT (sy-repid) WITH p_shwrun = gt_projects[ gv_proj_row ]-last_run_id AND RETURN.
       ENDIF.
       sscrfields-ucomm = lv_prs_ucomm.
       RETURN.
@@ -12984,6 +12990,10 @@ AT SELECTION-SCREEN ON HELP-REQUEST FOR p_r8.
   lcl_kit=>show_help( 'P_REPOS' ).
 
 START-OF-SELECTION.
+  IF p_shwrun IS NOT INITIAL.
+    lcl_kit=>show_last_run( p_shwrun ).
+    RETURN.
+  ENDIF.
   DATA(go_kit) = NEW lcl_kit( ).
   go_kit->run( ).
   go_kit->unlock_run( ).
