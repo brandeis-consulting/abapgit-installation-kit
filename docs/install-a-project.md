@@ -159,9 +159,18 @@ what was missing.
   to the role administration.
 - **Uninstall:** it also needs `S_TABU_DIS` (above). With launchpad apps it also needs `S_WDR_ADM` (`WD_ACTVT` =
   `02`) – checked in advance by a test run of the app deployer, for its other steps as well: without it a real uninstall stops before any change (`NO_AUTH_DEV`), a
-  test run shows the row and goes on – and, when the system has the SACF scenario `ABAP_LANGUAGE_VERSION` active,
-  `S_ABPLNGVS` (`ACTVT` = `06`, `ABP_LNG_VS` = the language version of the apps) and `S_DEVELOP` with `OBJTYPE` =
-  `WDCC`, `ACTVT` = `02` – SAP's checks when the app is deleted *(test)*. The uninstall deletes scheduled jobs of the project of every user: classic
+  test run shows the row and goes on – and `S_DEVELOP` with `OBJTYPE` = `WDCC`, `ACTVT` = `02`, SAP's check when
+  the app is deleted *(test)*. For the objects it deletes itself, SAP's delete APIs check, and the kit checks in
+  advance in the same way (`NO_AUTH_DEV`):
+  - classes, interfaces and programs of a restricted ABAP language version (e.g. ABAP for Cloud Development), when
+    the system has the SACF scenario `ABAP_LANGUAGE_VERSION` active: `S_ABPLNGVS` with `ABP_LNG_VS` = that version
+    (`5` for ABAP for Cloud Development) and `ACTVT` = `02` and `06`;
+  - SICF services: `S_ICF_ADM` with `ICF_TYPE` = `NODE`, `ACTVT` = `06`, `ICF_HOST` = `DEFAULT_HOST` (or `*`);
+  - service bindings: `S_GW_OP` with `GW_OPAREA` = `SUPPORT`, `ACTVT` = `06`, and `S_TABU_NAM` with `TABLE` =
+    `/IWFND/C_V4_RSAG`, `ACTVT` = `02` and `TABLE` = `/IWFND/C_V4_MSGR`, `ACTVT` = `03` *(test; not checked in
+    advance)*.
+
+  The uninstall deletes scheduled jobs of the project of every user: classic
   jobs with `BP_JOB_DELETE` (SAP's check when the step runs: for other users' jobs `S_BTCH_JOB` with `JOBACTION` =
   `DELE` and `JOBGROUP` = `*`, or the batch administrator authorization `S_BTCH_ADM` with `BTCADMIN` = `Y`; the kit
   checks neither in advance), application jobs with SAP's application job API (`CL_APJ_RT_API=>CANCEL_JOB`, checked by
