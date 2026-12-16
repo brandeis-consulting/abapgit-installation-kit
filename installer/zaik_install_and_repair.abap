@@ -1157,7 +1157,7 @@ CLASS lcl_kit DEFINITION FINAL.
     " app deployer (report ZFAD_APP_DEPLOYER, a tool of the kit's descriptor): checks, creates and deletes launchpad
     " catalogs, launchpad apps and SU24 values; the kit passes the content as JSON and reads its findings
     TYPES: ty_d_step TYPE c LENGTH 3,
-           BEGIN OF ty_d_row,           " contract: docs/calling-from-a-program.md of abap-fiori-deployer
+           BEGIN OF ty_d_row,           " contract: TY_ROW of ZFAD_APP_DEPLOYER
              category TYPE c LENGTH 14,
              object   TYPE trobjtype,
              obj_name TYPE sobj_name,
