@@ -1511,6 +1511,8 @@ CLASS lcl_kit DEFINITION FINAL.
                                  RETURNING VALUE(r) TYPE string.
     METHODS delete_worklist IMPORTING i_object TYPE trobjtype i_name TYPE sobj_name i_test TYPE abap_bool
                             RETURNING VALUE(r) TYPE string.
+    "! worklist entries whose object is gone (also sub-objects, also of other users); returns the number removed
+    METHODS clean_worklist IMPORTING it_rows TYPE tt_inactive RETURNING VALUE(r) TYPE i.
     METHODS insert_worklist IMPORTING i_object TYPE trobjtype i_name TYPE sobj_name i_test TYPE abap_bool
                             RETURNING VALUE(r) TYPE string.
     METHODS move_package IMPORTING i_object TYPE trobjtype i_name TYPE sobj_name i_test TYPE abap_bool
@@ -11163,6 +11165,9 @@ CLASS lcl_kit IMPLEMENTATION.
                        ( sign = 'I' option = 'EQ' low = lv_tree ) ).
     " directory entries whose object is already gone (a run that stopped halfway) go first: abapGit
     " cannot delete them and stops the run (WAPA: ASSERT after CL_O2_API_APPLICATION=>LOAD)
+    " worklist entries of the repository, read while the directory still ties them to it
+    DATA(lt_work) = inactive_objects( it_packages = subtree( lv_package ) ).
+    APPEND LINES OF inactive_objects( i_stale = abap_true it_packages = subtree( lv_package ) ) TO lt_work.
     remove_ghosts( lv_package ).
     IF lv_registered = abap_true.
       PERFORM repo_purge IN PROGRAM (lv_pool) USING lv_package p_trkorr CHANGING lt_messages lv_error.
@@ -11173,6 +11178,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF package_exists( lv_package ) = abap_true AND release_content( lv_package ) IS NOT INITIAL.
       lv_rest = delete_release_content( i_name = i_name i_test = abap_false ).
     ENDIF.
+    " entries of deleted objects stay in the worklist (seen: text pools of function groups, another
+    " user's) and stopped the next installation
+    clean_worklist( lt_work ).
     DATA(lv_left) = COND i( WHEN package_exists( lv_package ) = abap_true
                             THEN lines( release_content( lv_package ) ) ).
     " authorization objects that roles still use stay (UNINST_AUTH): the rest counts as done
@@ -12079,6 +12087,51 @@ CLASS lcl_kit IMPLEMENTATION.
       EXCEPTIONS
         OTHERS                 = 1.
     r = COND #( WHEN sy-subrc = 0 THEN `Worklist cleaned up` ELSE fail( |ERROR worklist: { sy-subrc }| ) ).
+  ENDMETHOD.
+
+
+  METHOD clean_worklist.
+    LOOP AT it_rows INTO DATA(ls_row).
+      SELECT COUNT(*) FROM dwinactiv
+        WHERE object = @ls_row-object AND obj_name = @ls_row-obj_name
+        INTO @DATA(lv_there).
+      CHECK lv_there > 0.
+      " the object itself or its main object (LIMU -> R3TR) still in the directory: not ours to remove
+      DATA lv_alive TYPE i.
+      CLEAR lv_alive.
+      IF strlen( ls_row-obj_name ) <= 40.
+        SELECT COUNT(*) FROM tadir
+          WHERE pgmid = 'R3TR' AND object = @ls_row-object AND obj_name = @ls_row-obj_name AND delflag = @space
+          INTO @lv_alive.
+      ENDIF.
+      CHECK lv_alive = 0.
+      DATA ls_limu TYPE e071.
+      DATA ls_main TYPE tadir.
+      CLEAR ls_main.
+      ls_limu = VALUE #( pgmid = 'LIMU' object = ls_row-object obj_name = ls_row-obj_name ).
+      CALL FUNCTION 'TR_CHECK_TYPE'
+        EXPORTING wi_e071  = ls_limu
+        IMPORTING we_tadir = ls_main.
+      ls_main-obj_name = translate( val = CONV string( ls_main-obj_name ) from = `=` to = `` ).
+      IF ls_main-obj_name IS NOT INITIAL.
+        SELECT COUNT(*) FROM tadir
+          WHERE pgmid = 'R3TR' AND object = @ls_main-object AND obj_name = @ls_main-obj_name AND delflag = @space
+          INTO @lv_alive.
+      ENDIF.
+      CHECK lv_alive = 0.
+      CALL FUNCTION 'RS_DELETE_FROM_WORKING_AREA'
+        EXPORTING
+          object                 = ls_row-object
+          obj_name               = ls_row-obj_name
+          immediate              = abap_true
+          actualize_working_area = abap_true
+        EXCEPTIONS
+          OTHERS                 = 1.
+      IF sy-subrc = 0.
+        r += 1.
+      ENDIF.
+    ENDLOOP.
+    COMMIT WORK.
   ENDMETHOD.
 
 
