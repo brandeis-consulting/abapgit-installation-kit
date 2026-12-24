@@ -6123,10 +6123,35 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lt_old_messages TYPE string_table.
       DATA lv_old_error    TYPE string.
       DATA lv_old_trkorr   TYPE trkorr.
+      " directory entries without object first: abapGit's purge stops on them
+      remove_ghosts( lv_old ).
       PERFORM repo_purge IN PROGRAM (lv_old_pool) USING lv_old lv_old_trkorr
                                                   CHANGING lt_old_messages lv_old_error.
-      IF lv_old_error IS NOT INITIAL.
-        r = fail( |ERROR: old local package { lv_old } not uninstalled: { lv_old_error }| ).
+      " what counts is what is left: a purge that failed after the objects were gone kept the registration
+      " and the empty package, and every run repeated the error
+      IF release_content( lv_old ) IS NOT INITIAL.
+        r = fail( |ERROR: old local package { lv_old } not uninstalled, | &&
+                  |{ lines( release_content( lv_old ) ) } object(s) left: { lv_old_error }| ).
+        RETURN.
+      ENDIF.
+      DATA lv_old_rest TYPE string.
+      IF repo_registered( lv_old ) = abap_true.
+        PERFORM repo_delete IN PROGRAM (lv_old_pool) USING lv_old CHANGING lv_old_rest.
+      ENDIF.
+      IF package_exists( lv_old ) = abap_true.
+        DATA(lt_old_tree) = subtree( lv_old ).
+        DATA(lv_old_index) = lines( lt_old_tree ).
+        WHILE lv_old_index > 0.
+          DATA(lt_old_list) = VALUE string_table( ( |DEVC\|{ lt_old_tree[ lv_old_index ] }\|{ lt_old_tree[ lv_old_index ] }| ) ).
+          PERFORM objects_delete IN PROGRAM (lv_old_pool) USING lt_old_list lv_old_trkorr
+                                                          CHANGING lt_old_messages lv_old_rest.
+          lv_old_index -= 1.
+        ENDWHILE.
+      ENDIF.
+      " an empty package without registration harms nothing; a registration would bring the step back
+      IF repo_registered( lv_old ) = abap_true.
+        r = fail( |ERROR: { lv_old } is empty but still registered in abapGit: { lv_old_error } { lv_old_rest } - | &&
+                  |remove the repository in abapGit| ).
         RETURN.
       ENDIF.
       r = |Old local package { lv_old } uninstalled / |.
