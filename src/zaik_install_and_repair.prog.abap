@@ -204,6 +204,11 @@
 *&                than P_TRKORR (local vs. transportable): error, the
 *&                uninstall does nothing at all; the row says which request
 *&                fits
+*&  UNINST_INACT  objects with an inactive version of another user: one
+*&                that was never active may survive the uninstall (warning)
+*&  UNINST_REQUEST end of a real uninstall: release its request, a new
+*&                installation is blocked by it; names the entries that
+*&                can stop the release
 *&  UNINST_AUTH   authorization objects (and their fields) that a role
 *&                or SU24 values outside the repositories still use: they
 *&                stay, the rest of the repository is gone
@@ -1073,6 +1078,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS exclude_release IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                             RETURNING VALUE(r) TYPE string.
     METHODS release_content IMPORTING i_package TYPE devclass RETURNING VALUE(rt) TYPE string_table.
+    "! names of the first objects of a RELEASE_CONTENT list, for a message
+    METHODS content_names IMPORTING it_content TYPE string_table RETURNING VALUE(r) TYPE string.
     METHODS delete_release_content IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                                    RETURNING VALUE(r) TYPE string.
     METHODS record_objects IMPORTING it_objects TYPE tt_inactive RETURNING VALUE(r) TYPE string.
@@ -4490,6 +4497,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `P_TRKORR (your own requests are then merged into it, UNINST_COLLECT), then start the uninstall again. ` &&
                                  `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
                                  `Utilities). The repositories it uses wait for it. Changes nothing.`
+      WHEN 'UNINST_INACT'   THEN `Warning: another user has inactive versions of these objects. An object that was never ` &&
+                                 `active cannot always be deleted through abapGit. Best before the uninstall: that user ` &&
+                                 `activates or deletes them. If some stay, the result names them: delete them in ADT.`
+      WHEN 'UNINST_REQUEST' THEN `The deletions are recorded in this open request. CTS records an object in one request ` &&
+                                 `only, so a new installation with another request is blocked until this one is released ` &&
+                                 `(SE09). Entries without directory entry or with an inactive version left can stop the ` &&
+                                 `release: delete the left version (ADT), or remove the entry from the request (SE09).`
       WHEN 'UNINST_IGNORED' THEN `Warning - objects outside the project use this repository, and the uninstall deletes it ` &&
                                  `anyway because the run got the deliberate go S_GO = UNINST_USED (SUBMIT or job, never ` &&
                                  `"Run all steps"). The row names every such object: after the uninstall they cannot be ` &&
@@ -9685,6 +9699,17 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD content_names.
+    LOOP AT it_content INTO DATA(lv_entry) TO 10.
+      SPLIT lv_entry AT '|' INTO DATA(lv_type) DATA(lv_name) DATA(lv_dummy) ##NEEDED.
+      r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `, ` ) }{ lv_type } { lv_name }|.
+    ENDLOOP.
+    IF lines( it_content ) > 10.
+      r = |{ r }, ...|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD delete_release_content.
     " objects for a newer release cannot work here (syntax of that release): delete them with the
     " abapGit API - it sorts the dependencies (projection before BO, BDEF before class, DDLS order)
@@ -10552,6 +10577,18 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         CLEAR lv_kept_delflag.
       ENDIF.
+      " inactive versions of other users: an object that exists only as such a version may survive
+      IF lv_objects > 0.
+        DATA(lt_inact) = inactive_objects( it_packages = subtree( ls_repo-package ) ).
+        DELETE lt_inact WHERE uname = sy-uname.
+        IF lt_inact IS NOT INITIAL.
+          DATA(lt_inact_names) = VALUE string_table( FOR ls_inact IN lt_inact
+                                                     ( |{ ls_inact-object }\|{ ls_inact-obj_name } ({ ls_inact-uname })\|| ) ).
+          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_INACT' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+               i_info = |{ ls_repo-name }: { lines( lt_inact ) } object(s) with an inactive version of another user - | &&
+                        |one that was never active may stay after the uninstall: { content_names( lt_inact_names ) }| ).
+        ENDIF.
+      ENDIF.
       IF lv_objects > 0 OR ( lv_registered = abap_true AND lv_packages > 0 ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_OBJ' i_object = 'DEVC' i_name = lv_name
              i_info = COND #( WHEN lv_objects > 0
@@ -11246,7 +11283,7 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     r = COND #( WHEN lv_left >= lv_before AND lv_left > 0
-                THEN fail( |ERROR: { lv_left } of { lv_before } object(s) left| ) &&
+                THEN fail( |ERROR: { lv_left } of { lv_before } object(s) left: { content_names( release_content( lv_package ) ) }| ) &&
                      COND string( WHEN lv_error IS NOT INITIAL THEN |, { lv_error }| ) &&
                      COND string( WHEN lv_rest IS NOT INITIAL THEN |; { lv_rest }| )
                 WHEN lv_left > 0
@@ -12938,7 +12975,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_objects = lv_objects - lines( lt_kept ).
       ENDIF.
       IF lv_objects > 0 OR repo_registered( ls_repo-package ) = abap_true.
-        APPEND |{ ls_repo-name }{ COND string( WHEN lv_objects > 0 THEN | ({ lv_objects } object(s))| ) }| TO lt_left.
+        APPEND |{ ls_repo-name }{ COND string( WHEN lv_objects > 0
+                 THEN | ({ lv_objects } object(s): { content_names( release_content( ls_repo-package ) ) })| ) }| TO lt_left.
       ENDIF.
     ENDLOOP.
     CHECK lt_left IS NOT INITIAL.
