@@ -7360,13 +7360,22 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_rest) = substring( val = ls_file-path off = lv_start_len ).
         SPLIT lv_rest AT `/` INTO TABLE DATA(lt_folders).
         DELETE lt_folders WHERE table_line IS INITIAL.
-        " folder -> package: PREFIX = parent name + '_' + folder; FULL = the folder is the name
+        " folder -> package as abapGit maps it: PREFIX = parent name + '_' + folder, MIXED = repository
+        " package + '_' + folder, FULL = the folder is the name (# for / of a namespace, $ of a local tree)
+        " - every level, also a folder that only holds other folders
         DATA(lv_package) = CONV string( ls_repo-package ).
         DATA(lv_above) = ``.
         LOOP AT lt_folders INTO DATA(lv_folder).
           lv_above = lv_package.
-          lv_package = COND #( WHEN lv_logic = `FULL` THEN to_upper( lv_folder )
+          lv_package = COND #( WHEN lv_logic = `FULL`
+                                 THEN |{ COND string( WHEN ls_repo-package(1) = '$' THEN `$` ) }| &&
+                                      |{ translate( val = to_upper( lv_folder ) from = `#` to = `/` ) }|
+                               WHEN lv_logic = `MIXED` THEN |{ ls_repo-package }_{ to_upper( lv_folder ) }|
                                ELSE |{ lv_package }_{ to_upper( lv_folder ) }| ).
+          IF NOT line_exists( mt_repo_texts[ devclass = CONV #( lv_package ) ] ).
+            INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = ls_repo-package )
+                   INTO TABLE mt_repo_texts.
+          ENDIF.
         ENDLOOP.
         READ TABLE mt_repo_texts ASSIGNING FIELD-SYMBOL(<ls_text>) WITH TABLE KEY devclass = CONV #( lv_package ).
         IF sy-subrc <> 0.
