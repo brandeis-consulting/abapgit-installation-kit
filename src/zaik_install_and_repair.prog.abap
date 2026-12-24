@@ -1542,6 +1542,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS package_api_change IMPORTING i_pack TYPE devclass is_data TYPE scompkdtln is_sign TYPE scompksign
                                RETURNING VALUE(r) TYPE string.
     METHODS count_objects RETURNING VALUE(r) TYPE i.
+    "! object types of the given abapGit files the user may not display (S_DEVELOP 03), comma-separated
+    CLASS-METHODS display_missing IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
     CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
 ENDCLASS.
 
@@ -4561,6 +4563,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the whole ` &&
                                  `list first (double-click the row). Reversible only from version management or by restoring the objects.`
+      WHEN 'REPO_UNREAD'    THEN `Warning: abapGit reported errors while it read these objects from the system, so they look ` &&
+                                 `missing or changed. Typical causes: a lost database connection, an object with errors. Run ` &&
+                                 `the test again; if the row stays, check the objects. Nothing changed.`
       WHEN 'REPO_OLDSRC'    THEN `The repository was pulled in this run, but the listed sources in the system still differ ` &&
                                  `from GitHub, and abapGit counts them as changed in the system only - the next pull would ` &&
                                  `leave them out. Compare them in abapGit; if the old source is active, activate the object ` &&
@@ -5927,10 +5932,14 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_empty) = ``.
     DATA lt_files TYPE string_table.
     DATA lt_local TYPE string_table.
+    DATA lt_unread TYPE string_table.
     PERFORM repo_changes IN PROGRAM (lv_pool) USING i_package lv_empty lv_empty
-                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local.
+                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread.
+    DATA(lv_no_display) = display_missing( lt_files ).
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { lv_error }| ).
+    ELSEIF lv_no_display IS NOT INITIAL.
+      r = fail( |ERROR: { i_package } not readable, so not compared - no display authorization (S_DEVELOP 03): { lv_no_display }| ).
     ELSEIF lv_count > 0.
       r = |{ lv_count } file(s) differ from GitHub: { file_list( lt_files ) }|.
     ENDIF.
@@ -8662,8 +8671,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_i18n)  = 0.
       DATA lt_files TYPE string_table.
       DATA lt_local TYPE string_table.
+      DATA lt_unread TYPE string_table.
       PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
-                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local.
+                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread.
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL
@@ -8671,6 +8681,21 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                      `GitHub token in P_GITDST (F1)` ) }| ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
+      ENDIF.
+      " objects the user may not display look deleted or changed to abapGit: no pull is planned on that
+      DATA(lv_no_display) = display_missing( lt_files ).
+      IF lv_no_display IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_install i_category = 'NO_AUTH_DEV' i_object = 'DEVC' i_name = lv_name i_error = abap_true
+             i_info = |{ ls_repo-name }: not compared with GitHub - no display authorization (S_DEVELOP activity 03) for | &&
+                      |object types { lv_no_display }. No pull planned: it could overwrite objects that are the same| ).
+        APPEND ls_repo-name TO lt_open.
+        CONTINUE.
+      ENDIF.
+      " objects abapGit could not read for another reason (e.g. a lost database connection)
+      IF lt_unread IS NOT INITIAL.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_UNREAD' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+             i_info = |{ ls_repo-name }: abapGit could not read { lines( lt_unread ) } object(s), the comparison is not | &&
+                      |reliable - run the test again before you pull: { file_list( lt_unread ) }| ).
       ENDIF.
       " pulled in this run and the same files still differ: abapGit writes them differently from the
       " files in Git (e.g. a final line break) - another pull changes nothing; a warning, the run goes on
@@ -8705,6 +8730,12 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_take_error) = ``.
         PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
                                                    CHANGING lt_takeover lv_take_error.
+        " an unread object looks new: the pull would overwrite it without a word - a go first
+        IF lv_count > 0 AND lt_unread IS NOT INITIAL.
+          LOOP AT lt_unread INTO DATA(lv_unread).
+            APPEND |overwrite { lv_unread } (not readable)| TO lt_takeover.
+          ENDLOOP.
+        ENDIF.
         IF lt_takeover IS NOT INITIAL.
           SORT lt_takeover BY table_line.    " delete, move, overwrite
           DATA(lv_take_del) = REDUCE i( INIT n = 0 FOR lv_t IN lt_takeover WHERE ( table_line CP 'delete *' ) NEXT n = n + 1 ).
@@ -12844,6 +12875,30 @@ CLASS lcl_kit IMPLEMENTATION.
     " installation creates the packages during the run
     CHECK package_exists( p_all ) = abap_true.
     r = lines( release_content( p_all ) ).
+  ENDMETHOD.
+
+
+  METHOD display_missing.
+    " file name: <object>.<type>.<...>; only types S_DEVELOP knows by their directory type
+    DATA lt_types TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
+    LOOP AT it_files INTO DATA(lv_file).
+      FIND PCRE `\.(clas|intf|prog|fugr|tabl|dtel|doma|ddls|dcls|ddlx|bdef|srvd|srvb|wapa|sicf)\.` IN lv_file SUBMATCHES DATA(lv_type).
+      IF sy-subrc = 0.
+        INSERT to_upper( lv_type ) INTO TABLE lt_types.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT lt_types INTO lv_type.
+      DATA(lv_objtype) = CONV trobjtype( lv_type ).
+      AUTHORITY-CHECK OBJECT 'S_DEVELOP'
+        ID 'DEVCLASS' DUMMY
+        ID 'OBJTYPE'  FIELD lv_objtype
+        ID 'OBJNAME'  DUMMY
+        ID 'P_GROUP'  DUMMY
+        ID 'ACTVT'    FIELD '03'.
+      IF sy-subrc <> 0.
+        r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `, ` ) }{ lv_type }|.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
