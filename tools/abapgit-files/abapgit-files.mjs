@@ -299,7 +299,7 @@ class Repo {
     try { d = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch (e) { fail(`invalid descriptor ${f}: ${e.message}`); }
     this.descriptorFile = f;
     for (const p of Array.isArray(d?.packages) ? d.packages : []) {
-      if (p?.name) this.descriptorPackages.set(String(p.name).toUpperCase(), { parent: p.parent ? String(p.parent).toUpperCase() : null, languageVersion: p.languageVersion, description: p.description });
+      if (p?.name) this.descriptorPackages.set(String(p.name).toUpperCase(), { parent: p.parent ? String(p.parent).toUpperCase() : null, languageVersion: p.languageVersion, description: p.description, stacks: Array.isArray(p.stacks) ? p.stacks.map(String) : null });
     }
     // the root package (also written as parent "ROOT"): rootLanguageVersion, default abapCloud as in the
     // installer; ends a walk up the parents (kept apart from packages[]: it is no package of the repository)
@@ -325,7 +325,9 @@ class Repo {
   }
 
   scan() {
-    this.objects = new Map(); // key TYPE:NAME -> { type, name, dir, files: Map(suffix -> abs path) }
+    this.objects = new Map(); // key TYPE:NAME (TYPE:NAME@PACKAGE with several copies) -> { type, name, dir, files: Map(suffix -> abs path) }
+    this.variants = new Map(); // key TYPE:NAME -> its copies in packages for different releases
+    const byKey = new Map();
     this.pkgDirs = new Map(); // package -> dir
     this.dirPkg = new Map(); // dir -> package
     if (!fs.existsSync(this.srcRoot)) fail(`starting folder ${this.srcRoot} does not exist`);
@@ -351,13 +353,37 @@ class Repo {
         if (!suffix) continue;
         const name = e.name.slice(0, dot) === 'package' && type === 'DEVC' ? pkg : fileToName(e.name.slice(0, dot));
         const key = `${type}:${name}`;
-        let o = this.objects.get(key);
-        if (!o) { o = { type, name, dir, files: new Map() }; this.objects.set(key, o); }
-        if (o.dir !== dir) fail(`object ${key} exists in two folders: ${o.dir} and ${dir}`);
+        const copies = byKey.get(key) || byKey.set(key, []).get(key);
+        let o = copies.find((c) => c.dir === dir);
+        if (!o) { o = { type, name, dir, files: new Map() }; copies.push(o); }
         o.files.set(suffix, abs);
       }
     };
     walk(this.srcRoot, this.rootPackage);
+    // One object in two folders is allowed only in packages the descriptor gives to different releases
+    // (packages[].stacks): a system gets one of them. Then the key carries the package.
+    for (const [key, copies] of byKey) {
+      for (let i = 1; i < copies.length; i++) for (const c of copies.slice(0, i)) {
+        if (!this.excludeEachOther(this.packageOf(c), this.packageOf(copies[i]))) fail(`object ${key} exists in two folders: ${c.dir} and ${copies[i].dir}`);
+      }
+      for (const o of copies) this.objects.set(copies.length > 1 ? `${key}@${this.packageOf(o)}` : key, o);
+      if (copies.length > 1) this.variants.set(key, copies);
+    }
+  }
+
+  // Releases ("stacks") of a package: its own descriptor entry or the nearest parent's; null = all.
+  stacksOf(pkg) {
+    const seen = new Set();
+    for (let p = pkg; p && !seen.has(p); p = this.parentPackage(p)) {
+      seen.add(p);
+      const s = this.descriptorPackages.get(p)?.stacks;
+      if (s?.length) return s;
+    }
+    return null;
+  }
+  excludeEachOther(a, b) {
+    const x = this.stacksOf(a); const y = this.stacksOf(b);
+    return !!x && !!y && !x.some((s) => y.includes(s));
   }
 
   childPackage(parentPkg, folder) {
@@ -370,7 +396,27 @@ class Repo {
     if (!pkg.startsWith(parentPkg + '_')) fail(`package ${pkg} must start with ${parentPkg}_ (folder logic ${this.folderLogic})`);
     return nameToFile(pkg.slice(parentPkg.length + 1));
   }
-  get(type, name) { return this.objects.get(`${type}:${name}`); }
+  // The object; with copies for several releases `pkg` picks one (error without it). A package that
+  // excludes the one of the only copy: undefined, so a second copy can be created there.
+  get(type, name, pkg) {
+    const p = pkg ? String(pkg).toUpperCase() : null;
+    const copies = this.variants.get(`${type}:${name}`) || [this.objects.get(`${type}:${name}`)].filter(Boolean);
+    if (!copies.length) return undefined;
+    const hit = p && copies.find((o) => this.packageOf(o) === p);
+    if (hit) return hit;
+    if (p && this.pkgDirs.has(p) && copies.every((o) => this.excludeEachOther(this.packageOf(o), p))) return undefined;
+    if (copies.length > 1) fail(`${type} ${name} exists once per release, in packages ${copies.map((o) => this.packageOf(o)).join(' and ')}: "package" is required (read: ${type}:${name}@<package>)`);
+    return copies[0];
+  }
+  has(type, name) { return this.objects.has(`${type}:${name}`) || this.variants.has(`${type}:${name}`); }
+  // Objects for a spec "TYPE:NAME", "NAME" or either with "@PACKAGE".
+  find(spec) {
+    const [s, pkg] = String(spec).split('@');
+    const [t, n] = s.includes(':') ? s.split(':') : [null, s];
+    const name = n.toUpperCase();
+    const types = t ? [t.toUpperCase()] : [...new Set([...this.objects.values()].filter((o) => o.name === name).map((o) => o.type))];
+    return types.map((x) => this.get(x, name, pkg)).filter((o) => o && (!pkg || this.packageOf(o) === pkg.toUpperCase()));
+  }
   packageOf(o) { return this.dirPkg.get(o.dir); }
   values(o) {
     const f = o.files.get('xml');
@@ -407,8 +453,8 @@ class Repo {
       }
     }
     let cloud = 0; let standard = 0;
-    for (const [k, o] of this.objects) {
-      if (k === excludeKey || o.dir !== dir || !HANDLERS[o.type]?.lvOf) continue;
+    for (const o of this.objects.values()) {
+      if (`${o.type}:${o.name}` === excludeKey || o.dir !== dir || !HANDLERS[o.type]?.lvOf) continue;
       let x;
       try { x = this.values(o); } catch { continue; }
       if (!x) continue;
@@ -1008,7 +1054,7 @@ function dtelExtras(rollname, repo) {
   const dtel = repo?.get('DTEL', rollname);
   const d = dtel && repo.values(dtel)?.values?.DD04V;
   if (!d) return {};
-  const doma = d.DOMNAME && repo.get('DOMA', d.DOMNAME);
+  const doma = d.DOMNAME && (repo.variants.get(`DOMA:${d.DOMNAME}`)?.[0] || repo.get('DOMA', d.DOMNAME));
   if (doma && repo.values(doma)?.values?.DD01V?.VALEXI === 'X') return { VALEXI: 'X', SHLPORIGIN: 'F' };
   if (d.SHLPNAME) return { SHLPORIGIN: 'D' };
   return {};
@@ -1492,9 +1538,7 @@ function selectObjects(repo, { objects, packages, recursive, all, types }) {
   }
   if (objects) {
     for (const spec of objects) {
-      const [a, b] = spec.includes(':') ? spec.split(':') : [null, spec];
-      const name = b.toUpperCase();
-      const hits = a ? [repo.get(a.toUpperCase(), name)].filter(Boolean) : [...repo.objects.values()].filter((o) => o.name === name);
+      const hits = repo.find(spec);
       if (!hits.length) fail(`object ${spec} not found in repo`);
       list.push(...hits);
     }
@@ -1574,7 +1618,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     }
   }
   const res = { object: `${type}:${name}`, written: [], deleted: [], warnings: [...aliased] };
-  let existing = repo.get(type, name);
+  let existing = repo.get(type, name, type === 'DEVC' ? undefined : o.package);
 
   if (o.delete) {
     if (!existing) { res.action = 'absent'; return res; }

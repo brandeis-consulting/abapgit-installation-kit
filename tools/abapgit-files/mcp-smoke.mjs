@@ -286,6 +286,28 @@ try {
   const poFile = fs.readdirSync(repo, { recursive: true }).map(String).find((f) => /zsmoke_po\.msag\.i18n\.de\.po$/.test(f));
   const poText = poFile ? fs.readFileSync(path.join(repo, poFile), 'utf8') : '';
   ok(poText.indexOf('ZSMOKE_PO 002/') > 0 && poText.indexOf('ZSMOKE_PO 002/') < poText.indexOf('ZSMOKE_PO 001/'), 'write_objects: po sorted and normalised', r.text + poText);
+  // one object per release: allowed in packages whose stacks exclude each other, "package" picks the copy
+  fs.writeFileSync(path.join(repo, 'installer', 'installation-descriptor.json'), JSON.stringify({
+    schemaVersion: 1,
+    packages: [{ name: 'ZSMOKE_APP', parent: 'ZSMOKE', languageVersion: 'abapCloud' },
+      { name: 'ZSMOKE_R23', parent: 'ZSMOKE', languageVersion: 'abapCloud', stacks: ['2023'] },
+      { name: 'ZSMOKE_R25', parent: 'ZSMOKE', languageVersion: 'abapCloud', stacks: ['2025', '2026'] }],
+  }, null, 2));
+  const intf = (pkg, text) => ({ type: 'INTF', name: 'ZIF_SMOKE_REL', package: pkg, description: text, source: `INTERFACE zif_smoke_rel PUBLIC.\n  CONSTANTS c TYPE i VALUE ${text.length}.\nENDINTERFACE.\n` });
+  r = await call('write_objects', { repo, packages: [{ name: 'ZSMOKE_R23', parent: 'ZSMOKE', description: 'R23' }, { name: 'ZSMOKE_R25', parent: 'ZSMOKE', description: 'R25' }], objects: [intf('ZSMOKE_R23', 'old'), intf('ZSMOKE_R25', 'newer')] });
+  ok(!r.isError && (r.text.match(/^created INTF:ZIF_SMOKE_REL/gm) || []).length === 2, 'stacks: same object in two packages', r.text);
+  r = await call('check', { repo });
+  ok(!/two folders/.test(r.text), 'stacks: repository still opens', r.text);
+  r = await call('read_objects', { repo, objects: ['INTF:ZIF_SMOKE_REL'] });
+  ok(r.isError && /ZSMOKE_R23 and ZSMOKE_R25/.test(r.text), 'stacks: read without package names both', r.text);
+  r = await call('read_objects', { repo, objects: ['INTF:ZIF_SMOKE_REL@ZSMOKE_R25'] });
+  ok(!r.isError && /VALUE 5/.test(r.text) && !/VALUE 3/.test(r.text), 'stacks: read one copy', r.text);
+  r = await call('write_objects', { repo, objects: [{ type: 'INTF', name: 'ZIF_SMOKE_REL', edits: [{ old: 'VALUE 5', new: 'VALUE 6' }] }] });
+  ok(r.isError && /"package" is required/.test(r.text), 'stacks: change without package is an error', r.text);
+  r = await call('write_objects', { repo, objects: [{ type: 'INTF', name: 'ZIF_SMOKE_REL', package: 'ZSMOKE_R25', edits: [{ old: 'VALUE 5', new: 'VALUE 6' }] }] });
+  ok(!r.isError && /^updated INTF:ZIF_SMOKE_REL/m.test(r.text), 'stacks: change one copy', r.text);
+  r = await call('write_objects', { repo, objects: [intf('ZSMOKE_APP', 'x')] });
+  ok(r.isError && /ZSMOKE_R23 and ZSMOKE_R25/.test(r.text), 'stacks: no third copy in a package for all releases', r.text);
   r = await call('read_objects', { repo });
   ok(r.isError && /"objects" \(array\) is required/.test(r.text), 'read_objects: missing argument is an error', r.text);
 } catch (e) {

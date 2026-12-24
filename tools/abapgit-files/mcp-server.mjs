@@ -50,6 +50,7 @@ const TOOLS = [
       + 'SRVB serviceDefinition, optional bindingType (odataV4Ui default|odataV4WebApi|odataV2Ui|odataV2WebApi),serviceVersion (1 default),published (true default). '
       + 'DTEL domain|dataType+length,labels; DOMA dataType,length,values; MSAG messages. '
       + 'delete:true; edits[{old,new,key?}] instead of source for small changes (old exactly once). '
+      + 'An object that exists once per release (descriptor packages[].stacks) needs "package". '
       + 'Omitted keys keep existing values (defaults for new objects). Language version comes from the package: omit it.',
     inputSchema: {
       type: 'object',
@@ -175,7 +176,7 @@ const QUIET = [/^no \.baseinfo written/];
 function withDefaults(repo, o, defaultPkg) {
   if (!o || typeof o !== 'object' || o.delete || o.type === undefined || o.name === undefined) return o;
   const type = String(o.type).toUpperCase();
-  if (type === 'DEVC' || repo.get(type, String(o.name).toUpperCase())) return o;
+  if (type === 'DEVC' || repo.has(type, String(o.name).toUpperCase())) return o;
   const add = {};
   if (o.package === undefined && defaultPkg) add.package = defaultPkg;
   if (o.description === undefined && typeof o.source === 'string') {
@@ -212,7 +213,7 @@ function writeObjects(args) {
       o = withDefaults(repo, o, defaultPkg);
       const r = serializeObject(repo, o, {});
       repo.scan();
-      if (r.action !== 'deleted') touched.push(id);
+      if (r.action !== 'deleted') touched.push([...id.split(':'), id.startsWith('DEVC:') ? undefined : o.package]);
       count[r.action] = (count[r.action] || 0) + 1;
       let line = `${r.action} ${r.object}`;
       if (r.written.length) line += ` ${fileList(repo, r.written)}`;
@@ -230,7 +231,7 @@ function writeObjects(args) {
   const head = errors ? `ERRORS: ${errors} of ${list.length} failed (others written${summary ? `: ${summary}` : ''}); fix and resend only the failed ones`
     : `OK: ${summary || 'nothing to do'}`;
   // Reference check of the written objects (local, milliseconds): saves a separate check call.
-  const scope = touched.map((k) => repo.objects.get(k)).filter(Boolean);
+  const scope = [...new Set(touched.map((k) => repo.get(...k)).filter(Boolean))];
   const { problems } = checkObjects(repo, scope);
   const tail = [problems.length ? `CHECK: ${problems.length} problem(s)` : `check: OK (${scope.length} written objects)`, ...problems];
   // Optional commit + push in the same call, only when everything is clean.
@@ -254,7 +255,7 @@ const view = (j) => (j?.type === 'TABL' ? tablToDdl(j) : j);
 
 function applyEdits(repo, o, id) {
   if (!Array.isArray(o.edits) || !o.edits.length) throw new UserError('"edits" must be a non-empty array of {old, new}');
-  const existing = repo.get(String(o.type).toUpperCase(), String(o.name).toUpperCase());
+  const existing = repo.get(String(o.type).toUpperCase(), String(o.name).toUpperCase(), o.package);
   if (!existing) throw new UserError('edits need an existing object - send "source" for a new one');
   const cur = view(deserializeObject(repo, existing));
   const out = { ...o }; delete out.edits;
@@ -304,9 +305,7 @@ function readObjects(args) {
   const out = []; const missing = [];
   for (const spec of specs) {
     const s = String(spec);
-    const [t, n] = s.includes(':') ? s.split(':') : [null, s];
-    const name = n.toUpperCase();
-    const hits = t ? [repo.get(t.toUpperCase(), name)].filter(Boolean) : [...repo.objects.values()].filter((o) => o.name === name);
+    const hits = repo.find(s);
     if (!hits.length) missing.push(s);
     for (const o of hits) out.push(view(deserializeObject(repo, o)));
   }
@@ -417,7 +416,7 @@ function checkObjects(repo, scope) {
     }
     if (o.type === 'SRVB') {
       const sd = deserializeObject(repo, o).serviceDefinition;
-      if (sd && isCustomer(sd) && !repo.get('SRVD', sd.toUpperCase())) missing.push({ id, label: 'service definition', name: sd });
+      if (sd && isCustomer(sd) && !repo.has('SRVD', sd.toUpperCase())) missing.push({ id, label: 'service definition', name: sd });
     }
   }
   // Names missing here may live in another local abapGit clone next to the repo
