@@ -870,6 +870,8 @@ CLASS lcl_kit DEFINITION FINAL.
            BEGIN OF ty_repo_text,
              devclass TYPE devclass,
              ctext    TYPE as4text,
+             parentcl TYPE devclass,    " by the folders; initial = the repository package
+             repo     TYPE devclass,
            END OF ty_repo_text,
            tt_repo_text TYPE SORTED TABLE OF ty_repo_text WITH UNIQUE KEY devclass,
            BEGIN OF ty_repo,
@@ -7274,8 +7276,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD repo_texts.
-    " the short text of every package in its repository (package.devc.xml), for packages the kit
-    " creates: an existing package keeps its text. Read once per run via the abapGit API from the
+    " every package of the repositories (one per folder) with its parent and the short text of
+    " package.devc.xml - the text for packages the kit creates: an existing one keeps its own. Read once per run via the abapGit API from the
     " branch the run installs; a repository that cannot be read (private, no abapGit) is left out
     IF mv_repo_texts_read = abap_true.
       rt = mt_repo_texts.
@@ -7304,17 +7306,25 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDIF.
       DATA(lv_start_len) = strlen( lv_start ).
-      LOOP AT lt_files INTO DATA(ls_file) WHERE filename = `package.devc.xml`.
+      LOOP AT lt_files INTO DATA(ls_file).
         CHECK strlen( ls_file-path ) >= lv_start_len AND ls_file-path(lv_start_len) = lv_start.
         DATA(lv_rest) = substring( val = ls_file-path off = lv_start_len ).
         SPLIT lv_rest AT `/` INTO TABLE DATA(lt_folders).
         DELETE lt_folders WHERE table_line IS INITIAL.
         " folder -> package: PREFIX = parent name + '_' + folder; FULL = the folder is the name
         DATA(lv_package) = CONV string( ls_repo-package ).
+        DATA(lv_above) = ``.
         LOOP AT lt_folders INTO DATA(lv_folder).
+          lv_above = lv_package.
           lv_package = COND #( WHEN lv_logic = `FULL` THEN to_upper( lv_folder )
                                ELSE |{ lv_package }_{ to_upper( lv_folder ) }| ).
         ENDLOOP.
+        READ TABLE mt_repo_texts ASSIGNING FIELD-SYMBOL(<ls_text>) WITH TABLE KEY devclass = CONV #( lv_package ).
+        IF sy-subrc <> 0.
+          INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = ls_repo-package )
+                 INTO TABLE mt_repo_texts ASSIGNING <ls_text>.
+        ENDIF.
+        CHECK ls_file-filename = `package.devc.xml`.
         DATA(lv_xml) = cl_abap_codepage=>convert_from( ls_file-data ).
         FIND PCRE `<CTEXT>([^<]*)</CTEXT>` IN lv_xml SUBMATCHES DATA(lv_text).
         CHECK sy-subrc = 0.
@@ -7323,7 +7333,7 @@ CLASS lcl_kit IMPLEMENTATION.
         REPLACE ALL OCCURRENCES OF `&quot;` IN lv_text WITH `"`.
         REPLACE ALL OCCURRENCES OF `&apos;` IN lv_text WITH `'`.
         REPLACE ALL OCCURRENCES OF `&amp;`  IN lv_text WITH `&`.
-        INSERT VALUE #( devclass = CONV #( lv_package ) ctext = CONV #( lv_text ) ) INTO TABLE mt_repo_texts.
+        <ls_text>-ctext = lv_text.
       ENDLOOP.
     ENDLOOP.
     rt = mt_repo_texts.
@@ -7423,7 +7433,19 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lr_keep TYPE RANGE OF devclass.
     DATA lr_sub  TYPE RANGE OF devclass.
     DATA lt_candidates TYPE tt_devclass.
+    DATA(lt_expected) = expected_packages( ).
     lr_keep = VALUE #( FOR lv_known IN known_packages( ) ( sign = 'I' option = 'EQ' low = lv_known ) ).
+    " a package below a repository package that the repository no longer has (e.g. emptied by a pull that
+    " moved its last object): not needed. A repository that could not be read keeps its whole tree
+    DATA(lt_repo_packs) = repo_texts( ).
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
+      CHECK line_exists( lt_repo_packs[ devclass = CONV #( ls_repo-package ) ] ).
+      LOOP AT subtree( CONV #( ls_repo-package ) ) INTO DATA(lv_gone).
+        CHECK NOT line_exists( lt_repo_packs[ devclass = lv_gone ] ).
+        CHECK NOT line_exists( lt_expected[ devclass = lv_gone ] ).
+        DELETE lr_keep WHERE low = lv_gone.
+      ENDLOOP.
+    ENDLOOP.
     LOOP AT root_tree( ) INTO DATA(lv_pack) WHERE table_line NOT IN lr_keep.
       DATA(lt_sub) = subtree( lv_pack ).
       lr_sub = VALUE #( FOR lv_sub IN lt_sub ( sign = 'I' option = 'EQ' low = lv_sub ) ).
