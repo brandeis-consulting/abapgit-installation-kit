@@ -8707,6 +8707,8 @@ CLASS lcl_kit IMPLEMENTATION.
       CALL FUNCTION 'TR_CHECK_TYPE'
         EXPORTING wi_e071  = ls_e071
         IMPORTING we_tadir = ls_main.
+      " a method comes back with the fill characters of its class name (ZCL_X====): not the TADIR key
+      ls_main-obj_name = translate( val = CONV string( ls_main-obj_name ) from = `=` to = `` ).
       CHECK ls_main-obj_name IS NOT INITIAL.
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = @ls_main-object AND obj_name = @ls_main-obj_name
@@ -9637,6 +9639,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CALL FUNCTION 'TR_CHECK_TYPE'
           EXPORTING wi_e071  = ls_limu
           IMPORTING we_tadir = ls_key.
+        ls_key-obj_name = translate( val = CONV string( ls_key-obj_name ) from = `=` to = `` ).
         CHECK ls_key-obj_name IS NOT INITIAL.
         SELECT SINGLE * FROM tadir
           WHERE pgmid = 'R3TR' AND object = @ls_key-object AND obj_name = @ls_key-obj_name
@@ -11240,6 +11243,7 @@ CLASS lcl_kit IMPLEMENTATION.
               wi_e071  = ls_e071
             IMPORTING
               we_tadir = ls_tadir.
+          ls_tadir-obj_name = translate( val = CONV string( ls_tadir-obj_name ) from = `=` to = `` ).
           IF ls_tadir-obj_name IS INITIAL.
             APPEND |{ ls_raw-pgmid } { ls_raw-object } { ls_raw-obj_name }| TO lt_outside.
           ELSE.
