@@ -3503,6 +3503,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF ls_issue-category = 'NO_AUTH'.
         lv_open += 1.
         APPEND |{ ls_issue-info } - let a user with these authorizations run the step| TO lt_skipped.
+      ELSEIF ls_issue-category = 'REPO_OLDSRC'.
+        lv_open += 1.
+        APPEND |sources in { ls_issue-obj_name } still differ after the pull - see REPO_OLDSRC| TO lt_skipped.
       ELSEIF ls_issue-category = 'G4BA_NOPUBL' AND ls_issue-status = c_warn.
         " an app of the project without a published service gets no data
         lv_open += 1.
@@ -4558,6 +4561,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the whole ` &&
                                  `list first (double-click the row). Reversible only from version management or by restoring the objects.`
+      WHEN 'REPO_OLDSRC'    THEN `The repository was pulled in this run, but the listed sources in the system still differ ` &&
+                                 `from GitHub, and abapGit counts them as changed in the system only - the next pull would ` &&
+                                 `leave them out. Compare them in abapGit; if the old source is active, activate the object ` &&
+                                 `again or restore the file from GitHub there. Nothing changed by the kit.`
+      WHEN 'REPO_LOCAL'     THEN `Warning: the listed sources were changed in this system, not on GitHub. A pull does not touch ` &&
+                                 `them. Wanted (your own change): push them or leave them. Not wanted: compare them in abapGit ` &&
+                                 `and restore them there. Nothing changed by the kit.`
       WHEN 'REPO_DIFFSTAYS' THEN `Warning: the repository was pulled in this run, but the same files still differ from ` &&
                                  `GitHub - abapGit writes them differently from the files in Git (for example a final ` &&
                                  `line break or an attribute the system sets). Another pull would change nothing, so the ` &&
@@ -5916,8 +5926,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error) = ``.
     DATA(lv_empty) = ``.
     DATA lt_files TYPE string_table.
+    DATA lt_local TYPE string_table.
     PERFORM repo_changes IN PROGRAM (lv_pool) USING i_package lv_empty lv_empty
-                                              CHANGING lv_count lv_i18n lv_error lt_files.
+                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local.
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { lv_error }| ).
     ELSEIF lv_count > 0.
@@ -8650,8 +8661,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_count) = 0.
       DATA(lv_i18n)  = 0.
       DATA lt_files TYPE string_table.
+      DATA lt_local TYPE string_table.
       PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
-                                                CHANGING lv_count lv_i18n lv_error lt_files.
+                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local.
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL
@@ -8714,6 +8726,23 @@ CLASS lcl_kit IMPLEMENTATION.
                i_action = 'Pull' ).
         ENDIF.
         APPEND ls_repo-name TO lt_open.
+      ENDIF.
+      " sources that differ in the system only: a pull does not touch them. After a pull of this run the
+      " object may still have its old active source (abapGit reported it as imported): open, never green
+      IF lt_local IS NOT INITIAL.
+        READ TABLE mt_pull_seen INTO DATA(ls_seen_now) WITH TABLE KEY package = ls_repo-package.
+        DATA(lv_old_source) = xsdbool( sy-subrc = 0 AND ls_seen_now-pulled = abap_true ).
+        add( i_prio = 2 i_kind = c_install i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+             i_category = COND ty_category( WHEN lv_old_source = abap_true THEN 'REPO_OLDSRC' ELSE 'REPO_LOCAL' )
+             i_info = |{ ls_repo-name }: { lines( lt_local ) } source(s) differ from GitHub ({ lv_branch }) | &&
+                      COND string( WHEN lv_old_source = abap_true
+                                   THEN |after the pull of this run - an old source may still be active: |
+                                   ELSE |in the system only, no pull changes them: | ) &&
+                      file_list( lt_local ) ).
+        LOOP AT lt_local INTO DATA(lv_local_file).
+          add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+               i_info = |source in the system: { lv_local_file }| ).
+        ENDLOOP.
       ENDIF.
       " translation files only (.i18n.*): abapGit cannot import all of them on every release, a pull
       " does not change them - hint, translate in the system if needed
@@ -9369,7 +9398,8 @@ CLASS lcl_kit IMPLEMENTATION.
                 WHEN lv_status = 'E' AND lv_errors > 0
                                              THEN fail( |ERROR: pulled with errors ({ lv_errors } error(s), see PULL_LOG)| )
                 WHEN lv_status = 'E'         THEN |Pulled (only known harmless translation messages)|
-                ELSE |Pulled (status { lv_status }, { lines( lt_messages ) } warning(s), see PULL_LOG)| ).
+                ELSE |Pulled (status { lv_status }, { lines( lt_seen ) } message(s) in PULL_LOG| &&
+                     |{ COND string( WHEN lv_harmless > 0 THEN |, { lv_harmless } known harmless left out| ) })| ).
   ENDMETHOD.
 
 
@@ -12579,11 +12609,13 @@ CLASS lcl_kit IMPLEMENTATION.
       " differ after a pull (REPO_DIFFSTAYS) or the objects a pull would replace (REPO_TAKEOVER) - told
       " apart by the text the kit writes for the latter two
       IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'
-         OR ls_issue-category = 'REPO_TAKEOVER'.
+         OR ls_issue-category = 'REPO_TAKEOVER' OR ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'.
         LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
           CHECK xsdbool( ls_detail-info CP 'differs after the pull: *' )
               = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
           CHECK xsdbool( ls_detail-info CP 'takeover: *' ) = xsdbool( ls_issue-category = 'REPO_TAKEOVER' ).
+          CHECK xsdbool( ls_detail-info CP 'source in the system: *' )
+              = xsdbool( ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL' ).
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
         ENDLOOP.
       ENDIF.
@@ -12611,6 +12643,8 @@ CLASS lcl_kit IMPLEMENTATION.
                 COND string( WHEN lv_messages IS NOT INITIAL
                   THEN |<tr><td valign="top"><b>{ COND string( WHEN ls_issue-category = 'REPO_DIFFSTAYS'
                                                               THEN `Files that still differ`
+                                                              WHEN ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'
+                                                              THEN `Sources that differ`
                                                               WHEN ls_issue-category = 'REPO_TAKEOVER'
                                                               THEN `Objects the pull replaces` ELSE `abapGit messages` ) }</b></td>| &&
                        |<td><ul>{ lv_messages }</ul></td></tr>| ) &&
