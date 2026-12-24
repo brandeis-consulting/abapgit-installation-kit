@@ -228,6 +228,8 @@
 *&  REPO_WAITING  the step waits for an earlier step (hint)
 *&  REPO_ERROR    abapGit error, e.g. private repository (SM59 destination
 *&                with a GitHub token in P_GITDST, see GIT_DEST)
+*&  INACTIVE_OTHER inactive objects in repositories not selected: hint,
+*&                not activated, they do not stop the run
 *&  INACTIVE      inactive objects below the root: mass activation in up
 *&                to 5 passes while the number decreases (without packages
 *&                of a newer release); objects not yet recorded are put
@@ -1439,6 +1441,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Installed projects other than this one and I_URL whose descriptor names I_URL (empty: none)
     METHODS reference_users IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS find_inactive.
+    "! packages of the repositories not selected in this run (without a selected repository below them)
+    METHODS unselected_tree RETURNING VALUE(rt) TYPE tt_devclass.
     " IT_PACKAGES: these packages instead of the installation tree (the kit's own tool packages)
     METHODS inactive_objects IMPORTING i_stale     TYPE abap_bool DEFAULT abap_false
                                        it_packages TYPE tt_devclass OPTIONAL
@@ -4588,6 +4592,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `line break or an attribute the system sets). Another pull would change nothing, so the ` &&
                                  `run goes on with the next steps. Each file is in the run log (double-click). Fix: ` &&
                                  `bring the files in the repository in line with what abapGit writes. Nothing changed.`
+      WHEN 'INACTIVE_OTHER' THEN `Hint: these objects belong to a repository you did not select. The run neither activates ` &&
+                                 `them nor waits for them. Select the repository to activate them, or ask the user named.`
       WHEN 'INACTIVE'       THEN `Records inactive objects in P_TRKORR (RS_CORR_INSERT) and activates them in passes. ` &&
                                  `Long-term: the objects run. Reversible: version management.`
       WHEN 'ORPHAN_TADIR'   THEN `Removes the object directory entry of an object that no longer exists ` &&
@@ -8850,9 +8856,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD inactive_objects.
     " inactive objects whose object directory entry is in the installation tree
-    " - without packages of a newer release (they cannot be activated here)
+    " - without packages of a newer release (they cannot be activated here) and of repositories not
+    " selected (not this run's: what cannot be activated there stopped every later step)
     DATA lr_tree TYPE RANGE OF devclass.
     DATA(lt_skip) = release_tree( ).
+    APPEND LINES OF unselected_tree( ) TO lt_skip.
     IF it_packages IS SUPPLIED.
       lr_tree = VALUE #( FOR lv_tool IN it_packages WHERE ( table_line IS NOT INITIAL )
                          ( sign = 'I' option = 'EQ' low = lv_tool ) ).
@@ -8868,7 +8876,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_stale = abap_false.
       SELECT w~* FROM dwinactiv AS w
         INNER JOIN tadir AS t ON t~object = w~object AND t~obj_name = w~obj_name
-        WHERE t~pgmid = 'R3TR' AND t~devclass IN @lr_tree
+        WHERE t~pgmid = 'R3TR' AND t~devclass IN @lr_tree AND t~delflag = @space
         INTO CORRESPONDING FIELDS OF TABLE @rt.
     ENDIF.
 
@@ -8894,6 +8902,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK ls_main-obj_name IS NOT INITIAL.
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = @ls_main-object AND obj_name = @ls_main-obj_name
+          AND delflag = @space      " deleted in an open request: only the worklist entry is left
         INTO @DATA(lv_main_devclass).
       CHECK sy-subrc = 0 AND lv_main_devclass IN lr_tree.
       DATA(lv_stale) = abap_false.
@@ -8903,10 +8912,35 @@ CLASS lcl_kit IMPLEMENTATION.
           INTO @DATA(lv_has_inactive).
         lv_stale = xsdbool( sy-subrc <> 0 ).
         CLEAR lv_has_inactive.
+      ELSEIF ls_sub-object = 'REPT'.
+        " text pool without inactive version (a function group deleted and installed again)
+        TRY.
+            DATA(lv_pool_where) = |PROGNAME = { cl_abap_dyn_prg=>quote( CONV string( ls_sub-obj_name ) ) } AND R3STATE = 'I'|.
+            DATA(lv_pool_table) = `REPOTEXT`.
+            SELECT COUNT(*) FROM (lv_pool_table) WHERE (lv_pool_where) INTO @DATA(lv_pool_count).
+            lv_stale = xsdbool( lv_pool_count = 0 ).
+          CATCH cx_sy_dynamic_osql_error.
+            lv_stale = abap_false.
+        ENDTRY.
       ENDIF.
       IF lv_stale = i_stale.
         APPEND ls_sub TO rt.
       ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD unselected_tree.
+    LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
+      CHECK package_exists( ls_repo-package ) = abap_true.
+      APPEND LINES OF subtree( ls_repo-package ) TO rt.
+    ENDLOOP.
+    CHECK rt IS NOT INITIAL.
+    LOOP AT repo_catalog( ) INTO ls_repo WHERE selected = abap_true AND package IS NOT INITIAL.
+      CHECK line_exists( rt[ table_line = ls_repo-package ] ).
+      LOOP AT subtree( ls_repo-package ) INTO DATA(lv_selected).
+        DELETE rt WHERE table_line = lv_selected.
+      ENDLOOP.
     ENDLOOP.
   ENDMETHOD.
 
@@ -8945,6 +8979,13 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = `In the inactive worklist, but there is no inactive version: every mass activation stumbles over it`
            i_action = 'Remove from worklist' ).
     ENDLOOP.
+
+    DATA(lt_other) = inactive_objects( it_packages = unselected_tree( ) ).
+    IF lt_other IS NOT INITIAL.
+      add( i_prio = 2 i_kind = c_install i_category = 'INACTIVE_OTHER' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |{ lines( lt_other ) } inactive object(s) in repositories not selected - not activated, no | &&
+                    |effect on this run (e.g. { lt_other[ 1 ]-object } { lt_other[ 1 ]-obj_name } of { lt_other[ 1 ]-uname })| ).
+    ENDIF.
 
     DATA(lt_inactive) = inactive_objects( ).
     CHECK lt_inactive IS NOT INITIAL.
