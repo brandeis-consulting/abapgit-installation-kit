@@ -826,6 +826,12 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS screen_last_run.
     "! button "Update kit": the kit-only run (KIT_UPDATE), then the report again on the new version
     CLASS-METHODS kit_update_restart.
+    "! active version of the run log tables (date and time of their activation): a kit update that changes
+    "! it needs a new start of the report, no restart in the same session
+    CLASS-METHODS log_tables_version RETURNING VALUE(r) TYPE string.
+    "! restarted by "Update kit" of an older kit, in a session that still holds the old run log tables:
+    "! say so and end, instead of a dump at the first access
+    CLASS-METHODS restart_check.
     CLASS-METHODS descriptor_missing RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS descriptor_read RETURNING VALUE(r) TYPE string.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
@@ -1430,6 +1436,8 @@ CLASS lcl_kit DEFINITION FINAL.
                                      i_dest_test TYPE abap_bool DEFAULT abap_true.
     "! repository URL as the exit compares it: https://github.com/owner/name, lower case
     METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    " start of the newest run with a step DONE for this object; I_WHERE: condition on r (run) and i (item)
+    METHODS last_done IMPORTING i_name TYPE csequence i_where TYPE string RETURNING VALUE(r) TYPE timestampl.
     " the branch a repository is registered and pulled on: P_BRANCH where GitHub has it, else the one
     " of the descriptor, else (only with P_BRANCH) the one it is installed on, else main
     METHODS branch_for IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
@@ -2100,16 +2108,19 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_run_id IS NOT INITIAL.
       lr_run = VALUE #( ( sign = 'I' option = 'EQ' low = i_run_id ) ).
     ENDIF.
+    " the run log is read dynamically everywhere in this report: a kit update may change its tables while
+    " this session holds the old ones, a static access then dumps (LOAD_PROGRAM_TABLE_MISMATCH)
+    DATA lt_runs TYPE STANDARD TABLE OF zcl_aik_run_log=>ty_run WITH EMPTY KEY.
     SELECT run_id, started_at, finished_at, summary, verdict, errors, warnings, open_steps, test_run, run_mode, repo_url
-      FROM zaik_run
+      FROM (zcl_aik_run_log=>c_run_tab)
       WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
-      INTO @DATA(ls_run) UP TO 1 ROWS.
-    ENDSELECT.
-    IF sy-subrc <> 0 AND i_run_id IS NOT INITIAL.
+      INTO CORRESPONDING FIELDS OF TABLE @lt_runs UP TO 1 ROWS.
+    DATA(ls_run) = VALUE zcl_aik_run_log=>ty_run( lt_runs[ 1 ] OPTIONAL ).
+    IF lt_runs IS INITIAL AND i_run_id IS NOT INITIAL.
       MESSAGE `This run is no longer in the run log` TYPE 'S'.
       RETURN.
-    ELSEIF sy-subrc <> 0.
+    ELSEIF lt_runs IS INITIAL.
       MESSAGE `No run yet` TYPE 'S'.
       RETURN.
     ENDIF.
@@ -2119,7 +2130,9 @@ CLASS lcl_kit IMPLEMENTATION.
               |press "Show result" again when the line "Last run" shows its verdict (Enter refreshes)| TYPE 'S'.
       RETURN.
     ENDIF.
-    SELECT * FROM zaik_run_item WHERE run_id = @ls_run-run_id ORDER BY line_no INTO TABLE @DATA(lt_items).
+    DATA lt_items TYPE zcl_aik_run_log=>tt_run_item.
+    SELECT * FROM (zcl_aik_run_log=>c_item_tab) WHERE run_id = @ls_run-run_id ORDER BY line_no
+      INTO CORRESPONDING FIELDS OF TABLE @lt_items.
     DATA(lo_list) = NEW lcl_kit( ).
     LOOP AT lt_items INTO DATA(ls_item).
       " the run log keeps the status as a word (STATUS_TEXT): back to the icon the list compares
@@ -2408,12 +2421,13 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD screen_last_run.
     " every PBO (Enter refreshes): the newest run in this client - running or finished, its verdict, the
     " background job: after "Background" the way to the result
+    DATA lt_runs TYPE STANDARD TABLE OF zcl_aik_run_log=>ty_run WITH EMPTY KEY.
     SELECT run_id, run_mode, test_run, started_at, finished_at, verdict, run_user, job_name, warnings
-      FROM zaik_run
+      FROM (zcl_aik_run_log=>c_run_tab)
       ORDER BY started_at DESCENDING
-      INTO @DATA(ls_run) UP TO 1 ROWS.
-    ENDSELECT.
-    IF sy-subrc <> 0.
+      INTO CORRESPONDING FIELDS OF TABLE @lt_runs UP TO 1 ROWS.
+    DATA(ls_run) = VALUE zcl_aik_run_log=>ty_run( lt_runs[ 1 ] OPTIONAL ).
+    IF lt_runs IS INITIAL.
       t_kitrun = 'Last run: none yet'.
       RETURN.
     ENDIF.
@@ -2558,6 +2572,45 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD log_tables_version.
+    SELECT tabname, as4date, as4time FROM dd02l
+      WHERE ( tabname = @zcl_aik_run_log=>c_run_tab OR tabname = @zcl_aik_run_log=>c_item_tab ) AND as4local = 'A'
+      ORDER BY tabname
+      INTO TABLE @DATA(lt_tables).
+    r = REDUCE string( INIT s = `` FOR ls_table IN lt_tables
+                       NEXT s = |{ s }{ ls_table-tabname } { ls_table-as4date } { ls_table-as4time };| ).
+  ENDMETHOD.
+
+
+  METHOD restart_check.
+    DATA lv_old_version TYPE string.
+    DATA lr_row  TYPE REF TO data.
+    DATA ls_x030l TYPE x030l.
+    IMPORT old_version = lv_old_version FROM MEMORY ID c_restart_memory.
+    CHECK sy-subrc = 0.
+    LOOP AT VALUE string_table( ( |{ zcl_aik_run_log=>c_run_tab }| ) ( |{ zcl_aik_run_log=>c_item_tab }| ) ) INTO DATA(lv_table).
+      TRY.
+          CREATE DATA lr_row TYPE (lv_table).
+        CATCH cx_sy_create_data_error.
+          CONTINUE.
+      ENDTRY.
+      ASSIGN lr_row->* TO FIELD-SYMBOL(<ls_row>).
+      CALL FUNCTION 'DDIF_NAMETAB_GET'
+        EXPORTING
+          tabname   = CONV ddobjname( lv_table )
+        IMPORTING
+          x030l_wa  = ls_x030l
+        EXCEPTIONS
+          not_found = 1
+          OTHERS    = 2.
+      CHECK sy-subrc = 0 AND CONV i( ls_x030l-tablen ) <> cl_abap_typedescr=>describe_by_data( <ls_row> )->length.
+      FREE MEMORY ID c_restart_memory.
+      MESSAGE |Kit updated from { lv_old_version } to { c_version }. Its run log tables changed: please start { sy-repid } again| TYPE 'I'.
+      LEAVE PROGRAM.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD kit_update_restart.
     " the same as a run with KIT_UPDATE only (P_KITONL): the kit's packages are pulled (no request,
     " local), then the report starts again - the new version builds the screen
@@ -2566,6 +2619,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_after  TYPE tt_d_line.
     DATA(lv_prog) = CONV progname( sy-repid ).
     READ REPORT lv_prog INTO lt_before.
+    DATA(lv_tables_before) = log_tables_version( ).
     " no result of an earlier run: a kit-only run that stops before its end leaves none
     FREE MEMORY ID c_memory.
     SUBMIT (sy-repid) WITH p_kitonl = abap_true
@@ -2576,6 +2630,14 @@ CLASS lcl_kit IMPLEMENTATION.
                       AND RETURN.
     IMPORT issues = lt_issues FROM MEMORY ID c_memory.
     DATA(ls_summary) = VALUE ty_issue( lt_issues[ category = 'SUMMARY' ] OPTIONAL ).
+    " the pull changed the run log tables: this session, also after a restart by SUBMIT, holds the old
+    " ones and would dump. Whatever the result was: say it and end, the next start has a new session
+    IF log_tables_version( ) <> lv_tables_before.
+      MESSAGE |{ COND string( WHEN ls_summary IS INITIAL OR ls_summary-status = c_red
+                              THEN |Kit update with errors, see "Show result"| ELSE `Kit updated` ) }. | &&
+              |Its run log tables changed: please start { sy-repid } again| TYPE 'I'.
+      LEAVE PROGRAM.
+    ENDIF.
     IF ls_summary IS INITIAL OR ls_summary-status = c_red.
       " the screen stays locked; the way by hand first, the status bar may cut the reason
       MESSAGE |Kit not updated - by hand: abapGit, repository of package { p_kitpkg }, Pull. Reason: | &&
@@ -2961,10 +3023,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " SUBMIT starts its own SAP LUW, so the lock server sees another owner of the same user. The parent
     " must be open in the run log and started by this user - then this run is part of it
     IF lv_holder = |user { sy-uname }| AND p_parent IS NOT INITIAL.
-      SELECT SINGLE @abap_true FROM zaik_run
+      DATA lt_parent TYPE STANDARD TABLE OF zcl_aik_run_log=>ty_run WITH EMPTY KEY.
+      SELECT run_id FROM (zcl_aik_run_log=>c_run_tab)
         WHERE run_id = @p_parent AND run_user = @sy-uname AND finished_at IS INITIAL
-        INTO @DATA(lv_parent_open).
-      IF sy-subrc = 0 AND lv_parent_open = abap_true.
+        INTO CORRESPONDING FIELDS OF TABLE @lt_parent.
+      IF lt_parent IS NOT INITIAL.
         CLEAR lv_holder.
       ENDIF.
     ENDIF.
@@ -7564,9 +7627,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " package was created (deleted and created by hand since: another day). In doubt it is not the kit's
     r = abap_true.
     DATA(lv_name) = CONV sobj_name( lv_pack ).
-    SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
-      WHERE i~category = 'PKG_MISSING' AND i~obj_name = @lv_name AND i~status = 'DONE'
-      INTO @DATA(lv_created_at).
+    DATA(lv_created_at) = last_done( i_name = lv_name i_where = `i~category = 'PKG_MISSING'` ).
     CHECK lv_created_at IS NOT INITIAL.
     CONVERT TIME STAMP lv_created_at TIME ZONE sy-zonlo INTO DATE DATA(lv_run_date).
     SELECT SINGLE created_on FROM tdevc WHERE devclass = @lv_pack INTO @DATA(lv_created_on).
@@ -7959,16 +8020,27 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD init_class_pending.
     " the last installation run that changed the repository (pull, takeover, registration DONE) - also a
     " test run: there a step is DONE only by a click, saved into that run - against the last DONE init class
-    SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
-      WHERE r~run_mode = 'INSTALL' AND i~obj_name = @i_package AND i~status = 'DONE'
-        AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER' OR i~category = 'REPO_MISSING'
-              OR i~category = 'REPO_BRANCH' )
-      INTO @DATA(lv_changed).
-    SELECT MAX( r~started_at ) FROM zaik_run AS r INNER JOIN zaik_run_item AS i ON i~run_id = r~run_id
-      WHERE r~test_run = @abap_false AND r~run_mode = 'INSTALL' AND i~obj_name = @i_class AND i~status = 'DONE'
-        AND i~category = 'REPO_INITCLASS'
-      INTO @DATA(lv_ran).
+    DATA(lv_changed) = last_done( i_name  = i_package
+                                  i_where = `r~run_mode = 'INSTALL' AND ( i~category = 'REPO_PULL' OR i~category = 'REPO_TAKEOVER'` &&
+                                            ` OR i~category = 'REPO_MISSING' OR i~category = 'REPO_BRANCH' )` ).
+    DATA(lv_ran) = last_done( i_name  = i_class
+                              i_where = `r~test_run = ' ' AND r~run_mode = 'INSTALL' AND i~category = 'REPO_INITCLASS'` ).
     r = xsdbool( lv_changed IS NOT INITIAL AND lv_changed > lv_ran ).
+  ENDMETHOD.
+
+
+  METHOD last_done.
+    TYPES: BEGIN OF ty_at,
+             started_at TYPE timestampl,
+           END OF ty_at.
+    DATA lt_at TYPE STANDARD TABLE OF ty_at WITH EMPTY KEY.
+    DATA(lv_columns) = `r~started_at`.
+    DATA(lv_from)  = |{ zcl_aik_run_log=>c_run_tab } AS r INNER JOIN { zcl_aik_run_log=>c_item_tab } AS i ON i~run_id = r~run_id|.
+    DATA(lv_where) = |i~obj_name = { cl_abap_dyn_prg=>quote( condense( CONV string( i_name ) ) ) } AND i~status = 'DONE' AND { i_where }|.
+    DATA(lv_order) = `r~started_at DESCENDING`.
+    SELECT (lv_columns) FROM (lv_from) WHERE (lv_where) ORDER BY (lv_order)
+      INTO CORRESPONDING FIELDS OF TABLE @lt_at UP TO 1 ROWS.
+    r = VALUE #( lt_at[ 1 ]-started_at OPTIONAL ).
   ENDMETHOD.
 
 
@@ -13518,9 +13590,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " (no end time, not this run) belongs to a background job and none of these jobs runs: status not
     " R in TBTCO, or R without its work process on its server (a restart leaves R).
     " Dialog runs cannot be judged - then empty (the lock counts as active)
-    SELECT run_id, job_name, job_count FROM zaik_run
+    DATA lt_open TYPE STANDARD TABLE OF zcl_aik_run_log=>ty_run WITH EMPTY KEY.
+    SELECT run_id, job_name, job_count FROM (zcl_aik_run_log=>c_run_tab)
       WHERE finished_at IS INITIAL AND run_id <> @mv_run_id
-      INTO TABLE @DATA(lt_open).
+      INTO CORRESPONDING FIELDS OF TABLE @lt_open.
     CHECK lt_open IS NOT INITIAL.
     DATA lt_dead TYPE string_table.
     DATA lt_wp   TYPE STANDARD TABLE OF wpinfo WITH EMPTY KEY.
@@ -13573,6 +13646,7 @@ ENDCLASS.
 
 
 INITIALIZATION.
+  lcl_kit=>restart_check( ).
   lcl_kit=>set_texts( ).
 
 AT SELECTION-SCREEN OUTPUT.
