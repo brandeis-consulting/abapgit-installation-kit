@@ -3465,7 +3465,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
     DATA(lv_blocked) = abap_false.    " a blocker (priority 0) stopped the run
     DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
-    DATA lt_skipped TYPE string_table.    " chosen steps that did not run (NO_AUTH): never "done"
+    DATA lt_skipped TYPE string_table.    " what is missing although no step is left: never "done"
+    DATA(lv_nopubl) = 0.
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_first) = ``.    " the first red row: the summary names it
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
@@ -3501,7 +3502,11 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_restart = ls_issue-info.
       ELSEIF ls_issue-category = 'NO_AUTH'.
         lv_open += 1.
-        APPEND ls_issue-info TO lt_skipped.
+        APPEND |{ ls_issue-info } - let a user with these authorizations run the step| TO lt_skipped.
+      ELSEIF ls_issue-category = 'G4BA_NOPUBL' AND ls_issue-status = c_warn.
+        " an app of the project without a published service gets no data
+        lv_open += 1.
+        lv_nopubl += 1.
       ELSEIF ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok.
         lv_error += 1.
         lv_blocked = abap_true.
@@ -3540,6 +3545,9 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDIF.
     ENDLOOP.
+    IF lv_nopubl > 0.
+      APPEND |{ lv_nopubl } service(s) of the apps not published - publish them in /IWFND/V4_ADMIN| TO lt_skipped.
+    ENDIF.
     " traffic light and verdict for the list header: all fine is visible at a glance
     " ATC left out (no usable default check variant): the run is not verified - never green
     DATA(lv_no_atc) = xsdbool( line_exists( mt_issues[ category = 'VERIFY_ATC' status = c_warn ] )
@@ -3579,8 +3587,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                      |or run again with "Run all steps"| &&
                                      COND string( WHEN lv_open > 0 THEN |; { lv_open } more open| )
                               WHEN lt_skipped IS NOT INITIAL
-                                THEN |not everything done: { concat_lines_of( table = lt_skipped sep = `; ` ) }| &&
-                                     | - let a user with these authorizations run the step|
+                                THEN |not everything done: { concat_lines_of( table = lt_skipped sep = `; ` ) }|
                               WHEN lv_open > 0
                                 THEN |{ lv_open } step(s) open|
                               " warnings: done, but not "all fine"
@@ -4945,6 +4952,8 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_count = 0.
         add( i_kind = c_follow i_category = 'G4BA_NOPUBL' i_object = 'G4BA' i_name = ls_g4ba-obj_name
              i_devclass = ls_g4ba-devclass
+             " the service of an app of the installation descriptor: the run is not green without it
+             i_warn = xsdbool( line_exists( zcl_aik_descriptor=>gs-apps[ service_binding = condense( CONV string( ls_g4ba-obj_name ) ) ] ) )
              i_info = `Service group not published: the app gets no data. /IWFND/V4_ADMIN, Publish Service Groups, alias LOCAL` ).
       ENDIF.
     ENDLOOP.
