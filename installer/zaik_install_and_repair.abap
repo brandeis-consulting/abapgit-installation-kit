@@ -1266,6 +1266,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! deletes itself (abapGit uninstall) - classes of a restricted language version, SICF, service bindings
     METHODS uninst_auth_missing RETURNING VALUE(r) TYPE string.
     METHODS direct_table_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! syntax error of the kit's report on GitHub, checked together with the kit's classes of the same
+    "! state; empty = none, or not readable (then the pull says why)
+    METHODS kit_syntax_error IMPORTING i_url TYPE string i_branch TYPE string RETURNING VALUE(r) TYPE string.
     METHODS tool_package_state IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     "! Local package where released kit 0.2 put this tool and abapGit still holds it there: removed
     METHODS tool_old_package IMPORTING is_tool TYPE zcl_aik_descriptor=>ty_repository RETURNING VALUE(r) TYPE devclass.
@@ -6021,6 +6024,69 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD kit_syntax_error.
+    " the new report may call methods only the new classes have: checked against the installed ones it
+    " would look broken. So the classes of the same state go into the checked source as local classes
+    " (a local class hides the global one): definitions before the report's code, implementations after it
+    DATA lt_def    TYPE tt_d_line.
+    DATA lt_impl   TYPE tt_d_line.
+    DATA lt_report TYPE tt_d_line.
+    DATA lt_check  TYPE tt_d_line.
+    DATA lv_msg    TYPE string.
+    DATA lv_line   TYPE i.
+    DATA lv_word   TYPE string.
+    zcl_aik_descriptor=>fetch_abapgit_files( EXPORTING i_repo   = i_url
+                                                       i_branch = i_branch
+                                             IMPORTING et_files = DATA(lt_files)
+                                                       e_error  = DATA(lv_error) ).
+    CHECK lv_error IS INITIAL.
+    LOOP AT lt_files INTO DATA(ls_file) WHERE path = `/src/`.
+      DATA(lv_file) = to_lower( ls_file-filename ).
+      DATA(lv_is_report) = xsdbool( lv_file = `zaik_install_and_repair.prog.abap` ).
+      CHECK lv_is_report = abap_true OR lv_file CP `zcl_aik_*.clas.abap`.
+      TRY.
+          DATA(lv_source) = cl_abap_codepage=>convert_from( ls_file-data ).
+        CATCH cx_root.
+          RETURN.
+      ENDTRY.
+      REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf IN lv_source WITH cl_abap_char_utilities=>newline.
+      SPLIT lv_source AT cl_abap_char_utilities=>newline INTO TABLE DATA(lt_lines).
+      DATA(lv_in_impl) = abap_false.
+      LOOP AT lt_lines INTO DATA(lv_text).
+        IF lv_is_report = abap_true.
+          APPEND lv_text TO lt_report.
+          CONTINUE.
+        ENDIF.
+        IF to_upper( lv_text ) CP 'CLASS ZCL_AIK_* DEFINITION PUBLIC *'.
+          REPLACE FIRST OCCURRENCE OF ` DEFINITION PUBLIC ` IN lv_text WITH ` DEFINITION ` IGNORING CASE.
+        ELSEIF to_upper( lv_text ) CP 'CLASS ZCL_AIK_* IMPLEMENTATION*'.
+          lv_in_impl = abap_true.
+        ENDIF.
+        IF lv_in_impl = abap_true.
+          APPEND lv_text TO lt_impl.
+        ELSE.
+          APPEND lv_text TO lt_def.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+    CHECK lt_report IS NOT INITIAL.
+    DATA(lv_placed) = abap_false.
+    LOOP AT lt_report INTO DATA(lv_report_line).
+      APPEND lv_report_line TO lt_check.
+      IF lv_placed = abap_false AND to_upper( lv_report_line ) CP 'REPORT ZAIK_INSTALL_AND_REPAIR*.*'.
+        lv_placed = abap_true.
+        APPEND LINES OF lt_def TO lt_check.
+      ENDIF.
+    ENDLOOP.
+    CHECK lv_placed = abap_true.
+    APPEND LINES OF lt_impl TO lt_check.
+    DATA(lv_prog) = CONV program( c_kit ).
+    SYNTAX-CHECK FOR lt_check MESSAGE lv_msg LINE lv_line WORD lv_word PROGRAM lv_prog.
+    CHECK sy-subrc = 4.
+    r = |{ lv_msg } ({ condense( CONV string( VALUE #( lt_check[ lv_line ] OPTIONAL ) ) ) })|.
+  ENDMETHOD.
+
+
   METHOD tool_package_state.
     " what the local package of a tool needs: empty = registered and equal to GitHub
     IF package_exists( i_package ) = abap_false.
@@ -6355,6 +6421,15 @@ CLASS lcl_kit IMPLEMENTATION.
         r = |{ r }branch { lv_reg_branch } -> { lv_branch } / |.
       ENDIF.
       CLEAR lv_error.
+    ENDIF.
+    " a version of this report that does not activate leaves the active one without its selection screen:
+    " every start dumps (DYNPRO_NOT_FOUND) and the kit cannot pull its own correction any more
+    IF i_package = p_kitpkg.
+      DATA(lv_syntax) = kit_syntax_error( i_url = lv_url i_branch = lv_branch ).
+      IF lv_syntax IS NOT INITIAL.
+        r = fail( |{ r }ERROR: not pulled - the kit on GitHub (branch { lv_branch }) has a syntax error here, the installed kit stays: { lv_syntax }| ).
+        RETURN.
+      ENDIF.
     ENDIF.
     DATA lt_messages TYPE string_table.
     DATA lv_status   TYPE sy-msgty.
