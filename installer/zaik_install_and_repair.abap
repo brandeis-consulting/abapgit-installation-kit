@@ -806,6 +806,35 @@ CLASS lcl_kit DEFINITION FINAL.
                                      RETURNING VALUE(r) TYPE string.
     "! another step of the run (priority 1-2, with an action, not done) is still open
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
+    "! repository URL as the exit compares it: https://github.com/owner/name, lower case
+    CLASS-METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Rule of BRANCH_FOR without abapGit: the wanted branch where GitHub has it, else the one of the
+    "! descriptor, else the one the repository is installed on, else main
+    CLASS-METHODS branch_choice IMPORTING i_want         TYPE csequence
+                                          i_has          TYPE abap_bool
+                                          i_named        TYPE csequence
+                                          i_installed    TYPE csequence
+                                RETURNING VALUE(r)       TYPE string.
+    "! detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
+    "! branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
+    CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
+    "! the abapGit error looks like a missing login (HTTP 401, 403, 404): only then a private repository
+    "! is a likely cause
+    CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    "! state of a plan row in neutral words
+    CLASS-METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
+                                      i_verb TYPE csequence i_uninst TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! what to do about objects locked in other requests: I_OTHERS requests, the first one I_FIRST;
+    "! the entered request I_OWN holds I_HERE objects itself
+    CLASS-METHODS lock_way_out IMPORTING i_others TYPE i
+                                         i_first  TYPE csequence
+                                         i_own    TYPE csequence
+                                         i_here   TYPE i
+                               RETURNING VALUE(r) TYPE string.
+    "! source for the syntax check of the kit before its own update: the report with the kit's classes of
+    "! the same files as local classes; empty = no report in the files
+    CLASS-METHODS kit_check_source IMPORTING it_files  TYPE zcl_aik_descriptor=>tt_git_file
+                                   RETURNING VALUE(rt) TYPE string_table.
 
     CLASS-METHODS set_texts.
     " selection screen: defaults from the installation descriptor, fields of the mode, F1, request check
@@ -1358,8 +1387,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS add_summary.
     " plan block at the top (read only): repositories, catalogs, apps and job catalogs with their state
     METHODS add_plan.
-    METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
-                              i_verb TYPE csequence RETURNING VALUE(r) TYPE string.
     " installation via the abapGit API
     METHODS repo_catalog RETURNING VALUE(rt) TYPE tt_repo.
     " the catalog in installation order: a repository after those it depends on
@@ -1439,11 +1466,6 @@ CLASS lcl_kit DEFINITION FINAL.
     "! private repositories (P_GITDST): destination usable (GIT_DEST), abapGit exit routes to it (GIT_EXIT)
     METHODS find_git_login IMPORTING it_urls     TYPE string_table
                                      i_dest_test TYPE abap_bool DEFAULT abap_true.
-    "! repository URL as the exit compares it: https://github.com/owner/name, lower case
-    METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
-    " detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
-    " branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
-    METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
     " all these files stayed different after an earlier pull of the same commit: no pull changes them
     METHODS diff_known IMPORTING i_package TYPE devclass i_sha TYPE string it_files TYPE string_table
                        RETURNING VALUE(r) TYPE abap_bool.
@@ -1503,9 +1525,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS activate_inactive IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
     METHODS detect_uninstall.
-    "! the abapGit error looks like a missing login (HTTP 401, 403, 404): only then a private repository
-    "! is a likely cause
-    METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
     "! other packages the same repository is registered for in abapGit, as text; empty = none
     METHODS repo_elsewhere IMPORTING is_repo TYPE ty_repo RETURNING VALUE(r) TYPE string.
     METHODS repo_registered IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
@@ -3840,10 +3859,10 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD plan_word.
     " the state of a plan row in neutral words: there as wanted, or what the run does
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
-                WHEN i_exists = abap_false AND i_want = abap_true AND p_uninst = abap_false THEN |to be { i_verb }|
+                WHEN i_exists = abap_false AND i_want = abap_true AND i_uninst = abap_false THEN |to be { i_verb }|
                 WHEN i_exists = abap_false AND i_want = abap_true  THEN `not there`   " stays, an uninstall creates nothing
                 WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
-                WHEN p_uninst = abap_true                          THEN `gone`
+                WHEN i_uninst = abap_true                          THEN `gone`
                 ELSE `not there` ).
   ENDMETHOD.
 
@@ -3897,7 +3916,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                              WHEN repo_elsewhere( ls_repo ) IS NOT INITIAL
                                                                                THEN |not installed in { ls_repo-package }, but registered in abapGit for { repo_elsewhere( ls_repo ) }|
                                                                              ELSE `not installed` ) }|
-                                          ELSE plan_word( i_exists = lv_installed i_want = lv_want
+                                          ELSE plan_word( i_uninst = p_uninst i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
       " a package another abapGit repository holds is left as it is: nothing to install or delete
@@ -3914,7 +3933,7 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
                       status = COND #( WHEN lv_cat_exists = lv_cat_want THEN c_ok ELSE c_hint )
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
-                             plan_word( i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
+                             plan_word( i_uninst = p_uninst i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
       " an uninstall of a part keeps the catalog: missing is nothing it would delete
       IF lv_cat_exists <> lv_cat_want AND ( lv_want = abap_true OR lv_cat_exists = abap_true ).
@@ -3935,7 +3954,7 @@ CLASS lcl_kit IMPLEMENTATION.
         INTO @DATA(lv_su24).
       DATA(lv_su24_exists) = xsdbool( sy-subrc = 0 ).
       DATA(lv_su24_text) = COND string( WHEN ls_su24-object IS INITIAL THEN `no SU24 values`
-                                        ELSE |SU24 values { plan_word( i_exists = lv_su24_exists i_want = lv_obj_want
+                                        ELSE |SU24 values { plan_word( i_uninst = p_uninst i_exists = lv_su24_exists i_want = lv_obj_want
                                                                        i_noun = `exist` i_verb = `maintained` ) }| ).
       " a later app on the same service binding: the binding's SU24 values come with its first app
       IF ls_su24-object IS INITIAL AND ls_desc-object = 'SRVB'.
@@ -3957,7 +3976,7 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_APP' object = ls_desc-object obj_name = ls_desc-obj_name
                         status = COND #( WHEN lv_app_exists = lv_obj_want AND lv_su24_ok = abap_true THEN c_ok ELSE c_hint )
                         info = |App "{ ls_text-title }": launchpad app | &&
-                               |{ plan_word( i_exists = lv_app_exists i_want = lv_obj_want i_noun = `exists`
+                               |{ plan_word( i_uninst = p_uninst i_exists = lv_app_exists i_want = lv_obj_want i_noun = `exists`
                                              i_verb = `deployed` ) }, { lv_su24_text }|
                         explain = |{ ls_app-ui5_app_id }: BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
                                   |{ ls_app-action } in catalog { ls_app-catalog }, SU24 { lv_objects }| ) TO lt_plan.
@@ -6049,13 +6068,6 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD kit_syntax_error.
-    " the new report may call methods only the new classes have: checked against the installed ones it
-    " would look broken. So the classes of the same state go into the checked source as local classes
-    " (a local class hides the global one): definitions before the report's code, implementations after it
-    DATA lt_def    TYPE tt_d_line.
-    DATA lt_impl   TYPE tt_d_line.
-    DATA lt_report TYPE tt_d_line.
-    DATA lt_check  TYPE tt_d_line.
     DATA lv_msg    TYPE string.
     DATA lv_line   TYPE i.
     DATA lv_word   TYPE string.
@@ -6064,7 +6076,23 @@ CLASS lcl_kit IMPLEMENTATION.
                                              IMPORTING et_files = DATA(lt_files)
                                                        e_error  = DATA(lv_error) ).
     CHECK lv_error IS INITIAL.
-    LOOP AT lt_files INTO DATA(ls_file) WHERE path = `/src/`.
+    DATA(lt_check) = kit_check_source( lt_files ).
+    CHECK lt_check IS NOT INITIAL.
+    DATA(lv_prog) = CONV program( c_kit ).
+    SYNTAX-CHECK FOR lt_check MESSAGE lv_msg LINE lv_line WORD lv_word PROGRAM lv_prog.
+    CHECK sy-subrc = 4.
+    r = |{ lv_msg } ({ condense( VALUE string( lt_check[ lv_line ] OPTIONAL ) ) })|.
+  ENDMETHOD.
+
+
+  METHOD kit_check_source.
+    " the new report may call methods only the new classes have: checked against the installed ones it
+    " would look broken. So the classes of the same state go into the checked source as local classes
+    " (a local class hides the global one): definitions before the report's code, implementations after it
+    DATA lt_def    TYPE string_table.
+    DATA lt_impl   TYPE string_table.
+    DATA lt_report TYPE string_table.
+    LOOP AT it_files INTO DATA(ls_file) WHERE path = `/src/`.
       DATA(lv_file) = to_lower( ls_file-filename ).
       DATA(lv_is_report) = xsdbool( lv_file = `zaik_install_and_repair.prog.abap` ).
       CHECK lv_is_report = abap_true OR lv_file CP `zcl_aik_*.clas.abap`.
@@ -6096,18 +6124,17 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lt_report IS NOT INITIAL.
     DATA(lv_placed) = abap_false.
     LOOP AT lt_report INTO DATA(lv_report_line).
-      APPEND lv_report_line TO lt_check.
+      APPEND lv_report_line TO rt.
       IF lv_placed = abap_false AND to_upper( lv_report_line ) CP 'REPORT ZAIK_INSTALL_AND_REPAIR*.*'.
         lv_placed = abap_true.
-        APPEND LINES OF lt_def TO lt_check.
+        APPEND LINES OF lt_def TO rt.
       ENDIF.
     ENDLOOP.
-    CHECK lv_placed = abap_true.
-    APPEND LINES OF lt_impl TO lt_check.
-    DATA(lv_prog) = CONV program( c_kit ).
-    SYNTAX-CHECK FOR lt_check MESSAGE lv_msg LINE lv_line WORD lv_word PROGRAM lv_prog.
-    CHECK sy-subrc = 4.
-    r = |{ lv_msg } ({ condense( CONV string( VALUE #( lt_check[ lv_line ] OPTIONAL ) ) ) })|.
+    IF lv_placed = abap_false.
+      CLEAR rt.
+      RETURN.
+    ENDIF.
+    APPEND LINES OF lt_impl TO rt.
   ENDMETHOD.
 
 
@@ -8740,6 +8767,14 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD branch_choice.
+    r = COND #( WHEN i_has = abap_true           THEN i_want
+                WHEN i_named IS NOT INITIAL      THEN i_named
+                WHEN i_installed IS NOT INITIAL  THEN i_installed
+                ELSE `main` ).
+  ENDMETHOD.
+
+
   METHOD branch_for.
     " P_BRANCH: one branch name across the repositories of a change - a repository
     " without that branch stays on its own branch: the descriptor's repositories[].branch (e.g.
@@ -8757,9 +8792,7 @@ CLASS lcl_kit IMPLEMENTATION.
       SPLIT lv_cached AT `|` INTO DATA(lv_cached_url) DATA(lv_has) DATA(lv_stays).
       IF lv_cached_url = lv_url.
         " the facts are cached, not the answer: the entry repository is asked before its descriptor is read
-        r = COND #( WHEN lv_has = abap_true THEN lv_want
-                    WHEN lv_named IS INITIAL AND lv_stays IS NOT INITIAL THEN lv_stays
-                    ELSE lv_base ).
+        r = branch_choice( i_want = lv_want i_has = CONV #( lv_has ) i_named = lv_named i_installed = lv_stays ).
         RETURN.
       ENDIF.
     ENDLOOP.
@@ -8776,9 +8809,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " silently taking main
     lv_has = xsdbool( lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL ).
     lv_stays = COND #( WHEN lv_has = abap_false THEN branch_installed( lv_url ) ).
-    r = COND #( WHEN lv_has = abap_true THEN lv_want
-                WHEN lv_named IS INITIAL AND lv_stays IS NOT INITIAL THEN lv_stays
-                ELSE lv_base ).
+    r = branch_choice( i_want = lv_want i_has = CONV #( lv_has ) i_named = lv_named i_installed = lv_stays ).
     APPEND |{ lv_url }\|{ lv_has }\|{ lv_stays }| TO mt_branch.
   ENDMETHOD.
 
@@ -12005,6 +12036,20 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD lock_way_out.
+    " objects of the project in more than one request: whichever is entered, the others block
+    IF i_others > 1.
+      r = |the project's objects are in { i_others } other requests, entering one of them is not enough: | &&
+          |release all but one in SE09 and enter that one|.
+    ELSEIF i_others = 1 AND i_here > 0.
+      r = |release { i_first } in SE09 and keep { i_own } (it holds { i_here } object(s) of the project; | &&
+          |with { i_first } entered instead, { i_own } would block)|.
+    ELSEIF i_others = 1.
+      r = |release { i_first } in SE09 or enter it as request|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD tree_locks.
     " objects of the package tree locked in another open request than P_TRKORR (a task counts for
     " its request): "N object(s) locked in open request X (OWNER)", several requests joined by "; ".
@@ -12076,16 +12121,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     CLEAR: et_own, e_foreign, e_way_out.
-    " objects of the project in more than one request: whichever is entered, the others block
-    IF lines( lt_req ) > 1.
-      e_way_out = |the project's objects are in { lines( lt_req ) } other requests, entering one of them is not enough: | &&
-                  |release all but one in SE09 and enter that one|.
-    ELSEIF lt_req IS NOT INITIAL AND lv_here > 0.
-      e_way_out = |release { lt_req[ 1 ]-request } in SE09 and keep { p_trkorr } (it holds { lv_here } object(s) of the project; | &&
-                  |with { lt_req[ 1 ]-request } entered instead, { p_trkorr } would block)|.
-    ELSEIF lt_req IS NOT INITIAL.
-      e_way_out = |release { lt_req[ 1 ]-request } in SE09 or enter it as request|.
-    ENDIF.
+    e_way_out = lock_way_out( i_others = lines( lt_req ) i_first = VALUE trkorr( lt_req[ 1 ]-request OPTIONAL )
+                              i_own = p_trkorr i_here = lv_here ).
     LOOP AT lt_req INTO DATA(ls_own).
       IF ls_own-owner = sy-uname.
         APPEND CONV string( ls_own-request ) TO et_own.
@@ -14072,5 +14109,180 @@ CLASS ltc_init_class IMPLEMENTATION.
                                            i_complete = abap_true i_own = abap_true i_runnable = abap_true
                                  IMPORTING e_reason = lv_reason ).
     cl_abap_unit_assert=>assert_initial( lv_reason ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+"! Which branch a repository is read from when P_BRANCH is given (#238), and how URLs are compared
+CLASS ltc_branch DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS wanted_where_github_has_it FOR TESTING.
+    METHODS descriptor_before_installed FOR TESTING.
+    METHODS installed_branch_stays FOR TESTING.
+    METHODS new_or_gone_is_main FOR TESTING.
+    METHODS urls_are_normalised FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_branch IMPLEMENTATION.
+  METHOD wanted_where_github_has_it.
+    cl_abap_unit_assert=>assert_equals( exp = `feature` act = lcl_kit=>branch_choice(
+      i_want = `feature` i_has = abap_true i_named = `release` i_installed = `old` ) ).
+  ENDMETHOD.
+
+  METHOD descriptor_before_installed.
+    cl_abap_unit_assert=>assert_equals( exp = `release` act = lcl_kit=>branch_choice(
+      i_want = `feature` i_has = abap_false i_named = `release` i_installed = `old` ) ).
+  ENDMETHOD.
+
+  METHOD installed_branch_stays.
+    cl_abap_unit_assert=>assert_equals( exp = `old` act = lcl_kit=>branch_choice(
+      i_want = `feature` i_has = abap_false i_named = `` i_installed = `old` ) ).
+  ENDMETHOD.
+
+  METHOD new_or_gone_is_main.
+    cl_abap_unit_assert=>assert_equals( exp = `main` act = lcl_kit=>branch_choice(
+      i_want = `feature` i_has = abap_false i_named = `` i_installed = `` ) ).
+  ENDMETHOD.
+
+  METHOD urls_are_normalised.
+    DATA(lv_exp) = `https://github.com/owner/name`.
+    cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( ` https://GitHub.com/Owner/Name.git` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( `https://github.com/owner/name.git/` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( lv_exp ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+"! Texts and words of single rows: login hint (#196), lasting differences (#202), plan (#196), locks (#196)
+CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS login_error_found FOR TESTING.
+    METHODS other_error_is_no_login FOR TESTING.
+    METHODS diff_row_found_by_its_start FOR TESTING.
+    METHODS diff_row_fits_the_log FOR TESTING.
+    METHODS plan_of_an_installation FOR TESTING.
+    METHODS plan_of_an_uninstall FOR TESTING.
+    METHODS one_foreign_request FOR TESTING.
+    METHODS own_request_holds_objects FOR TESTING.
+    METHODS several_requests FOR TESTING.
+    METHODS no_lock_no_text FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_rows IMPLEMENTATION.
+  METHOD login_error_found.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `HTTP 401` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `Unauthorized access to resource. Check your credentials` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( |first line\n(HTTP 404)| ) ).
+  ENDMETHOD.
+
+  METHOD other_error_is_no_login.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( `Could not convert lang DE to ISO` ) ).
+    " a number that only contains 404 is no HTTP status
+    cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( `Object 14045 is locked` ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( `` ) ).
+  ENDMETHOD.
+
+  METHOD diff_row_found_by_its_start.
+    " DIFF_KNOWN searches the run log with the start of the row (LIKE start%)
+    DATA(lv_start) = lcl_kit=>diff_text( i_sha = `abc123` ).
+    DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = `/src/x.sicf.xml` ).
+    cl_abap_unit_assert=>assert_equals( exp = lv_start act = substring( val = lv_row len = strlen( lv_start ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*/src/x.sicf.xml` ).
+  ENDMETHOD.
+
+  METHOD diff_row_fits_the_log.
+    DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD plan_of_an_installation.
+    cl_abap_unit_assert=>assert_equals( exp = `to be created` act = lcl_kit=>plan_word(
+      i_uninst = abap_false i_exists = abap_false i_want = abap_true i_noun = `exists` i_verb = `created` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `exists` act = lcl_kit=>plan_word(
+      i_uninst = abap_false i_exists = abap_true i_want = abap_true i_noun = `exists` i_verb = `created` ) ).
+  ENDMETHOD.
+
+  METHOD plan_of_an_uninstall.
+    " K10: an uninstall of a part never says that it creates something
+    cl_abap_unit_assert=>assert_equals( exp = `not there` act = lcl_kit=>plan_word(
+      i_uninst = abap_true i_exists = abap_false i_want = abap_true i_noun = `exists` i_verb = `created` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `to be removed` act = lcl_kit=>plan_word(
+      i_uninst = abap_true i_exists = abap_true i_want = abap_false i_noun = `exists` i_verb = `created` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `gone` act = lcl_kit=>plan_word(
+      i_uninst = abap_true i_exists = abap_false i_want = abap_false i_noun = `exists` i_verb = `created` ) ).
+  ENDMETHOD.
+
+  METHOD one_foreign_request.
+    cl_abap_unit_assert=>assert_char_cp( exp = `release ABCK900001*or enter it*`
+      act = lcl_kit=>lock_way_out( i_others = 1 i_first = `ABCK900001` i_own = `` i_here = 0 ) ).
+  ENDMETHOD.
+
+  METHOD own_request_holds_objects.
+    " entering the other request would only turn the lock around
+    DATA(lv_text) = lcl_kit=>lock_way_out( i_others = 1 i_first = `ABCK900001` i_own = `ABCK900002` i_here = 3 ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `release ABCK900001*keep ABCK900002*` ).
+    cl_abap_unit_assert=>assert_char_np( act = lv_text exp = `*or enter it*` ).
+  ENDMETHOD.
+
+  METHOD several_requests.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*release all but one*`
+      act = lcl_kit=>lock_way_out( i_others = 2 i_first = `ABCK900001` i_own = `ABCK900002` i_here = 3 ) ).
+  ENDMETHOD.
+
+  METHOD no_lock_no_text.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>lock_way_out( i_others = 0 i_first = `` i_own = `ABCK900002` i_here = 3 ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+"! Source for the syntax check before the kit's own update (#187)
+CLASS ltc_kit_check_source DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS classes_become_local FOR TESTING.
+    METHODS other_files_are_left_out FOR TESTING.
+    METHODS no_report_no_source FOR TESTING.
+    METHODS file IMPORTING i_path   TYPE string DEFAULT `/src/`
+                           i_name   TYPE string
+                           i_source TYPE string
+                 RETURNING VALUE(r) TYPE zcl_aik_descriptor=>ty_git_file.
+    METHODS report RETURNING VALUE(r) TYPE zcl_aik_descriptor=>ty_git_file.
+ENDCLASS.
+
+CLASS ltc_kit_check_source IMPLEMENTATION.
+  METHOD file.
+    r = VALUE #( path = i_path filename = i_name data = cl_abap_codepage=>convert_to( i_source ) ).
+  ENDMETHOD.
+
+  METHOD report.
+    r = file( i_name = `zaik_install_and_repair.prog.abap` i_source = |* head\nREPORT zaik_install_and_repair.\nWRITE 'x'.| ).
+  ENDMETHOD.
+
+  METHOD classes_become_local.
+    DATA(lt_source) = lcl_kit=>kit_check_source( VALUE #(
+      ( file( i_name   = `zcl_aik_x.clas.abap`
+              i_source = |CLASS zcl_aik_x DEFINITION PUBLIC FINAL.\nENDCLASS.\nCLASS zcl_aik_x IMPLEMENTATION.\nENDCLASS.| ) )
+      ( report( ) ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_source exp = VALUE string_table(
+      ( `* head` )
+      ( `REPORT zaik_install_and_repair.` )
+      ( `CLASS zcl_aik_x DEFINITION FINAL.` )
+      ( `ENDCLASS.` )
+      ( `WRITE 'x'.` )
+      ( `CLASS zcl_aik_x IMPLEMENTATION.` )
+      ( `ENDCLASS.` ) ) ).
+  ENDMETHOD.
+
+  METHOD other_files_are_left_out.
+    DATA(lt_source) = lcl_kit=>kit_check_source( VALUE #(
+      ( report( ) )
+      ( file( i_name = `zaik_regression.prog.abap` i_source = `REPORT zaik_regression.` ) )
+      ( file( i_path = `/installer/` i_name = `zcl_aik_y.clas.abap` i_source = `CLASS zcl_aik_y DEFINITION PUBLIC FINAL.` ) ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_source ) exp = 3 ).
+  ENDMETHOD.
+
+  METHOD no_report_no_source.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>kit_check_source( VALUE #(
+      ( file( i_name = `zcl_aik_x.clas.abap` i_source = `CLASS zcl_aik_x DEFINITION PUBLIC FINAL.` ) ) ) ) ).
   ENDMETHOD.
 ENDCLASS.
