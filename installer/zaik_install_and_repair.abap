@@ -153,6 +153,9 @@
 *&                repositories[].branch of the descriptor, else main;
 *&                folder logic FULL, language version any; may delete
 *&                empty subpackages with change recording, see its help)
+*&  REPO_PINNED   the entry repository is still fixed to a commit (left by a
+*&                stopped run of the kit): follow its branch again; any
+*&                other repository: warning only
 *&  REPO_BRANCH   the repository is on another branch than the run wants
 *&                (P_BRANCH where it exists, else repositories[].branch
 *&                of the descriptor, else main): switch it
@@ -1407,6 +1410,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     " the branch a repository is registered and pulled on: P_BRANCH where GitHub has it, else main
     METHODS branch_for IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    METHODS release_pin IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
+                        RETURNING VALUE(r) TYPE string.
     METHODS switch_branch IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                           RETURNING VALUE(r) TYPE string.
     "! repositories the kit's exit routes through the destination (loaded version of the class)
@@ -4553,6 +4558,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `P_TRKORR (transport). Objects changed in the system or found in another package are never ` &&
                                  `overwritten here - the pull stops and REPO_TAKEOVER lists them. Long-term: the system has ` &&
                                  `the GitHub state. Reversible only by pulling an older state.`
+      WHEN 'REPO_PINNED'    THEN `abapGit holds the repository at one commit instead of the head of its branch. The kit does ` &&
+                                 `that for the entry repository while it pulls, so that descriptor and sources fit together, ` &&
+                                 `and releases it afterwards; a stopped run can leave it. The step releases it (abapGit API, ` &&
+                                 `no object changes); the next pull takes the head of the branch. A commit you chose yourself ` &&
+                                 `for the entry repository is released as well.`
       WHEN 'REPO_BRANCH'    THEN `Critical: the abapGit repository is on another branch than this run wants (P_BRANCH ` &&
                                  `where GitHub has it, else the branch the descriptor names for it, else main). With your go the kit switches it via the abapGit ` &&
                                  `API; the pull after it brings that branch's state into the system, recorded in ` &&
@@ -7861,7 +7871,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package) = CONV sobj_name( i_package ).
     LOOP AT it_issues TRANSPORTING NO FIELDS
          WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING'
-                 OR category = 'REPO_BRANCH' )
+                 OR category = 'REPO_BRANCH' OR ( category = 'REPO_PINNED' AND action IS NOT INITIAL ) )
            AND obj_name = lv_package AND status <> c_done.
       e_reason = `the repository is not complete yet`.
       EXIT.
@@ -8608,6 +8618,23 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_URL' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is connected to { lv_url } ({ lv_branch }), expected { ls_repo-url }| ).
       ENDIF.
+      " fixed to a commit: every pull would stay there without a word. The kit pins only the entry
+      " repository, for the time of its pull - a pin left there is released; any other one is the user's
+      DATA(lv_pinned) = ``.
+      PERFORM repo_pinned IN PROGRAM (lv_pool) USING ls_repo-package CHANGING lv_pinned.
+      IF lv_pinned IS NOT INITIAL.
+        DATA(lv_own_pin) = same_repo( i_url1 = ls_repo-url i_url2 = p_url ).
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_PINNED' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+             i_info = |{ ls_repo-name } is fixed to commit { substring( val = lv_pinned len = nmin( val1 = 7 val2 = strlen( lv_pinned ) ) ) } | &&
+                      |in abapGit| &&
+                      COND string( WHEN lv_own_pin = abap_true THEN | - probably left by a stopped run of the kit; pulls would stay on it|
+                                   ELSE |: pulls stay on it. Not wanted: select its branch again in abapGit| )
+             i_action = COND #( WHEN lv_own_pin = abap_true THEN 'Follow the branch again' ) ).
+        IF lv_own_pin = abap_true.
+          APPEND ls_repo-name TO lt_open.
+          CONTINUE.
+        ENDIF.
+      ENDIF.
       " the branch of the run: P_BRANCH where it exists, else main. Another branch is switched
       " only with a go - a test system may stand on a feature branch on purpose
       DATA(lv_branch_want) = branch_for( ls_repo-url ).
@@ -9072,6 +9099,25 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD release_pin.
+    " REPO_PINNED: the repository follows the head of its branch again
+    IF i_test = abap_true.
+      r = `Release the commit in abapGit; the pull after it takes the head of the branch`.
+      RETURN.
+    ENDIF.
+    DATA(lv_pool) = git_pool( ).
+    IF lv_pool IS INITIAL.
+      r = fail( |ERROR: { mv_pool_error }| ).
+      RETURN.
+    ENDIF.
+    DATA(lv_package) = CONV devclass( i_name ).
+    DATA(lv_error) = ``.
+    PERFORM repo_pin IN PROGRAM (lv_pool) USING lv_package `` CHANGING lv_error.
+    r = COND #( WHEN lv_error IS INITIAL THEN `Follows its branch again`
+                ELSE fail( |ERROR: still fixed to a commit ({ lv_error }) - select the branch again in abapGit| ) ).
+  ENDMETHOD.
+
+
   METHOD switch_branch.
     " REPO_BRANCH: the repository to the branch of the run; the pull after it takes that state
     DATA(lt_catalog) = repo_catalog( ).
@@ -9240,7 +9286,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true.
       LOOP AT mt_issues INTO DATA(ls_issue)
            WHERE obj_name = ls_repo-package AND status <> c_done
-             AND ( category = 'REPO_MISSING' OR category = 'REPO_BRANCH' OR category = 'REPO_PULL'
+             AND ( category = 'REPO_MISSING' OR category = 'REPO_BRANCH' OR category = 'REPO_PULL' OR category = 'REPO_PINNED'
                    OR category = 'REPO_TAKEOVER' OR category = 'REPO_ERROR' OR category = 'REPO_FOREIGN' ).
         r = abap_false.
         RETURN.
@@ -9338,6 +9384,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " mixed an old descriptor with new sources
     DATA(lv_pin) = xsdbool( mv_desc_sha IS NOT INITIAL AND same_repo( i_url1 = ls_repo-url i_url2 = p_url ) = abap_true ).
     DATA(lv_pin_error) = ``.
+    DATA(lv_unpin_error) = ``.
     IF lv_pin = abap_true.
       PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package mv_desc_sha CHANGING lv_pin_error.
     ENDIF.
@@ -9345,7 +9392,6 @@ CLASS lcl_kit IMPLEMENTATION.
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_pin = abap_true.
       " back to the branch head: abapGit and the next run follow the branch again
-      DATA(lv_unpin_error) = ``.
       PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package `` CHANGING lv_unpin_error.
       IF lv_pin_error IS NOT INITIAL.
         APPEND |W DEVC { ls_repo-package } pulled at the head of its branch, not at commit | &&
@@ -9434,7 +9480,10 @@ CLASS lcl_kit IMPLEMENTATION.
         <ls_pulled>-pulled = abap_true.
       ENDIF.
     ENDIF.
-    r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
+    r = COND #( WHEN lv_unpin_error IS NOT INITIAL
+                  THEN fail( |ERROR: { COND string( WHEN lv_error IS NOT INITIAL THEN |{ lv_error }; | ) }the repository stays fixed to | &&
+                             |commit { substring( val = mv_desc_sha len = 7 ) } ({ lv_unpin_error }) - the next round or run releases it (REPO_PINNED)| )
+                WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lv_status = 'E' AND lv_errors > 0
                                              THEN fail( |ERROR: pulled with errors ({ lv_errors } error(s), see PULL_LOG)| )
                 WHEN lv_status = 'E'         THEN |Pulled (only known harmless translation messages)|
@@ -9947,6 +9996,8 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_result = exclude_release( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'RELEASE_OBJ'.
         lv_result = delete_release_content( i_name = cs_issue-obj_name i_test = i_test ).
+      WHEN 'REPO_PINNED'.
+        lv_result = release_pin( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REPO_BRANCH'.
         lv_result = switch_branch( i_name = cs_issue-obj_name i_test = i_test ).
       WHEN 'REF_PROJECT'.
