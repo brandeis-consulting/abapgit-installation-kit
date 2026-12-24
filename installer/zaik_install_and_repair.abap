@@ -1439,6 +1439,12 @@ CLASS lcl_kit DEFINITION FINAL.
                                      i_dest_test TYPE abap_bool DEFAULT abap_true.
     "! repository URL as the exit compares it: https://github.com/owner/name, lower case
     METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
+    " detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
+    " branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
+    METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
+    " all these files stayed different after an earlier pull of the same commit: no pull changes them
+    METHODS diff_known IMPORTING i_package TYPE devclass i_sha TYPE string it_files TYPE string_table
+                       RETURNING VALUE(r) TYPE abap_bool.
     " start of the newest run with a step DONE for this object; I_WHERE: condition on r (run) and i (item)
     METHODS last_done IMPORTING i_name TYPE csequence i_where TYPE string RETURNING VALUE(r) TYPE timestampl.
     " the branch a repository is registered and pulled on: P_BRANCH where GitHub has it, else the one
@@ -4698,10 +4704,11 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_LOCAL'     THEN `Warning: the listed sources were changed in this system, not on GitHub. A pull does not touch ` &&
                                  `them. Wanted (your own change): push them or leave them. Not wanted: compare them in abapGit ` &&
                                  `and restore them there. Nothing changed by the kit.`
-      WHEN 'REPO_DIFFSTAYS' THEN `Warning: the repository was pulled in this run, but the same files still differ from ` &&
+      WHEN 'REPO_DIFFSTAYS' THEN `Warning: the repository was pulled in this or an earlier run, but the same files still differ from ` &&
                                  `GitHub - abapGit writes them differently from the files in Git (for example a final ` &&
                                  `line break or an attribute the system sets). Another pull would change nothing, so the ` &&
-                                 `run goes on with the next steps. Each file is in the run log (double-click). Fix: ` &&
+                                 `run goes on with the next steps; later runs do not pull because of these files until GitHub has a new state. ` &&
+                                 `Changed one of them in this system since? Compare it in abapGit. Each file is in the run log (double-click). Fix: ` &&
                                  `bring the files in the repository in line with what abapGit writes. Nothing changed.`
       WHEN 'INACTIVE_OTHER' THEN `Hint: these objects belong to a repository you did not select. The run neither activates ` &&
                                  `them nor waits for them. Select the repository to activate them, or ask the user named.`
@@ -8104,6 +8111,31 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD diff_text.
+    r = |differs after the pull{ COND string( WHEN i_sha IS NOT INITIAL THEN | at { i_sha }| ) }: { i_file }|.
+    " cut as ADD does it: the row is compared with the run log
+    IF strlen( r ) > 255.
+      r = |{ substring( val = r len = 252 ) }...|.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD diff_known.
+    CHECK i_sha IS NOT INITIAL AND it_files IS NOT INITIAL.
+    DATA lt_rows TYPE zcl_aik_run_log=>tt_run_item.
+    DATA(lv_name) = CONV sobj_name( i_package ).
+    DATA(lv_like) = |{ diff_text( i_sha = i_sha ) }%|.
+    SELECT info FROM (zcl_aik_run_log=>c_item_tab)
+      WHERE category = 'LOG_DETAIL' AND obj_name = @lv_name AND info LIKE @lv_like
+      INTO CORRESPONDING FIELDS OF TABLE @lt_rows.
+    LOOP AT it_files INTO DATA(lv_file).
+      CHECK NOT line_exists( lt_rows[ info = diff_text( i_sha = i_sha i_file = lv_file ) ] ).
+      RETURN.
+    ENDLOOP.
+    r = abap_true.
+  ENDMETHOD.
+
+
   METHOD last_done.
     TYPES: BEGIN OF ty_at,
              started_at TYPE timestampl,
@@ -9100,6 +9132,18 @@ CLASS lcl_kit IMPLEMENTATION.
       " files in Git (e.g. a final line break) - another pull changes nothing; a warning, the run goes on
       DATA(lv_diff_sig) = concat_lines_of( table = lt_files sep = `,` ).
       DATA(lv_diff_stays) = abap_false.
+      " the same after an earlier run: one such file made every later run pull and overwrite the whole
+      " repository. As long as GitHub is at the same commit there is nothing to pull
+      DATA(lv_diff_head) = ``.
+      DATA(lv_diff_known) = abap_false.
+      IF lv_count > 0.
+        DATA(lv_head_error) = ``.
+        DATA(lv_head_url) = git_url( ls_repo-url ).
+        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_head_url lv_branch_want CHANGING lv_diff_head lv_head_error.
+        IF lt_unread IS INITIAL.
+          lv_diff_known = diff_known( i_package = ls_repo-package i_sha = lv_diff_head it_files = lt_files ).
+        ENDIF.
+      ENDIF.
       IF lv_count > 0 AND p_test = abap_false.
         READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pull_seen>) WITH TABLE KEY package = ls_repo-package.
         IF sy-subrc <> 0.
@@ -9111,7 +9155,16 @@ CLASS lcl_kit IMPLEMENTATION.
           <ls_pull_seen>-pulled = abap_false.
         ENDIF.
       ENDIF.
-      IF lv_diff_stays = abap_true.
+      IF lv_diff_known = abap_true AND lv_diff_stays = abap_false.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_DIFFSTAYS' i_object = 'DEVC' i_name = lv_name
+             i_warn = abap_true
+             i_info = |{ ls_repo-name }: the same { lv_count } file(s) stayed different after an earlier pull of this GitHub state | &&
+                      |({ lv_branch }) - not pulled again: { file_list( lt_files ) }| ).
+        LOOP AT lt_files INTO DATA(lv_known_file).
+          add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+               i_info = diff_text( i_sha = lv_diff_head i_file = lv_known_file ) ).
+        ENDLOOP.
+      ELSEIF lv_diff_stays = abap_true.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_DIFFSTAYS' i_object = 'DEVC' i_name = lv_name
              i_warn = abap_true
              i_info = |{ ls_repo-name }: pulled in this run, the same { lv_count } file(s) still differ from GitHub | &&
@@ -9119,7 +9172,7 @@ CLASS lcl_kit IMPLEMENTATION.
         IF <ls_pull_seen>-logged = abap_false.
           LOOP AT lt_files INTO DATA(lv_diff_file).
             add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
-                 i_info = |differs after the pull: { lv_diff_file }| ).
+                 i_info = diff_text( i_sha = lv_diff_head i_file = lv_diff_file ) ).
           ENDLOOP.
           <ls_pull_seen>-logged = abap_true.
         ENDIF.
@@ -13182,7 +13235,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'
          OR ls_issue-category = 'REPO_TAKEOVER' OR ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'.
         LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
-          CHECK xsdbool( ls_detail-info CP 'differs after the pull: *' )
+          CHECK xsdbool( ls_detail-info CP 'differs after the pull*' )
               = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
           CHECK xsdbool( ls_detail-info CP 'takeover: *' ) = xsdbool( ls_issue-category = 'REPO_TAKEOVER' ).
           CHECK xsdbool( ls_detail-info CP 'source in the system: *' )
