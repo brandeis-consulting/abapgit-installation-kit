@@ -505,6 +505,34 @@ function poUpdateEntry(po, refPrefix, msgid, msgstr) {
   return hit ? out.join('\n\n') : null;
 }
 
+// A .po file as abapGit writes it: entries ascending by msgid (case-sensitive, by code), the message
+// key of a message class with its name in 20 characters + number. Otherwise every pull shows a
+// difference although the texts are right. Content that is not understood stays as given.
+export function normalisePo(content) {
+  const blocks = toLf(content).replace(/\n+$/, '').split(/\n{2,}/);
+  const idOf = (b) => {
+    const m = /^msgid ((?:"(?:[^"\\]|\\.)*"\n?)+)/m.exec(b);
+    return m ? [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join('').replace(/\\(["\\])/g, '$1') : null;
+  };
+  const head = blocks.length && idOf(blocks[0]) === '' ? [blocks.shift()] : [];
+  if (!blocks.length || blocks.some((b) => !idOf(b))) return content;
+  const entries = blocks.map((b) => ({ id: idOf(b), text: b.split('\n').map(poRefLine).join('\n') }));
+  entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return `${[...head, ...entries.map((e) => e.text)].join('\n\n')}\n`;
+}
+function poRefLine(line) {
+  return line.replace(/^#: MESS\/(.{1,20}?)\s*(\d{3})\//, (_, cls, no) => `#: MESS/${cls}${cls.length === 20 ? '' : ' '}${no}/`);
+}
+// Longest name SAP allows per object type; a type not listed is not checked.
+const NAME_LIMITS = { CLAS: 30, INTF: 30, PROG: 40, FUGR: 26, MSAG: 20, DTEL: 30, DOMA: 30, TTYP: 30, SHLP: 30, DEVC: 30,
+  TRAN: 20, ENQU: 16, SUSO: 10, AUTH: 10, NROB: 10, TABL: 30, TRANSP: 16 };
+export function nameTooLong(type, name, tabclass) {
+  const table = type === 'TABL' && tabclass === 'TRANSP';
+  const max = NAME_LIMITS[table ? 'TRANSP' : type];
+  return max && name.length > max
+    ? `name has ${name.length} characters, SAP allows ${max} for ${table ? 'a transparent table' : type}` : null;
+}
+
 // ---------------------------------------------------------------------------
 // Object type handlers
 //   sources:  JSON key -> file suffix
@@ -1649,6 +1677,8 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     if (!isObj(o.xml)) fail(`${type} ${name}: "xml" must be an object`);
     values = mergePatch(type, '', values, o.xml);
   }
+  const tooLong = nameTooLong(type, name, values?.DD02V?.TABCLASS);
+  if (tooLong) fail(`${type} ${name}: ${tooLong} - nothing written`);
   const meta = cur ? { ...cur } : { header: defaultHeader(type) };
   if (o.xmlHeader !== undefined) meta.header = o.xmlHeader;
   const oldDescr = {};
@@ -1682,7 +1712,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
     for (const [lang, content] of Object.entries(o.po)) {
       const f = fileOf(`i18n.${lang.toLowerCase()}.po`);
       if (content === null || content === '') deleteFile(f, dryRun, res.deleted);
-      else writeFileIfChanged(f, content, dryRun, res.written);
+      else writeFileIfChanged(f, normalisePo(String(content)), dryRun, res.written);
     }
   } else if (h.po && repo.useLxe && repo.i18nLangs.includes('de')) {
     const f = fileOf('i18n.de.po');
@@ -1694,7 +1724,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       if (changed) {
         const po = toLf(fs.readFileSync(f, 'utf8'));
         const upd = poUpdateEntry(po, h.po.refPrefix(name), o.description, o.descriptionDe || undefined);
-        if (upd !== null) writeFileIfChanged(f, upd, dryRun, res.written);
+        if (upd !== null) writeFileIfChanged(f, normalisePo(upd), dryRun, res.written);
         else res.warnings.push(`description entry not found in ${path.basename(f)}; translation file left unchanged`);
       }
     } else if (o.descriptionDe) {

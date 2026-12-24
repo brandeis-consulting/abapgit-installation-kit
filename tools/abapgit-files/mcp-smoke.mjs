@@ -276,6 +276,16 @@ try {
     r = await call('info', { repo: msys });
     ok(!r.isError && /folder logic/.test(r.text), `info: Git Bash path ${msys} works`, r.text);
   }
+  // names SAP refuses: a transparent table holds 16 characters, a structure 30
+  const longTabl = (name, extra) => ({ type: 'TABL', name, package: 'ZSMOKE_APP', description: 'Long', fields: [{ name: 'CLIENT', key: true, notNull: true, type: 'abap.clnt' }], ...extra });
+  r = await call('write_objects', { repo, objects: [longTabl('ZSMOKE_TABLE_0017')] });
+  ok(/17 characters, SAP allows 16/.test(r.text), 'write_objects: table name over 16 characters refused', r.text);
+  // translations as abapGit writes them: sorted by msgid, one blank before the message number
+  r = await call('write_objects', { repo, objects: [{ type: 'MSAG', name: 'ZSMOKE_PO', package: 'ZSMOKE_APP', description: 'Po', messages: { '001': 'b', '002': 'B' },
+    po: { de: 'msgid ""\nmsgstr ""\n\n#: MESS/ZSMOKE_PO  001/TEXT, maxlen=73\nmsgid "b"\nmsgstr "x"\n\n#: MESS/ZSMOKE_PO  002/TEXT, maxlen=73\nmsgid "B"\nmsgstr "y"\n' } }] });
+  const poFile = fs.readdirSync(repo, { recursive: true }).map(String).find((f) => /zsmoke_po\.msag\.i18n\.de\.po$/.test(f));
+  const poText = poFile ? fs.readFileSync(path.join(repo, poFile), 'utf8') : '';
+  ok(poText.indexOf('ZSMOKE_PO 002/') > 0 && poText.indexOf('ZSMOKE_PO 002/') < poText.indexOf('ZSMOKE_PO 001/'), 'write_objects: po sorted and normalised', r.text + poText);
   r = await call('read_objects', { repo });
   ok(r.isError && /"objects" \(array\) is required/.test(r.text), 'read_objects: missing argument is an error', r.text);
 } catch (e) {

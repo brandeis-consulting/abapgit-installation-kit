@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import readline from 'node:readline';
 import {
-  UserError, Repo, openRepo, serializeObject, deserializeObject, tablToDdl, stripCdsComments, WRITTEN,
+  UserError, Repo, openRepo, serializeObject, deserializeObject, tablToDdl, stripCdsComments, nameTooLong, WRITTEN,
 } from './abapgit-files.mjs';
 
 const VERSION = '1.3.0';
@@ -390,7 +390,10 @@ function checkObjects(repo, scope) {
   const problems = []; const missing = [];
   for (const o of scope) {
     const id = `${o.type}:${o.name}`;
-    try { repo.values(o); } catch (e) { problems.push(`${id}: XML: ${e.message}`); continue; }
+    let values;
+    try { values = repo.values(o)?.values; } catch (e) { problems.push(`${id}: XML: ${e.message}`); continue; }
+    const tooLong = nameTooLong(o.type, o.name, values?.DD02V?.TABCLASS);
+    if (tooLong) problems.push(`${id}: ${tooLong}`);
     const suffix = SOURCE_SUFFIX[o.type];
     const f = suffix && o.files.get(suffix);
     if (f) {
