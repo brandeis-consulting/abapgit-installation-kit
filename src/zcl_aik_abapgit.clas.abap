@@ -163,7 +163,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    APPEND lv_line TO ct_messages.` )
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
-      ( `FORM repo_changes USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
+      ( `FORM repo_changes USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string iv_keep TYPE abap_bool` )
       ( `                 CHANGING cv_count TYPE i cv_i18n TYPE i cv_error TYPE string ct_files TYPE string_table` )
       ( `                          ct_local TYPE string_table ct_unread TYPE string_table.` )
       ( `  DATA li_repo    TYPE REF TO zif_abapgit_repo.` )
@@ -195,8 +195,8 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       " lstate D: deleted in the system while the repository stayed registered (e.g. an uninstall
       " that kept authorization objects for roles) - GitHub did not change, the pull restores it
       ( `      LOOP AT lt_results INTO ls_result WHERE rstate IS NOT INITIAL OR lstate = 'D'.` )
-      " an existing package is never changed by the pull (repo_pull): its file is no difference
-      ( `        IF ls_result-obj_type = 'DEVC' AND ls_result-rstate <> 'D'.` )
+      " IV_KEEP: the repository's own package stays as it is (repo_pull): its file is no difference
+      ( `        IF iv_keep = abap_true AND ls_result-obj_type = 'DEVC' AND ls_result-obj_name = iv_package AND ls_result-rstate <> 'D'.` )
       ( `          SELECT SINGLE devclass FROM tdevc INTO lv_known WHERE devclass = ls_result-obj_name.` )
       ( `          IF sy-subrc = 0.` )
       ( `            CONTINUE.` )
@@ -266,7 +266,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
       ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
-      ( `                     iv_takeover TYPE abap_bool` )
+      ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool` )
       ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string.` )
       ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull     TYPE REF TO zif_abapgit_repo_pull.` )
@@ -288,12 +288,13 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      li_repo->refresh( iv_drop_cache = abap_true ).` )
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
-      " a package that exists keeps its text and attributes, whoever created it: abapGit would set the
-      " text of package.devc.xml and reset component, parent and language version. Decision "no" takes it
-      " out of the pull; deletions stay a matter of the go
+      " IV_KEEP: the repository's own package is a root the kit did not create, or the package of a kit
+      " tool - it keeps its text and attributes. Decision "no" takes it out of the pull; the packages
+      " below follow the repository, deletions stay a matter of the go
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item>.` )
       ( `        CLEAR <ls_item>-decision.` )
-      ( `        IF <ls_item>-obj_type <> 'DEVC' OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete` )
+      ( `        IF iv_keep = abap_false OR <ls_item>-obj_type <> 'DEVC' OR <ls_item>-obj_name <> iv_package` )
+      ( `            OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete` )
       ( `            OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add.` )
       ( `          CONTINUE.` )
       ( `        ENDIF.` )
@@ -368,7 +369,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDIF.` )
       ( `ENDFORM.` )
       " what a pull would overwrite: objects changed in the system, same-named objects in other packages
-      ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
+      ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string iv_keep TYPE abap_bool` )
       ( `                   CHANGING ct_items TYPE string_table cv_error TYPE string.` )
       ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
@@ -387,8 +388,9 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      ls_checks = li_pull->checks( ).` )
       " new objects (add) and plain updates of unchanged objects (update) replace nothing
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
-      " existing packages stay as they are (repo_pull)
-      ( `        IF <ls_item>-obj_type = 'DEVC' AND <ls_item>-action <> zif_abapgit_objects=>c_deserialize_action-delete AND <ls_item>-action <> zif_abapgit_objects=>c_deserialize_action-delete_add.` )
+      " the repository's own package stays as it is with IV_KEEP (repo_pull)
+      ( `        IF iv_keep = abap_true AND <ls_item>-obj_type = 'DEVC' AND <ls_item>-obj_name = iv_package` )
+      ( `            AND <ls_item>-action <> zif_abapgit_objects=>c_deserialize_action-delete AND <ls_item>-action <> zif_abapgit_objects=>c_deserialize_action-delete_add.` )
       ( `          SELECT SINGLE devclass FROM tdevc INTO lv_known WHERE devclass = <ls_item>-obj_name.` )
       ( `          IF sy-subrc = 0.` )
       ( `            CONTINUE.` )
@@ -407,7 +409,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        APPEND lv_line TO ct_items.` )
       ( `      ENDLOOP.` )
       ( `      LOOP AT ls_checks-warning_package ASSIGNING <ls_item>.` )
-      ( `        IF <ls_item>-obj_type = 'DEVC'.` )
+      ( `        IF iv_keep = abap_true AND <ls_item>-obj_type = 'DEVC' AND <ls_item>-obj_name = iv_package.` )
       ( `          SELECT SINGLE devclass FROM tdevc INTO lv_known WHERE devclass = <ls_item>-obj_name.` )
       ( `          IF sy-subrc = 0.` )
       ( `            CONTINUE.` )
