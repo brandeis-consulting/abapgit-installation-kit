@@ -9072,6 +9072,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     CHECK lt_progs IS NOT INITIAL.
     SELECT DISTINCT uccheck FROM trdir WHERE name IN @lt_progs INTO TABLE @DATA(lt_versions).
+    " UCCHECK holds the source form: X = Standard ABAP, which SAP does not check at the delete (#188)
+    DELETE lt_versions WHERE uccheck = 'X' OR uccheck = space.
     " typed as the API returns it (a RECEIVING of REF TO OBJECT would not fit), called dynamically
     DATA lo_lang TYPE REF TO object.
     DATA lr_handler TYPE REF TO data.
