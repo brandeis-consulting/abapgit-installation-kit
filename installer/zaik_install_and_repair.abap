@@ -1555,6 +1555,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS not_finished IMPORTING i_finished TYPE abap_bool i_rounds TYPE i it_history TYPE tt_issue.
     "! Real uninstall: a selected repository that is still installed at the end is an error
     METHODS uninstall_left.
+    METHODS uninstall_request.
     "! Package API change (load, lock, flagged attributes, save in P_TRKORR, unlock); returns the error
     "! text or nothing. Robust against a package an earlier step left changed or locked in the buffer
     METHODS package_api_change IMPORTING i_pack TYPE devclass is_data TYPE scompkdtln is_sign TYPE scompksign
@@ -1784,7 +1785,7 @@ CLASS lcl_kit IMPLEMENTATION.
       screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
                          IMPORTING e_exists  = lv_exists
                                    e_objects = lv_objects ).
-      DATA(lv_repo_state) = COND string( WHEN lv_objects > 0 THEN |installed, { lv_objects } object(s)|
+      DATA(lv_repo_state) = COND string( WHEN lv_objects > 0 THEN |{ lv_objects } object(s) in the system|
                                          WHEN lv_exists = abap_true THEN `only empty packages`
                                          ELSE `not installed` ).
       IF p_uninst = abap_true.
@@ -3236,6 +3237,7 @@ CLASS lcl_kit IMPLEMENTATION.
       not_finished( i_finished = lv_finished i_rounds = lv_round it_history = lt_history ).
       IF p_uninst = abap_true.
         uninstall_left( ).
+        uninstall_request( ).
       ENDIF.
     ENDIF.
     " after a pull or purge: the gateway hub still has the old service groups in its cache (apps
@@ -3791,6 +3793,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                                THEN `installed - stays as it is, not updated`
                                                                              WHEN lv_installed = abap_true
                                                                                THEN `installed - stays installed`
+                                                                             WHEN package_exists( ls_repo-package ) = abap_true
+                                                                               THEN `not installed - leftovers without abapGit registration`
                                                                              ELSE `not installed` ) }|
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
@@ -9418,7 +9422,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     r = |{ lines( lt_found ) } object(s) locked in open request { concat_lines_of( table = lt_requests sep = `, ` ) } | &&
         |({ lv_list }{ COND string( WHEN lines( lt_found ) > 5 THEN `, ...` ) }): CTS records an object | &&
-        |in one request only. Enter that request as P_TRKORR, or release it (SE09), and run again|.
+        |in one request only. Release request { concat_lines_of( table = lt_requests sep = `, ` ) } (SE09; e.g. left open | &&
+        |by an uninstall) or enter it as P_TRKORR, then run again|.
   ENDMETHOD.
 
 
@@ -12956,6 +12961,44 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     lo_package->set_changeable( EXPORTING i_changeable = abap_false EXCEPTIONS OTHERS = 1 ).
+  ENDMETHOD.
+
+
+  METHOD uninstall_request.
+    " the uninstall's own request: open, it blocks the next installation (its deletions are locked
+    " there); entries CTS cannot resolve stop its release
+    CHECK p_trkorr IS NOT INITIAL.
+    DATA lr_parts TYPE RANGE OF trkorr.
+    SELECT 'I' AS sign, 'EQ' AS option, trkorr AS low FROM e070
+      WHERE ( trkorr = @p_trkorr OR strkorr = @p_trkorr ) AND trstatus IN ('D','L')
+      INTO CORRESPONDING FIELDS OF TABLE @lr_parts.
+    CHECK lr_parts IS NOT INITIAL.
+    SELECT DISTINCT object, obj_name FROM e071
+      WHERE trkorr IN @lr_parts AND pgmid = 'R3TR'
+      INTO TABLE @DATA(lt_entries).
+    CHECK lt_entries IS NOT INITIAL.
+    DATA lt_stop TYPE string_table.
+    LOOP AT lt_entries INTO DATA(ls_entry).
+      IF ls_entry-object = 'APIS'.
+        " release state of an object: without directory entry the release fails
+        IF tadir_exists( i_object = 'APIS' i_name = CONV #( ls_entry-obj_name ) ) = abap_false.
+          APPEND |APIS\|{ ls_entry-obj_name } (no directory entry)\|| TO lt_stop.
+        ENDIF.
+      ELSE.
+        SELECT COUNT(*) FROM dwinactiv
+          WHERE object = @ls_entry-object AND obj_name = @ls_entry-obj_name
+          INTO @DATA(lv_inactive).
+        IF lv_inactive > 0.
+          APPEND |{ ls_entry-object }\|{ ls_entry-obj_name } (inactive version)\|| TO lt_stop.
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+    add( i_prio = 1 i_kind = c_uninst i_category = 'UNINST_REQUEST' i_object = 'CORR' i_name = CONV #( p_trkorr )
+         i_warn = xsdbool( lt_stop IS NOT INITIAL )
+         i_info = |Release request { p_trkorr } (SE09) when the uninstall is complete: while it is open, a new installation | &&
+                  |with another request is blocked| &&
+                  COND string( WHEN lt_stop IS NOT INITIAL
+                               THEN |. { lines( lt_stop ) } entr(y/ies) can stop the release: { content_names( lt_stop ) }| ) ).
   ENDMETHOD.
 
 
