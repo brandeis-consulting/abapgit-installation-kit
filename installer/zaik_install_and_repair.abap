@@ -257,6 +257,8 @@
 *&                stops before any change (test run: names it); direct
 *&                table steps need S_TABU_DIS 02 for the tables' groups
 *&                (TADIR STRW, others &NC&) as well
+*&  REPO_TWICE    abapGit has the same repository for another package as
+*&                well: warning only
 *&  REPO_FOREIGN  the repository's package is held in abapGit for another
 *&                repository (other URL or owner, offline ZIP): skipped,
 *&                never registered twice, pulled or deleted. An error that
@@ -1501,6 +1503,11 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS activate_inactive IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     " uninstallation (P_UNINST): reverse catalog order, content -> packages -> abapGit registration
     METHODS detect_uninstall.
+    "! the abapGit error looks like a missing login (HTTP 401, 403, 404): only then a private repository
+    "! is a likely cause
+    METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    "! other packages the same repository is registered for in abapGit, as text; empty = none
+    METHODS repo_elsewhere IMPORTING is_repo TYPE ty_repo RETURNING VALUE(r) TYPE string.
     METHODS repo_registered IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
     "! Repository package of the descriptor that abapGit holds for another repository (another URL,
     "! or an offline repository): the reason, empty when the package is the project's or free
@@ -1531,6 +1538,7 @@ CLASS lcl_kit DEFINITION FINAL.
                                  i_keep_root TYPE abap_bool DEFAULT abap_false
                        EXPORTING et_own     TYPE string_table
                                  e_foreign  TYPE abap_bool
+                                 e_way_out  TYPE string    " what to release or enter, for UNINST_LOCKED
                        RETURNING VALUE(r)   TYPE string.
     "! UNINST_COLLECT: merge an own open request into P_TRKORR (SE09 API)
     METHODS merge_own_request IMPORTING i_request TYPE sobj_name i_test TYPE abap_bool
@@ -3832,7 +3840,8 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD plan_word.
     " the state of a plan row in neutral words: there as wanted, or what the run does
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
-                WHEN i_exists = abap_false AND i_want = abap_true  THEN |to be { i_verb }|
+                WHEN i_exists = abap_false AND i_want = abap_true AND p_uninst = abap_false THEN |to be { i_verb }|
+                WHEN i_exists = abap_false AND i_want = abap_true  THEN `not there`   " stays, an uninstall creates nothing
                 WHEN i_exists = abap_true AND i_want = abap_false  THEN `to be removed`
                 WHEN p_uninst = abap_true                          THEN `gone`
                 ELSE `not there` ).
@@ -3885,6 +3894,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                                THEN `installed - stays installed`
                                                                              WHEN package_exists( ls_repo-package ) = abap_true
                                                                                THEN `not installed - leftovers without abapGit registration`
+                                                                             WHEN repo_elsewhere( ls_repo ) IS NOT INITIAL
+                                                                               THEN |not installed in { ls_repo-package }, but registered in abapGit for { repo_elsewhere( ls_repo ) }|
                                                                              ELSE `not installed` ) }|
                                           ELSE plan_word( i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
@@ -3905,7 +3916,8 @@ CLASS lcl_kit IMPLEMENTATION.
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
                              plan_word( i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
-      IF lv_cat_exists <> lv_cat_want.
+      " an uninstall of a part keeps the catalog: missing is nothing it would delete
+      IF lv_cat_exists <> lv_cat_want AND ( lv_want = abap_true OR lv_cat_exists = abap_true ).
         APPEND |catalog { ls_catalog-id }| TO lt_what.
       ENDIF.
       CLEAR lv_catalog.
@@ -3949,7 +3961,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                              i_verb = `deployed` ) }, { lv_su24_text }|
                         explain = |{ ls_app-ui5_app_id }: BSP { ls_app-bsp }, { ls_app-semantic_object }-| &&
                                   |{ ls_app-action } in catalog { ls_app-catalog }, SU24 { lv_objects }| ) TO lt_plan.
-        IF lv_app_exists <> lv_obj_want.
+        IF lv_app_exists <> lv_obj_want AND ( lv_want = abap_true OR lv_app_exists = abap_true ).
           APPEND |launchpad app "{ ls_text-title }"| TO lt_what.
         ENDIF.
         CLEAR lv_app.
@@ -4492,6 +4504,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `names its entry repository, its descriptor says uninstallable false, the user lacks ` &&
                                  `S_DEVELOP for its root package, or only a part of this project is uninstalled - the ` &&
                                  `row text names the reason.`
+      WHEN 'REPO_TWICE'     THEN `Warning: abapGit has the same repository for another package than the project uses, for ` &&
+                                 `example from an installation by hand. An object lies in one package only, so both ` &&
+                                 `registrations claim the same objects. Decide which one stays and uninstall or remove the ` &&
+                                 `other in abapGit. Nothing changed by the kit.`
       WHEN 'REPO_FOREIGN'   THEN `Warning: abapGit holds the repository's package for another repository (another URL, or ` &&
                                  `an offline ZIP import) - e.g. SAP demo content installed before. The kit leaves it as ` &&
                                  `it is: no pull, no second registration, no move, no deletion; an uninstall keeps it. ` &&
@@ -4591,7 +4607,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_LOCKED'  THEN `Error - the uninstall did nothing at all (no repository of the project): objects of it are ` &&
                                  `locked in an open request of another user (or in one of yours while P_TRKORR is ` &&
                                  `empty), and CTS would refuse to record their deletion in P_TRKORR: CTS records an ` &&
-                                 `object in one request only. Release that request in SE09, or enter a request as ` &&
+                                 `object in one request only. Are the objects in several requests, entering one of them is not ` &&
+                                 `enough: release all but one. Release that request in SE09, or enter a request as ` &&
                                  `P_TRKORR (your own requests are then merged into it, UNINST_COLLECT), then start the uninstall again. ` &&
                                  `Duplicate entries in a request block the merge: sort and compress it first (SE09, ` &&
                                  `Utilities). The repositories it uses wait for it. Changes nothing.`
@@ -8950,6 +8967,16 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
+    " the same repository registered for another package too, selected or not (e.g. an earlier
+    " installation by hand): its objects may lie there - said, never repaired
+    LOOP AT repo_catalog( ) INTO DATA(ls_twice).
+      DATA(lv_elsewhere) = repo_elsewhere( ls_twice ).
+      CHECK lv_elsewhere IS NOT INITIAL.
+      add( i_prio = 2 i_kind = c_install i_category = 'REPO_TWICE' i_object = 'DEVC' i_name = CONV #( ls_twice-package )
+           i_warn = abap_true
+           i_info = |{ ls_twice-name }: abapGit has this repository for package { lv_elsewhere } as well, not only for | &&
+                    |{ ls_twice-package } of the project. Objects may lie there: uninstall or remove that registration in abapGit| ).
+    ENDLOOP.
     " in installation order: a repository that depends on a later one in the descriptor waits for it
     " (a project listed Tools before Core)
     LOOP AT repo_install_order( ) INTO DATA(ls_repo) WHERE selected = abap_true.
@@ -9107,7 +9134,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                 CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread.
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL
+             i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
                                                                 THEN ` - private repository? SM59 destination with a ` &&
                                                                      `GitHub token in P_GITDST (F1)` ) }| ).
         APPEND ls_repo-name TO lt_open.
@@ -10690,6 +10717,7 @@ CLASS lcl_kit IMPLEMENTATION.
       tree_locks( EXPORTING i_package = ls_check-package
                   IMPORTING et_own    = lt_own
                             e_foreign = lv_foreign
+                            e_way_out = DATA(lv_way_out)
                   RECEIVING r         = lv_locks ).
       IF lv_locks IS NOT INITIAL AND lv_foreign = abap_false AND p_trkorr IS NOT INITIAL.
         LOOP AT lt_own INTO DATA(lv_own).
@@ -10703,7 +10731,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF lv_locks IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
-             i_info = |{ ls_check-name }: { lv_locks } - release it in SE09 or enter it as request| ).
+             i_info = |{ ls_check-name }: { lv_locks } - { lv_way_out }| ).
         lv_blocked = abap_true.
       ENDIF.
       " packages that record into another route than P_TRKORR: CTS refuses every deletion
@@ -10742,8 +10770,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDLOOP.
       DATA lt_root_own     TYPE string_table.
       DATA lv_root_foreign TYPE abap_bool.
+      DATA lv_root_way_out TYPE string.
       DATA(lv_root_locks) = tree_locks( EXPORTING i_package = p_all it_skip = lr_repo_trees i_keep_root = abap_true
-                                        IMPORTING et_own = lt_root_own e_foreign = lv_root_foreign ).
+                                        IMPORTING et_own = lt_root_own e_foreign = lv_root_foreign
+                                                  e_way_out = lv_root_way_out ).
       IF lv_root_locks IS NOT INITIAL AND lv_root_foreign = abap_false AND p_trkorr IS NOT INITIAL.
         LOOP AT lt_root_own INTO DATA(lv_root_own).
           CHECK NOT line_exists( mt_issues[ category = 'UNINST_COLLECT' obj_name = lv_root_own ] ).
@@ -10756,8 +10786,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF lv_root_locks IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOCKED' i_object = 'DEVC' i_name = CONV #( p_all )
              i_error = abap_true
-             i_info = |Root tree (Fiori and authorization content): { lv_root_locks } - release it in SE09 or | &&
-                      |enter it as request| ).
+             i_info = |Root tree (Fiori and authorization content): { lv_root_locks } - { lv_root_way_out }| ).
         lv_blocked = abap_true.
       ENDIF.
     ENDIF.
@@ -11540,6 +11569,22 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD login_error.
+    r = xsdbool( matches( val = to_lower( i_error ) pcre = `(?s).*(\b40[134]\b|unauthori[sz]ed|credential|password).*` ) ).
+  ENDMETHOD.
+
+
+  METHOD repo_elsewhere.
+    DATA lt_packages TYPE string_table.
+    DATA(lv_pool) = git_pool( ).
+    CHECK lv_pool IS NOT INITIAL AND is_repo-url IS NOT INITIAL.
+    DATA(lv_url) = git_url( is_repo-url ).
+    DATA(lv_package) = CONV devclass( is_repo-package ).
+    PERFORM repo_url_packages IN PROGRAM (lv_pool) USING lv_url lv_package CHANGING lt_packages.
+    r = concat_lines_of( table = lt_packages sep = `, ` ).
+  ENDMETHOD.
+
+
   METHOD repo_registered.
     DATA lv_found  TYPE abap_bool.
     DATA lv_url    TYPE string.
@@ -11973,7 +12018,9 @@ CLASS lcl_kit IMPLEMENTATION.
              request TYPE trkorr,
              owner   TYPE tr_as4user,
              count   TYPE i,
+             names   TYPE string,     " the first objects
            END OF ty_req.
+    DATA lv_here TYPE i.               " objects of the tree P_TRKORR itself holds
     DATA lt_keys TYPE STANDARD TABLE OF ty_key WITH EMPTY KEY.
     DATA lt_req  TYPE SORTED TABLE OF ty_req WITH UNIQUE KEY request.
     DATA lr_tree TYPE RANGE OF devclass.
@@ -12010,7 +12057,10 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK sy-subrc = 0.
       CHECK line_exists( lt_key_set[ object = ls_lock-object obj_name = substring( val = lv_lokey len = lv_lolen ) ] ).
       DATA(lv_request) = COND trkorr( WHEN ls_lock-strkorr IS NOT INITIAL THEN ls_lock-strkorr ELSE ls_lock-trkorr ).
-      CHECK lv_request <> p_trkorr.
+      IF lv_request = p_trkorr.
+        lv_here += 1.
+        CONTINUE.
+      ENDIF.
       READ TABLE lt_req ASSIGNING FIELD-SYMBOL(<ls_req>) WITH KEY request = lv_request.
       IF sy-subrc <> 0.
         INSERT VALUE #( request = lv_request
@@ -12018,8 +12068,24 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE ls_lock-as4user ) ) INTO TABLE lt_req ASSIGNING <ls_req>.
       ENDIF.
       <ls_req>-count += 1.
+      IF <ls_req>-count <= 3.
+        <ls_req>-names = |{ <ls_req>-names }{ COND string( WHEN <ls_req>-count > 1 THEN `, ` ) }| &&
+                         |{ ls_lock-object } { substring( val = lv_lokey len = lv_lolen ) }|.
+      ELSEIF <ls_req>-count = 4.
+        <ls_req>-names = |{ <ls_req>-names }, ...|.
+      ENDIF.
     ENDLOOP.
-    CLEAR: et_own, e_foreign.
+    CLEAR: et_own, e_foreign, e_way_out.
+    " objects of the project in more than one request: whichever is entered, the others block
+    IF lines( lt_req ) > 1.
+      e_way_out = |the project's objects are in { lines( lt_req ) } other requests, entering one of them is not enough: | &&
+                  |release all but one in SE09 and enter that one|.
+    ELSEIF lt_req IS NOT INITIAL AND lv_here > 0.
+      e_way_out = |release { lt_req[ 1 ]-request } in SE09 and keep { p_trkorr } (it holds { lv_here } object(s) of the project; | &&
+                  |with { lt_req[ 1 ]-request } entered instead, { p_trkorr } would block)|.
+    ELSEIF lt_req IS NOT INITIAL.
+      e_way_out = |release { lt_req[ 1 ]-request } in SE09 or enter it as request|.
+    ENDIF.
     LOOP AT lt_req INTO DATA(ls_own).
       IF ls_own-owner = sy-uname.
         APPEND CONV string( ls_own-request ) TO et_own.
@@ -12049,7 +12115,7 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       r = |{ r }{ COND string( WHEN r IS NOT INITIAL THEN `; ` ) }{ ls_req-count } object(s) locked in open | &&
-          |request { ls_req-request } ({ ls_req-owner })| &&
+          |request { ls_req-request } ({ ls_req-owner }): { ls_req-names }| &&
           COND string( WHEN ls_req-owner = sy-uname AND p_trkorr IS INITIAL
                        THEN | - your own request: enter it in P_TRKORR|
                        WHEN ls_req-owner = sy-uname
