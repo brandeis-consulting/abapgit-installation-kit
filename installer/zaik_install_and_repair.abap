@@ -1021,6 +1021,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA ms_content       TYPE ty_content.
     DATA mv_content_read  TYPE abap_bool.
     DATA mv_content_error TYPE string.
+    " the app deployer skipped the chosen step Basis (NO_AUTH): role and business catalog not checked
+    DATA mv_basis_skipped TYPE abap_bool.
     DATA mv_content_sources TYPE string.
     " deployment data of the whole installation, read once per run (before anything is deleted)
     DATA mt_descriptors    TYPE STANDARD TABLE OF ty_c_object WITH EMPTY KEY.
@@ -3461,6 +3463,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_unfinished) = abap_false.    " NOT_FINISHED: the run did not reach its goal
     DATA(lv_blocked) = abap_false.    " a blocker (priority 0) stopped the run
     DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
+    DATA lt_skipped TYPE string_table.    " chosen steps that did not run (NO_AUTH): never "done"
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_first) = ``.    " the first red row: the summary names it
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
@@ -3494,6 +3497,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF is_restart( ls_issue ) = abap_true.
         lv_open += 1.
         lv_restart = ls_issue-info.
+      ELSEIF ls_issue-category = 'NO_AUTH'.
+        lv_open += 1.
+        APPEND ls_issue-info TO lt_skipped.
       ELSEIF ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok.
         lv_error += 1.
         lv_blocked = abap_true.
@@ -3570,6 +3576,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                 THEN |{ lv_go } CRITICAL step(s) wait for your go - click in the column Action (click) | &&
                                      |or run again with "Run all steps"| &&
                                      COND string( WHEN lv_open > 0 THEN |; { lv_open } more open| )
+                              WHEN lt_skipped IS NOT INITIAL
+                                THEN |not everything done: { concat_lines_of( table = lt_skipped sep = `; ` ) }| &&
+                                     | - let a user with these authorizations run the step|
                               WHEN lv_open > 0
                                 THEN |{ lv_open } step(s) open|
                               " warnings: done, but not "all fine"
@@ -3675,6 +3684,10 @@ CLASS lcl_kit IMPLEMENTATION.
       r = |Workbench request: none needed (packages of { p_all } record no changes)|.
     ENDIF.
     CHECK p_lpdev = abap_false AND p_role IS NOT INITIAL.
+    IF mv_basis_skipped = abap_true.
+      r = |{ r }; step Basis skipped (NO_AUTH): role { p_role } not created or changed|.
+      RETURN.
+    ENDIF.
     SELECT SINGLE cccoractiv FROM t000 WHERE mandt = @sy-mandt INTO @DATA(lv_recording).
     IF p_rltrk IS NOT INITIAL.
       " a request on the screen (entered or kept from earlier in the session) - not required when the
@@ -4703,7 +4716,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `authorizations of that user, only in this client. Reversible: uninstall or SU01/PFCG.`
       WHEN 'USER_WAITING'   THEN `Hint only (app deployer, P_LPUSR): the role does not exist yet - it is created by ` &&
                                  `ROLE_UPDATE, then run again.`
-      WHEN 'NO_AUTH'        THEN `Hint only (app deployer): the user running the kit lacks authorizations that SAP's APIs of ` &&
+      WHEN 'NO_AUTH'        THEN `App deployer: a chosen step did not run, so the run is not complete. The user running the kit lacks authorizations that SAP's APIs of ` &&
                                  `one deployer step check (named in the row) - the step is skipped. Ask the role administration for them ` &&
                                  `or let it run the step (with the deployer on its own or the kit).`
       WHEN 'CAT_MISSING'    THEN `Hint only (app deployer): the technical catalog does not exist and its option "create if ` &&
@@ -5550,7 +5563,11 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_error IS NOT INITIAL.
       RETURN.   " deployer missing: KIT_UPDATE first, the next round checks the content
     ENDIF.
+    mv_basis_skipped = abap_false.
     LOOP AT lt_rows INTO DATA(ls_row).
+      IF ls_row-category = 'NO_AUTH' AND ls_row-step = 'BAS'.
+        mv_basis_skipped = abap_true.
+      ENDIF.
       IF ls_row-category = 'CONTENT_ERROR'.
         CHECK mv_content_error IS INITIAL.   " the kit's own check said it already
         add( i_kind = c_install i_category = 'CONTENT_ERROR' i_object = ls_row-object i_name = ls_row-obj_name
