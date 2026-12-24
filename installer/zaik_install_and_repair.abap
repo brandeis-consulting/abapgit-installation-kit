@@ -6947,6 +6947,26 @@ CLASS lcl_kit IMPLEMENTATION.
            i_action = |Create ({ COND string( WHEN is_standard( ls_exp-devclass ) = abap_true
                                               THEN `Standard ABAP` ELSE `ABAP Cloud` ) })| ).
     ENDLOOP.
+    " subpackages the descriptor does not name: their parent comes from the folders of the repository.
+    " One below another package (e.g. an old root) is outside the project's tree - its apps, SU24
+    " values and job catalogs would be missing from the plan without a word
+    DATA(lt_desc_packs) = expected_packages( ).
+    LOOP AT repo_texts( ) INTO DATA(ls_folder) WHERE parentcl IS NOT INITIAL.
+      CHECK NOT line_exists( lt_desc_packs[ devclass = ls_folder-devclass ] ).
+      CHECK lr_skip IS INITIAL OR ( ls_folder-repo NOT IN lr_skip AND ls_folder-devclass NOT IN lr_skip ).
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @ls_folder-devclass INTO @DATA(lv_folder_parent).
+      CHECK sy-subrc = 0 AND lv_folder_parent <> ls_folder-parentcl.
+      CHECK package_exists( ls_folder-parentcl ) = abap_true.
+      CHECK repo_foreign( ls_folder-repo ) IS INITIAL AND repo_foreign( ls_folder-devclass ) IS INITIAL
+        AND foreign_namespace( ls_folder-devclass ) IS INITIAL.
+      add( i_prio = 1 i_kind = c_struct i_category = COND ty_category( WHEN lv_folder_parent IS INITIAL THEN 'PKG_PARENT'
+                                                              ELSE 'PKG_REPARENT' )
+           i_object = 'DEVC' i_name = CONV #( ls_folder-devclass ) i_devclass = ls_folder-parentcl
+           i_info = |Package { ls_folder-devclass } is { COND string( WHEN lv_folder_parent IS INITIAL THEN `without parent`
+                                                                     ELSE |below { lv_folder_parent }| ) }, | &&
+                    |its repository has it below { ls_folder-parentcl } - its content is missing from the plan until then|
+           i_action = |Move below { ls_folder-parentcl } (package API)| ).
+    ENDLOOP.
   ENDMETHOD.
 
 
