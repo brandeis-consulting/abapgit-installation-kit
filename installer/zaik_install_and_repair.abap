@@ -4556,8 +4556,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
-                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the list ` &&
-                                 `first. Reversible only from version management or by restoring the objects.`
+                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the whole ` &&
+                                 `list first (double-click the row). Reversible only from version management or by restoring the objects.`
       WHEN 'REPO_DIFFSTAYS' THEN `Warning: the repository was pulled in this run, but the same files still differ from ` &&
                                  `GitHub - abapGit writes them differently from the files in Git (for example a final ` &&
                                  `line break or an attribute the system sets). Another pull would change nothing, so the ` &&
@@ -8694,9 +8694,19 @@ CLASS lcl_kit IMPLEMENTATION.
         PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
                                                    CHANGING lt_takeover lv_take_error.
         IF lt_takeover IS NOT INITIAL.
+          SORT lt_takeover BY table_line.    " delete, move, overwrite
+          DATA(lv_take_del) = REDUCE i( INIT n = 0 FOR lv_t IN lt_takeover WHERE ( table_line CP 'delete *' ) NEXT n = n + 1 ).
+          DATA(lv_take_mov) = REDUCE i( INIT n = 0 FOR lv_t IN lt_takeover WHERE ( table_line CP 'move *' ) NEXT n = n + 1 ).
+          DATA(lv_take_ovw) = lines( lt_takeover ) - lv_take_del - lv_take_mov.
+          " the whole list before the go: one detail row per object (double-click, run log)
+          LOOP AT lt_takeover INTO DATA(lv_take_line).
+            add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+                 i_info = |takeover: { lv_take_line }| ).
+          ENDLOOP.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_TAKEOVER' i_object = 'DEVC' i_name = lv_name
                i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }); the pull would | &&
-                        |overwrite or delete { lines( lt_takeover ) } object(s): { file_list( lt_takeover ) }|
+                        |delete { lv_take_del }, move { lv_take_mov }, overwrite { lv_take_ovw } object(s) - all of them in the | &&
+                        |details (double-click): { file_list( lt_takeover ) }|
                i_action = 'Pull and overwrite' ).
         ELSE.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
@@ -12566,11 +12576,14 @@ CLASS lcl_kit IMPLEMENTATION.
                          ELSE                    `Summary of the run` ).
       DATA(lv_messages) = ``.
       " details of a summary row: abapGit messages (PULL_LOG, UNINST_LOG) or the files that still
-      " differ after a pull (REPO_DIFFSTAYS) - told apart by the text the kit writes for the latter
-      IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'.
+      " differ after a pull (REPO_DIFFSTAYS) or the objects a pull would replace (REPO_TAKEOVER) - told
+      " apart by the text the kit writes for the latter two
+      IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'
+         OR ls_issue-category = 'REPO_TAKEOVER'.
         LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
           CHECK xsdbool( ls_detail-info CP 'differs after the pull: *' )
               = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
+          CHECK xsdbool( ls_detail-info CP 'takeover: *' ) = xsdbool( ls_issue-category = 'REPO_TAKEOVER' ).
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
         ENDLOOP.
       ENDIF.
@@ -12597,7 +12610,9 @@ CLASS lcl_kit IMPLEMENTATION.
                 |, priority { ls_issue-prio }</td></tr>| &&
                 COND string( WHEN lv_messages IS NOT INITIAL
                   THEN |<tr><td valign="top"><b>{ COND string( WHEN ls_issue-category = 'REPO_DIFFSTAYS'
-                                                              THEN `Files that still differ` ELSE `abapGit messages` ) }</b></td>| &&
+                                                              THEN `Files that still differ`
+                                                              WHEN ls_issue-category = 'REPO_TAKEOVER'
+                                                              THEN `Objects the pull replaces` ELSE `abapGit messages` ) }</b></td>| &&
                        |<td><ul>{ lv_messages }</ul></td></tr>| ) &&
                 |</table>|.
     ENDIF.
