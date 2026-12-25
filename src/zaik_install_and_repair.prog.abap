@@ -1360,9 +1360,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS set_package_text IMPORTING i_name   TYPE sobj_name
                                        i_test   TYPE abap_bool
                              RETURNING VALUE(r) TYPE string.
-    METHODS set_package_text IMPORTING i_name   TYPE sobj_name
-                                       i_test   TYPE abap_bool
-                             RETURNING VALUE(r) TYPE string.
     "! a root package (P_ALL, or a top package without parent) the kit did not create: its short text and
     "! attributes stay as they are
     METHODS keep_package IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
