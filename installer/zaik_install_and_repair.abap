@@ -4814,7 +4814,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (SAP report ` &&
                                  `/IWFND/R_MED_CACHE_CLEANUP, like transaction /IWFND/CACHE_CLEANUP) and recalculates the ` &&
                                  `UI5 app index of the apps (/UI5/APP_INDEX_CALCULATE). Otherwise the hub may still know the ` &&
-                                 `old service groups and the apps fail with "Failed to load UI5 component". The cleanup is system-wide (all ` &&
+                                 `old service groups and the apps fail with "Failed to load UI5 component", and browsers keep the old ` &&
+                                 `version of an updated app. The cleanup is system-wide (all ` &&
                                  `models of all services; the hub rebuilds them on the next call, the first calls are slower). No objects ` &&
                                  `change, nothing to transport; in follow-on systems do the same after the import.`
       WHEN 'LP_BROKEN_REF'  THEN `Hint only: business catalogs (role administration) reference tiles ` &&
@@ -6582,19 +6583,35 @@ CLASS lcl_kit IMPLEMENTATION.
           r = fail( |ERROR gateway cache: { exception_text( lx_gw ) }| ).
       ENDTRY.
     ENDIF.
+    DATA lv_start TYPE timestamp. " full seconds like UPDATED_ON
     DATA(lv_apps) = 0.
     LOOP AT content( )-apps INTO DATA(ls_app) WHERE bsp IS NOT INITIAL.
       DATA(lv_bsp) = to_upper( ls_app-bsp ).
       SELECT SINGLE @abap_true FROM o2appl WHERE applname = @lv_bsp INTO @DATA(lv_bsp_exists).
       CHECK sy-subrc = 0.
       TRY.
-          SUBMIT /ui5/app_index_calculate WITH p_repo = lv_bsp EXPORTING LIST TO MEMORY AND RETURN.
+          " P_ALL is hidden and preset with X: P_REPO would be ignored and only index entries older than
+          " 24 hours calculated - an updated app kept its cache token, the browser the old files
+          GET TIME STAMP FIELD lv_start.
+          SUBMIT /ui5/app_index_calculate WITH p_all = abap_false WITH p_repo = lv_bsp
+            EXPORTING LIST TO MEMORY AND RETURN.
           CALL FUNCTION 'LIST_FREE_MEMORY'.
-          lv_apps += 1.
+          " the report raises nothing (missing authorization, upgrade running): the index entry tells
+          SELECT SINGLE updated_on, ui5_rep_error FROM /ui5/appidx WHERE bsp_appl_name = @lv_bsp
+            INTO @DATA(ls_index).
+          IF sy-subrc <> 0 OR ls_index-updated_on < lv_start.
+            r = fail( |{ r } / ERROR app index { lv_bsp } not recalculated, browsers keep the old version of the app: | &&
+                      |run /UI5/APP_INDEX_CALCULATE for this repository (authorization S_SUISUPRT or S_DEVELOP, activity 02)| ).
+          ELSEIF ls_index-ui5_rep_error = abap_true.
+            r = fail( |{ r } / ERROR app index { lv_bsp } recalculated with errors: | &&
+                      |run /UI5/APP_INDEX_CALCULATE for this repository, its log names them| ).
+          ELSE.
+            lv_apps += 1.
+          ENDIF.
         CATCH cx_root INTO DATA(lx_idx).
           r = fail( |{ r } / ERROR app index { lv_bsp }: { exception_text( lx_idx ) }| ).
       ENDTRY.
-      CLEAR lv_bsp_exists.
+      CLEAR: lv_bsp_exists, ls_index.
     ENDLOOP.
     r = |{ r } / UI5 app index of { lv_apps } app(s) recalculated (/UI5/APP_INDEX_CALCULATE)|.
   ENDMETHOD.
