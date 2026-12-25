@@ -236,7 +236,10 @@
 *&                objects from other packages (then REPO_TAKEOVER)
 *&  REPO_TAKEOVER the pull would overwrite objects changed in the system
 *&                or move same-named objects from other packages into
-*&                the project (listed): CRITICAL, only with a go
+*&                the project (listed): CRITICAL, only with a go; an object
+*&                that misses a file on GitHub is updated in place
+*&  REPO_DATALOSS a table loses a field or gets a type that does not hold
+*&                its values: hint, the table stays out of the pull
 *&  REPO_WAITING  the step waits for an earlier step (hint)
 *&  REPO_ERROR    abapGit error, e.g. private repository (SM59 destination
 *&                with a GitHub token in P_GITDST, see GIT_DEST)
@@ -3642,6 +3645,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF ls_issue-category = 'REPO_OLDSRC'.
         lv_open += 1.
         APPEND |sources in { ls_issue-obj_name } still differ after the pull - see REPO_OLDSRC| TO lt_skipped.
+      ELSEIF ls_issue-category = 'REPO_DATALOSS'.
+        lv_open += 1.
+        APPEND |tables in { ls_issue-obj_name } not pulled, the change can lose data - see REPO_DATALOSS| TO lt_skipped.
       ELSEIF ls_issue-category = 'G4BA_NOPUBL' AND ls_issue-status = c_warn.
         " an app of the project without a published service gets no data
         lv_open += 1.
@@ -4725,8 +4731,15 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
-                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. Check the whole ` &&
+                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that misses a file on ` &&
+                                 `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. Check the whole ` &&
                                  `list first (double-click the row). Reversible only from version management or by restoring the objects.`
+      WHEN 'REPO_DATALOSS'  THEN `Warning: GitHub removes a field of these tables or gives it a type that does not hold ` &&
+                                 `every old value, so a pull could lose data. The kit leaves these tables as they are and ` &&
+                                 `pulls the rest; programs that need the new fields may not work until then. What to do: ` &&
+                                 `save the data you need, then pull only these tables in abapGit yourself and confirm the ` &&
+                                 `data loss there - or have the field restored on GitHub. Another data element of the same type ` &&
+                                 `is pulled without this warning. Nothing changed by the kit.`
       WHEN 'REPO_UNREAD'    THEN `Warning: abapGit reported errors while it read these objects from the system, so they look ` &&
                                  `missing or changed. Typical causes: a lost database connection, an object with errors. Run ` &&
                                  `the test again; if the row stays, check the objects. Nothing changed.`
@@ -6490,7 +6503,8 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     DATA lt_errors TYPE string_table.
-    LOOP AT lt_messages INTO DATA(lv_message) WHERE table_line CP 'E *' OR table_line CP 'A *'.
+    LOOP AT lt_messages INTO DATA(lv_message) WHERE table_line CP 'E *' OR table_line CP 'A *'
+                                                 OR table_line CS 'skipped: data loss'.
       APPEND lv_message TO lt_errors.
     ENDLOOP.
     DATA(lv_errors) = lines( lt_errors ).
@@ -9200,6 +9214,37 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name }: abapGit could not read { lines( lt_unread ) } object(s), the comparison is not | &&
                       |reliable - run the test again before you pull: { file_list( lt_unread ) }| ).
       ENDIF.
+      " tables whose change can lose data: named here, left out of the pull and of its reasons
+      DATA(lt_held_names) = VALUE string_table( ).
+      LOOP AT lt_files TRANSPORTING NO FIELDS WHERE table_line CP '*.tabl.xml'.
+        EXIT.
+      ENDLOOP.
+      IF sy-subrc = 0.
+        DATA(lt_held_files) = VALUE string_table( ).
+        DATA(lt_held_texts) = VALUE string_table( ).
+        PERFORM repo_tables_held IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
+                                                      CHANGING lt_held_names lt_held_files lt_held_texts lv_error.
+        IF lv_error IS NOT INITIAL.
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
+               i_info = |{ ls_repo-name }: { lv_error }| ).
+          APPEND ls_repo-name TO lt_open.
+          CONTINUE.
+        ENDIF.
+        LOOP AT lt_held_files INTO DATA(lv_held_file).
+          DELETE lt_files WHERE table_line = lv_held_file.
+          IF sy-subrc = 0.
+            lv_count -= 1.
+          ENDIF.
+        ENDLOOP.
+        IF lt_held_texts IS NOT INITIAL.
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_DATALOSS' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+               i_info = |{ ls_repo-name }: { lines( lt_held_texts ) } table(s) not pulled, the change can lose data: { file_list( lt_held_texts ) }| ).
+          LOOP AT lt_held_texts INTO DATA(lv_held_text).
+            add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+                 i_info = |table not pulled: { lv_held_text }| ).
+          ENDLOOP.
+        ENDIF.
+      ENDIF.
       " pulled in this run and the same files still differ: abapGit writes them differently from the
       " files in Git (e.g. a final line break) - another pull changes nothing; a warning, the run goes on
       DATA(lv_diff_sig) = concat_lines_of( table = lt_files sep = `,` ).
@@ -9254,6 +9299,11 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_take_error) = ``.
         PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep
                                                    CHANGING lt_takeover lv_take_error.
+        " a table that stays out of the pull is not overwritten
+        LOOP AT lt_held_names INTO DATA(lv_held_name).
+          DATA(lv_held_line) = |overwrite TABL { lv_held_name } *|.
+          DELETE lt_takeover WHERE table_line CP lv_held_line.
+        ENDLOOP.
         " an unread object looks new: the pull would overwrite it without a word - a go first
         IF lv_count > 0 AND lt_unread IS NOT INITIAL.
           LOOP AT lt_unread INTO DATA(lv_unread).
@@ -9993,12 +10043,12 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_error IS INITIAL.
       repo_syntax( ls_repo-package ).
     ENDIF.
-    " a complete pull only (no error, nothing skipped for data loss, no package without recording):
+    " a complete pull only (no error, no package without recording). Tables left out for data loss have
+    " their own row (REPO_DATALOSS) and do not count as differing files:
     " the same files differing after it are abapGit's serialization (REPO_DIFFSTAYS), not a failed import
     IF lv_error IS INITIAL AND lv_errors = 0 AND lt_rec IS INITIAL.
       DATA(lv_complete) = abap_true.
-      LOOP AT lt_messages INTO DATA(lv_skip_msg) WHERE table_line CS 'skipped: data loss'
-                                                    OR table_line CS 'not deleted: table has data'.
+      LOOP AT lt_messages INTO DATA(lv_skip_msg) WHERE table_line CS 'not deleted: table has data'.
         lv_complete = abap_false.
         EXIT.
       ENDLOOP.
@@ -13350,11 +13400,13 @@ CLASS lcl_kit IMPLEMENTATION.
       " differ after a pull (REPO_DIFFSTAYS) or the objects a pull would replace (REPO_TAKEOVER) - told
       " apart by the text the kit writes for the latter two
       IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'
-         OR ls_issue-category = 'REPO_TAKEOVER' OR ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'.
+         OR ls_issue-category = 'REPO_TAKEOVER' OR ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'
+         OR ls_issue-category = 'REPO_DATALOSS'.
         LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
           CHECK xsdbool( ls_detail-info CP 'differs after the pull*' )
               = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
           CHECK xsdbool( ls_detail-info CP 'takeover: *' ) = xsdbool( ls_issue-category = 'REPO_TAKEOVER' ).
+          CHECK xsdbool( ls_detail-info CP 'table not pulled: *' ) = xsdbool( ls_issue-category = 'REPO_DATALOSS' ).
           CHECK xsdbool( ls_detail-info CP 'source in the system: *' )
               = xsdbool( ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL' ).
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
@@ -13386,6 +13438,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                                               THEN `Files that still differ`
                                                               WHEN ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'
                                                               THEN `Sources that differ`
+                                                              WHEN ls_issue-category = 'REPO_DATALOSS'
+                                                              THEN `Tables left as they are`
                                                               WHEN ls_issue-category = 'REPO_TAKEOVER'
                                                               THEN `Objects the pull replaces` ELSE `abapGit messages` ) }</b></td>| &&
                        |<td><ul>{ lv_messages }</ul></td></tr>| ) &&
@@ -14163,6 +14217,93 @@ CLASS ltc_branch IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( ` https://GitHub.com/Owner/Name.git` ) ).
     cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( `https://github.com/owner/name.git/` ) ).
     cl_abap_unit_assert=>assert_equals( exp = lv_exp act = lcl_kit=>git_url( lv_exp ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+"! Which table changes of a repository can lose data (#247)
+CLASS ltc_table_loss DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS ddic IMPORTING i_datatype TYPE string i_leng TYPE i i_decimals TYPE i DEFAULT 0
+                 RETURNING VALUE(r) TYPE zcl_aik_abapgit=>ty_field_type.
+    METHODS keeps IMPORTING is_old TYPE zcl_aik_abapgit=>ty_field_type is_new TYPE zcl_aik_abapgit=>ty_field_type
+                  RETURNING VALUE(r) TYPE abap_bool.
+    METHODS new_element_same_type FOR TESTING.
+    METHODS other_element_same_type FOR TESTING.
+    METHODS same_element_is_not_judged FOR TESTING.
+    METHODS removed_field FOR TESTING.
+    METHODS shorter_field FOR TESTING.
+    METHODS unknown_element FOR TESTING.
+    METHODS longer_types FOR TESTING.
+    METHODS changed_types FOR TESTING.
+    METHODS many_fields_are_cut FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_table_loss IMPLEMENTATION.
+  METHOD ddic.
+    r = VALUE #( known = abap_true datatype = i_datatype leng = i_leng decimals = i_decimals ).
+  ENDMETHOD.
+
+  METHOD keeps.
+    r = zcl_aik_abapgit=>type_keeps_data( is_old = is_old is_new = is_new ).
+  ENDMETHOD.
+
+  METHOD new_element_same_type.
+    " the case of #247: CHAR 10 without data element gets one of CHAR 10
+    cl_abap_unit_assert=>assert_initial( zcl_aik_abapgit=>table_loss( VALUE #(
+      ( field = `ID` new_element = `ZID` old_type = ddic( i_datatype = `CHAR` i_leng = 10 )
+        new_type = ddic( i_datatype = `CHAR` i_leng = 10 ) ) ) ) ).
+  ENDMETHOD.
+
+  METHOD other_element_same_type.
+    cl_abap_unit_assert=>assert_initial( zcl_aik_abapgit=>table_loss( VALUE #(
+      ( field = `ID` old_element = `ZOLD` new_element = `ZNEW` old_type = ddic( i_datatype = `DEC` i_leng = 10 i_decimals = 2 )
+        new_type = ddic( i_datatype = `DEC` i_leng = 10 i_decimals = 2 ) ) ) ) ).
+  ENDMETHOD.
+
+  METHOD same_element_is_not_judged.
+    " the types are not read for an unchanged data element
+    cl_abap_unit_assert=>assert_initial( zcl_aik_abapgit=>table_loss( VALUE #(
+      ( field = `ID` old_element = `ZID` new_element = `ZID` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD removed_field.
+    cl_abap_unit_assert=>assert_equals( exp = `field NOTE removed`
+      act = zcl_aik_abapgit=>table_loss( VALUE #( ( field = `NOTE` gone = abap_true ) ) ) ).
+  ENDMETHOD.
+
+  METHOD shorter_field.
+    " also without data elements, abapGit does not report that one
+    cl_abap_unit_assert=>assert_equals( exp = `field ID: CHAR 20,0 to CHAR 10,0`
+      act = zcl_aik_abapgit=>table_loss( VALUE #(
+        ( field = `ID` old_type = ddic( i_datatype = `CHAR` i_leng = 20 ) new_type = ddic( i_datatype = `CHAR` i_leng = 10 ) ) ) ) ).
+  ENDMETHOD.
+
+  METHOD unknown_element.
+    " not known is never "safe"
+    cl_abap_unit_assert=>assert_char_cp( exp = `field ID: type of data element ZNEW not known`
+      act = zcl_aik_abapgit=>table_loss( VALUE #(
+        ( field = `ID` new_element = `ZNEW` old_type = ddic( i_datatype = `CHAR` i_leng = 10 ) ) ) ) ).
+  ENDMETHOD.
+
+  METHOD longer_types.
+    cl_abap_unit_assert=>assert_true( keeps( is_old = ddic( i_datatype = `CHAR` i_leng = 10 ) is_new = ddic( i_datatype = `CHAR` i_leng = 20 ) ) ).
+    cl_abap_unit_assert=>assert_true( keeps( is_old = ddic( i_datatype = `INT4` i_leng = 10 ) is_new = ddic( i_datatype = `INT8` i_leng = 19 ) ) ).
+    cl_abap_unit_assert=>assert_false( keeps( is_old = ddic( i_datatype = `INT8` i_leng = 19 ) is_new = ddic( i_datatype = `INT4` i_leng = 10 ) ) ).
+    " a longer key of bytes is another key
+    cl_abap_unit_assert=>assert_false( keeps( is_old = ddic( i_datatype = `RAW` i_leng = 16 ) is_new = ddic( i_datatype = `RAW` i_leng = 32 ) ) ).
+  ENDMETHOD.
+
+  METHOD changed_types.
+    cl_abap_unit_assert=>assert_false( keeps( is_old = ddic( i_datatype = `CHAR` i_leng = 10 ) is_new = ddic( i_datatype = `NUMC` i_leng = 10 ) ) ).
+    " more decimals in the same length leave fewer digits before the point
+    cl_abap_unit_assert=>assert_false( keeps( is_old = ddic( i_datatype = `DEC` i_leng = 10 i_decimals = 2 )
+                                              is_new = ddic( i_datatype = `DEC` i_leng = 10 i_decimals = 4 ) ) ).
+  ENDMETHOD.
+
+  METHOD many_fields_are_cut.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*field C removed and 1 more`
+      act = zcl_aik_abapgit=>table_loss( VALUE #( gone = abap_true ( field = `A` ) ( field = `B` ) ( field = `C` ) ( field = `D` ) ) ) ).
   ENDMETHOD.
 ENDCLASS.
 

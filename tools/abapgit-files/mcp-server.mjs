@@ -164,9 +164,6 @@ function shortenError(msg) {
   return best && best[1] <= 2 ? `${m[1]} - did you mean "${best[0]}"?` : msg;
 }
 
-// Warnings that are expected for every new object and only cost tokens.
-const QUIET = [/^no \.baseinfo written/];
-
 // ---------------------------------------------------------------------------
 // write_objects
 // ---------------------------------------------------------------------------
@@ -218,7 +215,7 @@ function writeObjects(args) {
       let line = `${r.action} ${r.object}`;
       if (r.written.length) line += ` ${fileList(repo, r.written)}`;
       if (r.deleted.length) line += ` deleted ${fileList(repo, r.deleted)}`;
-      const warn = r.warnings.filter((w) => !QUIET.some((q) => q.test(w)));
+      const warn = r.warnings;
       if (warn.length) line += ` WARN: ${warn.join('; ')}`;
       lines.push(line);
     } catch (e) {

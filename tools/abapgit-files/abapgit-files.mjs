@@ -166,7 +166,7 @@ function writeObjectXml(values, meta) {
 
 const ORDER = {
   'CLAS:': ['VSEOCLASS', 'DESCRIPTIONS_CLASS', 'DESCRIPTIONS', 'DESCRIPTIONS_SUB', 'ATTRIBUTES', 'LINES', 'I18N_LINES', 'LONGTEXTS', 'TPOOL', 'I18N_TPOOL', 'SOTR', 'SOTR_USE'],
-  'CLAS:VSEOCLASS': ['CLSNAME', 'VERSION', 'LANGU', 'DESCRIPT', 'CATEGORY', 'EXPOSURE', 'STATE', 'RELEASE', 'CLSFINAL', 'CLSABSTRCT', 'CLSCCINCL', 'FIXPT', 'UNICODE', 'CLSBCCAT', 'CLSBCTRANS', 'MSG_ID', 'REFCLSNAME', 'SHRM_ENABLED', 'DURATION_TYPE', 'RISK_LEVEL', 'WITH_UNIT_TESTS', 'CLSDEFINT'],
+  'CLAS:VSEOCLASS': ['CLSNAME', 'VERSION', 'LANGU', 'DESCRIPT', 'CATEGORY', 'EXPOSURE', 'STATE', 'RELEASE', 'CLSFINAL', 'CLSABSTRCT', 'CLSCCINCL', 'FIXPT', 'UNICODE', 'CLSBCCAT', 'CLSBCTRANS', 'MSG_ID', 'REFCLSNAME', 'SHRM_ENABLED', 'DURATION_TYPE', 'RISK_LEVEL', 'CLSDEFINT', 'WITH_UNIT_TESTS'],
   'INTF:': ['VSEOINTERF', 'DESCRIPTIONS_INTERFACE', 'DESCRIPTIONS', 'DESCRIPTIONS_SUB', 'LINES', 'I18N_LINES', 'LONGTEXTS'],
   'INTF:VSEOINTERF': ['CLSNAME', 'VERSION', 'LANGU', 'DESCRIPT', 'EXPOSURE', 'STATE', 'RELEASE', 'CLSFINAL', 'CLSABSTRCT', 'UNICODE'],
   'DDLS:DDLS': ['DDLNAME', 'DDLANGUAGE', 'DDTEXT', 'SOURCE_TYPE', 'ABAP_LANGUAGE_VERSION'],
@@ -1744,7 +1744,7 @@ function serializeObject(repo, o, { dryRun = false, abapLanguageVersion: default
       if (o.baseinfo === null || o.baseinfo === '') deleteFile(fileOf('baseinfo'), dryRun, res.deleted);
       else writeFileIfChanged(fileOf('baseinfo'), o.baseinfo, dryRun, res.written);
     } else if (!existing) {
-      res.warnings.push('no .baseinfo written: it is produced by activation in the system (abapGit treats it as optional)');
+      res.warnings.push('no .baseinfo written: fine for the first pull; then add the file abapGit writes from the active view, otherwise abapGit deletes and recreates the view on the next pull');
     } else if (o.source !== undefined && existing.files.has('baseinfo') && res.written.some((f) => f.endsWith('.asddls'))) {
       res.warnings.push('kept existing .baseinfo; if data sources/associations changed, it is stale until re-serialized from the system');
     }

@@ -2,6 +2,29 @@
 "! calls the abapGit API (repository service, pull with checks - no own (de)serialization)
 CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
+    "! Dictionary type of a table field; KNOWN is empty when its data element cannot be read
+    TYPES: BEGIN OF ty_field_type,
+             known    TYPE abap_bool,
+             datatype TYPE string,
+             leng     TYPE i,
+             decimals TYPE i,
+           END OF ty_field_type.
+    "! One field of a table in the system (OLD) and in the repository (NEW)
+    TYPES: BEGIN OF ty_field_change,
+             field       TYPE string,
+             gone        TYPE abap_bool,
+             old_element TYPE string,
+             new_element TYPE string,
+             old_type    TYPE ty_field_type,
+             new_type    TYPE ty_field_type,
+           END OF ty_field_change,
+           tt_field_change TYPE STANDARD TABLE OF ty_field_change WITH EMPTY KEY.
+    "! What a new table definition can lose: the fields removed or with a type that does not hold every
+    "! old value; empty = the rows stay as they are. Another data element alone is no loss
+    CLASS-METHODS table_loss IMPORTING it_fields TYPE tt_field_change RETURNING VALUE(r) TYPE string.
+    "! Every value of the old type fits into the new one
+    CLASS-METHODS type_keeps_data IMPORTING is_old TYPE ty_field_type is_new TYPE ty_field_type
+                                  RETURNING VALUE(r) TYPE abap_bool.
     "! Generates the subroutine pool; empty with E_ERROR when the abapGit API of this system does not fit
     CLASS-METHODS generate_pool EXPORTING e_error TYPE string
                                 RETURNING VALUE(r) TYPE program.
@@ -265,6 +288,188 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    RETURN.` )
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
+      " type of a table field: its own one, or the one of its data element - for the repository's side
+      " (IV_NEW) from the files of the repository first, the system may not have the element yet
+      ( `FORM field_type USING is_field TYPE dd03p iv_new TYPE abap_bool it_remote TYPE zif_abapgit_git_definitions=>ty_files_tt` )
+      ( `              CHANGING cs_type TYPE zcl_aik_abapgit=>ty_field_type.` )
+      ( `  DATA ls_file   TYPE zif_abapgit_git_definitions=>ty_file.` )
+      ( `  DATA li_xml    TYPE REF TO zif_abapgit_xml_input.` )
+      ( `  DATA ls_dd04v  TYPE dd04v.` )
+      ( `  DATA ls_dd01v  TYPE dd01v.` )
+      ( `  DATA lv_file   TYPE string.` )
+      ( `  DATA lv_xml    TYPE string.` )
+      ( `  CLEAR cs_type.` )
+      ( `  IF is_field-rollname IS INITIAL.` )
+      ( `    cs_type-known    = abap_true.` )
+      ( `    cs_type-datatype = is_field-datatype.` )
+      ( `    cs_type-leng     = is_field-leng.` )
+      ( `    cs_type-decimals = is_field-decimals.` )
+      ( `    RETURN.` )
+      ( `  ENDIF.` )
+      ( `  IF iv_new = abap_true.` )
+      ( `    CONCATENATE is_field-rollname '.dtel.xml' INTO lv_file.` )
+      ( `    lv_file = to_lower( lv_file ).` )
+      ( `    REPLACE ALL OCCURRENCES OF '/' IN lv_file WITH '#'.` )
+      ( `    LOOP AT it_remote INTO ls_file WHERE filename = lv_file.` )
+      ( `      lv_xml = zcl_abapgit_convert=>xstring_to_string_utf8( ls_file-data ).` )
+      ( `      CREATE OBJECT li_xml TYPE zcl_abapgit_xml_input EXPORTING iv_xml = lv_xml iv_filename = lv_file.` )
+      ( `      li_xml->read( EXPORTING iv_name = 'DD04V' CHANGING cg_data = ls_dd04v ).` )
+      ( `      EXIT.` )
+      ( `    ENDLOOP.` )
+      ( `    IF ls_dd04v-refkind = 'D' AND ls_dd04v-domname IS NOT INITIAL.` )
+      ( `      CONCATENATE ls_dd04v-domname '.doma.xml' INTO lv_file.` )
+      ( `      lv_file = to_lower( lv_file ).` )
+      ( `      REPLACE ALL OCCURRENCES OF '/' IN lv_file WITH '#'.` )
+      ( `      LOOP AT it_remote INTO ls_file WHERE filename = lv_file.` )
+      ( `        lv_xml = zcl_abapgit_convert=>xstring_to_string_utf8( ls_file-data ).` )
+      ( `        CREATE OBJECT li_xml TYPE zcl_abapgit_xml_input EXPORTING iv_xml = lv_xml iv_filename = lv_file.` )
+      ( `        li_xml->read( EXPORTING iv_name = 'DD01V' CHANGING cg_data = ls_dd01v ).` )
+      ( `        EXIT.` )
+      ( `      ENDLOOP.` )
+      ( `      IF ls_dd01v-datatype IS INITIAL.` )
+      ( `        SELECT SINGLE datatype leng decimals FROM dd01l INTO CORRESPONDING FIELDS OF ls_dd01v` )
+      ( `          WHERE domname = ls_dd04v-domname AND as4local = 'A'.` )
+      ( `      ENDIF.` )
+      ( `      IF ls_dd01v-datatype IS NOT INITIAL.` )
+      ( `        cs_type-known    = abap_true.` )
+      ( `        cs_type-datatype = ls_dd01v-datatype.` )
+      ( `        cs_type-leng     = ls_dd01v-leng.` )
+      ( `        cs_type-decimals = ls_dd01v-decimals.` )
+      ( `      ENDIF.` )
+      ( `      RETURN.` )
+      ( `    ENDIF.` )
+      ( `  ENDIF.` )
+      ( `  IF ls_dd04v-rollname IS INITIAL.` )
+      ( `    SELECT SINGLE rollname datatype leng decimals FROM dd04l INTO CORRESPONDING FIELDS OF ls_dd04v` )
+      ( `      WHERE rollname = is_field-rollname AND as4local = 'A'.` )
+      ( `  ENDIF.` )
+      ( `  IF ls_dd04v-datatype IS NOT INITIAL.` )
+      ( `    cs_type-known    = abap_true.` )
+      ( `    cs_type-datatype = ls_dd04v-datatype.` )
+      ( `    cs_type-leng     = ls_dd04v-leng.` )
+      ( `    cs_type-decimals = ls_dd04v-decimals.` )
+      ( `  ENDIF.` )
+      ( `ENDFORM.` )
+      " what the repository's version of a table would lose (TABLE_LOSS); empty = nothing. abapGit reports
+      " every other data element as data loss, but no shorter field without one: both are judged here.
+      " IV_LISTED: abapGit reported it; else only database tables that keep data count
+      ( `FORM table_check USING ii_repo TYPE REF TO zif_abapgit_repo iv_table TYPE csequence iv_listed TYPE abap_bool` )
+      ( `                 CHANGING cv_loss TYPE string cv_file TYPE string.` )
+      ( `  DATA lt_local  TYPE zif_abapgit_definitions=>ty_files_item_tt.` )
+      ( `  DATA ls_local  TYPE zif_abapgit_definitions=>ty_file_item.` )
+      ( `  DATA lt_remote TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
+      ( `  DATA ls_remote TYPE zif_abapgit_git_definitions=>ty_file.` )
+      ( `  DATA li_old    TYPE REF TO zif_abapgit_xml_input.` )
+      ( `  DATA li_new    TYPE REF TO zif_abapgit_xml_input.` )
+      ( `  DATA lt_old    TYPE STANDARD TABLE OF dd03p WITH DEFAULT KEY.` )
+      ( `  DATA ls_old    TYPE dd03p.` )
+      ( `  DATA lt_new    TYPE STANDARD TABLE OF dd03p WITH DEFAULT KEY.` )
+      ( `  DATA ls_new    TYPE dd03p.` )
+      ( `  DATA ls_dd02v  TYPE dd02v.` )
+      ( `  DATA lv_xml    TYPE string.` )
+      ( `  DATA lv_found  TYPE abap_bool.` )
+      ( `  DATA lt_fields TYPE zcl_aik_abapgit=>tt_field_change.` )
+      ( `  DATA ls_field  TYPE zcl_aik_abapgit=>ty_field_change.` )
+      ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
+      ( `  FIELD-SYMBOLS <lv_gtt> TYPE any.` )
+      ( `  CLEAR: cv_loss, cv_file.` )
+      ( `  TRY.` )
+      ( `      lt_local = ii_repo->get_files_local( ).` )
+      ( `      LOOP AT lt_local INTO ls_local WHERE item-obj_type = 'TABL' AND item-obj_name = iv_table AND file-filename CP '*.tabl.xml'.` )
+      ( `        lv_found = abap_true.` )
+      ( `        EXIT.` )
+      ( `      ENDLOOP.` )
+      ( `      IF lv_found = abap_false.` )
+      ( `        RETURN.` )
+      ( `      ENDIF.` )
+      ( `      CLEAR lv_found.` )
+      ( `      lt_remote = ii_repo->get_files_remote( ).` )
+      ( `      LOOP AT lt_remote INTO ls_remote WHERE filename = ls_local-file-filename.` )
+      ( `        lv_found = abap_true.` )
+      ( `        EXIT.` )
+      ( `      ENDLOOP.` )
+      ( `      IF lv_found = abap_false.` )
+      ( `        RETURN.` )
+      ( `      ENDIF.` )
+      ( `      CONCATENATE ls_remote-path ls_remote-filename INTO cv_file.` )
+      ( `      lv_xml = zcl_abapgit_convert=>xstring_to_string_utf8( ls_local-file-data ).` )
+      ( `      CREATE OBJECT li_old TYPE zcl_abapgit_xml_input EXPORTING iv_xml = lv_xml iv_filename = ls_local-file-filename.` )
+      ( `      lv_xml = zcl_abapgit_convert=>xstring_to_string_utf8( ls_remote-data ).` )
+      ( `      CREATE OBJECT li_new TYPE zcl_abapgit_xml_input EXPORTING iv_xml = lv_xml iv_filename = ls_remote-filename.` )
+      ( `      IF iv_listed = abap_false.` )
+      ( `        li_old->read( EXPORTING iv_name = 'DD02V' CHANGING cg_data = ls_dd02v ).` )
+      ( `        IF ls_dd02v-tabclass <> 'TRANSP'.` )
+      ( `          RETURN.` )
+      ( `        ENDIF.` )
+      ( `        ASSIGN COMPONENT 'IS_GTT' OF STRUCTURE ls_dd02v TO <lv_gtt>.` )
+      ( `        IF sy-subrc = 0 AND <lv_gtt> = abap_true.` )
+      ( `          RETURN.` )
+      ( `        ENDIF.` )
+      ( `      ENDIF.` )
+      ( `      li_old->read( EXPORTING iv_name = 'DD03P_TABLE' CHANGING cg_data = lt_old ).` )
+      ( `      li_new->read( EXPORTING iv_name = 'DD03P_TABLE' CHANGING cg_data = lt_new ).` )
+      ( `      LOOP AT lt_old INTO ls_old.` )
+      ( `        CLEAR ls_field.` )
+      ( `        ls_field-field = ls_old-fieldname.` )
+      ( `        IF ls_old-precfield IS NOT INITIAL.` )
+      ( `          CONCATENATE ls_old-fieldname ls_old-precfield INTO ls_field-field SEPARATED BY space.` )
+      ( `        ENDIF.` )
+      ( `        READ TABLE lt_new INTO ls_new WITH KEY fieldname = ls_old-fieldname precfield = ls_old-precfield.` )
+      ( `        IF sy-subrc <> 0.` )
+      ( `          ls_field-gone = abap_true.` )
+      ( `        ELSE.` )
+      ( `          ls_field-old_element = ls_old-rollname.` )
+      ( `          ls_field-new_element = ls_new-rollname.` )
+      ( `          IF ls_old-rollname <> ls_new-rollname OR ls_old-rollname IS INITIAL.` )
+      ( `            PERFORM field_type USING ls_old abap_false lt_remote CHANGING ls_field-old_type.` )
+      ( `            PERFORM field_type USING ls_new abap_true lt_remote CHANGING ls_field-new_type.` )
+      ( `          ENDIF.` )
+      ( `        ENDIF.` )
+      ( `        APPEND ls_field TO lt_fields.` )
+      ( `      ENDLOOP.` )
+      ( `      cv_loss = zcl_aik_abapgit=>table_loss( lt_fields ).` )
+      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
+      ( `      cv_loss = lx_error->get_text( ).` )
+      ( `      CONCATENATE 'definition not readable:' cv_loss INTO cv_loss SEPARATED BY space.` )
+      ( `  ENDTRY.` )
+      ( `ENDFORM.` )
+      " the tables a pull leaves out because their change can lose data (same rule as in REPO_PULL)
+      ( `FORM repo_tables_held USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
+      ( `                      CHANGING ct_names TYPE string_table ct_files TYPE string_table ct_texts TYPE string_table cv_error TYPE string.` )
+      ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
+      ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
+      ( `  DATA ls_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
+      ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
+      ( `  DATA lv_loss   TYPE string.` )
+      ( `  DATA lv_file   TYPE string.` )
+      ( `  DATA lv_name   TYPE string.` )
+      ( `  DATA lv_listed TYPE abap_bool.` )
+      ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
+      ( `  CLEAR: ct_names, ct_files, ct_texts, cv_error.` )
+      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
+      ( `  IF li_repo IS NOT BOUND.` )
+      ( `    RETURN.` )
+      ( `  ENDIF.` )
+      ( `  TRY.` )
+      ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
+      ( `      ls_checks = li_pull->checks( ).` )
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE obj_type = 'TABL' AND action <> zif_abapgit_objects=>c_deserialize_action-delete.` )
+      ( `        READ TABLE ls_checks-data_loss TRANSPORTING NO FIELDS WITH KEY obj_type = 'TABL' obj_name = <ls_item>-obj_name.` )
+      ( `        lv_listed = boolc( sy-subrc = 0 ).` )
+      ( `        PERFORM table_check USING li_repo <ls_item>-obj_name lv_listed CHANGING lv_loss lv_file.` )
+      ( `        IF lv_loss IS INITIAL.` )
+      ( `          CONTINUE.` )
+      ( `        ENDIF.` )
+      ( `        lv_name = <ls_item>-obj_name.` )
+      ( `        APPEND lv_name TO ct_names.` )
+      ( `        APPEND lv_file TO ct_files.` )
+      ( `        CONCATENATE lv_name ': ' lv_loss INTO lv_loss RESPECTING BLANKS.` )
+      ( `        APPEND lv_loss TO ct_texts.` )
+      ( `      ENDLOOP.` )
+      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
+      ( `      cv_error = lx_error->get_text( ).` )
+      ( `  ENDTRY.` )
+      ( `ENDFORM.` )
       ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
       ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool` )
       ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string.` )
@@ -278,6 +483,9 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_popup    TYPE abap_bool.` )
       ( `  DATA lv_line     TYPE string.` )
       ( `  DATA lv_known    TYPE devclass.` )
+      ( `  DATA lv_loss     TYPE string.` )
+      ( `  DATA lv_file     TYPE string.` )
+      ( `  DATA lv_listed   TYPE abap_bool.` )
       ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
       ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
@@ -304,6 +512,29 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          DELETE ls_checks-warning_package WHERE obj_type = 'DEVC' AND obj_name = <ls_item>-obj_name.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
+      " a table whose change can lose data stays out, abapGit's own list or not (REPO_DATALOSS)
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE obj_type = 'TABL' AND action <> zif_abapgit_objects=>c_deserialize_action-delete.` )
+      ( `        READ TABLE ls_checks-data_loss TRANSPORTING NO FIELDS WITH KEY obj_type = 'TABL' obj_name = <ls_item>-obj_name.` )
+      ( `        lv_listed = boolc( sy-subrc = 0 ).` )
+      ( `        PERFORM table_check USING li_repo <ls_item>-obj_name lv_listed CHANGING lv_loss lv_file.` )
+      ( `        IF lv_loss IS NOT INITIAL.` )
+      ( `          <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
+      ( `          CONCATENATE 'W TABL' <ls_item>-obj_name 'skipped: data loss -' lv_loss INTO lv_line SEPARATED BY space.` )
+      ( `          APPEND lv_line TO ct_messages.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
+      " a file gone on GitHub: abapGit would delete the whole object and create it again (delete_add) -
+      " with everything that uses it still there. As an overwrite the import updates it in place: the
+      " import of an app removes its superfluous pages, the one of a class its tests; other parts can stay
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action = zif_abapgit_objects=>c_deserialize_action-delete_add AND decision <> zif_abapgit_definitions=>c_no.` )
+      ( `        IF iv_takeover = abap_true.` )
+      ( `          CONCATENATE 'W' <ls_item>-obj_type <ls_item>-obj_name 'updated in place, not deleted: a file of it is missing on GitHub, that part can stay in the system'` )
+      ( `            INTO lv_line SEPARATED BY space.` )
+      ( `          APPEND lv_line TO ct_messages.` )
+      ( `        ENDIF.` )
+      ( `        <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-overwrite.` )
+      ( `        DELETE ls_checks-delete_tabl_with_data WHERE obj_type = <ls_item>-obj_type AND obj_name = <ls_item>-obj_name.` )
+      ( `      ENDLOOP.` )
       " objects changed in the system or found in another package: only with a go (REPO_TAKEOVER)
       ( `      CLEAR lv_line.` )
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update` )
@@ -321,9 +552,12 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        <ls_item>-decision = zif_abapgit_definitions=>c_yes.` )
       ( `      ENDLOOP.` )
       ( `      LOOP AT ls_checks-data_loss ASSIGNING <ls_item>.` )
+      " judged above: yes for a table that loses nothing (another data element of the same type)
       ( `        <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
-      ( `        CONCATENATE 'W' <ls_item>-obj_type <ls_item>-obj_name 'skipped: data loss' INTO lv_line SEPARATED BY space.` )
-      ( `        APPEND lv_line TO ct_messages.` )
+      ( `        READ TABLE ls_checks-overwrite TRANSPORTING NO FIELDS WITH KEY obj_type = <ls_item>-obj_type obj_name = <ls_item>-obj_name decision = zif_abapgit_definitions=>c_yes.` )
+      ( `        IF sy-subrc = 0.` )
+      ( `          <ls_item>-decision = zif_abapgit_definitions=>c_yes.` )
+      ( `        ENDIF.` )
       ( `      ENDLOOP.` )
       ( `      LOOP AT ls_checks-delete_tabl_with_data ASSIGNING <ls_item>.` )
       ( `        <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
@@ -399,6 +633,8 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        IF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete.` )
           " the action first: the kit sorts by it, deletions on top
       ( `          CONCATENATE 'delete' <ls_item>-obj_type <ls_item>-obj_name '- not in the repository' INTO lv_line SEPARATED BY space.` )
+      ( `        ELSEIF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add.` )
+      ( `          CONCATENATE 'overwrite' <ls_item>-obj_type <ls_item>-obj_name '- a file of it is missing on GitHub: updated in place, not deleted' INTO lv_line SEPARATED BY space.` )
       ( `        ELSE.` )
       ( `          CONCATENATE 'overwrite' <ls_item>-obj_type <ls_item>-obj_name '- differs in the system' INTO lv_line SEPARATED BY space.` )
       ( `        ENDIF.` )
@@ -814,6 +1050,48 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       e_error = |abapGit API not usable (generated line { lv_line }): { lv_message }|.
       CLEAR r.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD table_loss.
+    DATA lt_text TYPE string_table.
+    LOOP AT it_fields INTO DATA(ls_field).
+      IF ls_field-gone = abap_true.
+        APPEND |field { ls_field-field } removed| TO lt_text.
+      ELSEIF ls_field-old_element IS NOT INITIAL AND ls_field-old_element = ls_field-new_element.
+        CONTINUE.
+      ELSEIF ls_field-old_type-known = abap_false OR ls_field-new_type-known = abap_false.
+        APPEND |field { ls_field-field }: type of data element | &&
+               |{ COND string( WHEN ls_field-new_type-known = abap_false THEN ls_field-new_element ELSE ls_field-old_element ) } not known| TO lt_text.
+      ELSEIF type_keeps_data( is_old = ls_field-old_type is_new = ls_field-new_type ) = abap_false.
+        APPEND |field { ls_field-field }: { ls_field-old_type-datatype } { ls_field-old_type-leng },{ ls_field-old_type-decimals } | &&
+               |to { ls_field-new_type-datatype } { ls_field-new_type-leng },{ ls_field-new_type-decimals }| TO lt_text.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT lt_text INTO DATA(lv_text) TO 3.
+      r = COND #( WHEN r IS INITIAL THEN lv_text ELSE |{ r }, { lv_text }| ).
+    ENDLOOP.
+    IF lines( lt_text ) > 3.
+      r = |{ r } and { lines( lt_text ) - 3 } more|.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD type_keeps_data.
+    IF is_old-datatype = is_new-datatype.
+      " longer is fine where the values stay the same; RAW and others would be filled up
+      r = xsdbool( is_old-decimals = is_new-decimals
+                   AND ( is_old-leng = is_new-leng
+                         OR ( is_new-leng > is_old-leng
+                              AND ( is_old-datatype = 'CHAR' OR is_old-datatype = 'NUMC' OR is_old-datatype = 'DEC'
+                                 OR is_old-datatype = 'CURR' OR is_old-datatype = 'QUAN' OR is_old-datatype = 'SSTR' ) ) ) ).
+      RETURN.
+    ENDIF.
+    r = SWITCH #( is_old-datatype
+          WHEN 'INT1' THEN xsdbool( is_new-datatype = 'INT2' OR is_new-datatype = 'INT4' OR is_new-datatype = 'INT8' )
+          WHEN 'INT2' THEN xsdbool( is_new-datatype = 'INT4' OR is_new-datatype = 'INT8' )
+          WHEN 'INT4' THEN xsdbool( is_new-datatype = 'INT8' )
+          ELSE abap_false ).
   ENDMETHOD.
 
 
