@@ -219,8 +219,9 @@
 *&  UNINST_AUTH   authorization objects (and their fields) that a role
 *&                or SU24 values outside the repositories still use: they
 *&                stay, the rest of the repository is gone
-*&  REPO_I18N     only translation files (.i18n.*) differ: not importable
-*&                on every release, a pull does not change them (hint)
+*&  REPO_I18N     translation files (.i18n.*) that still differ after the
+*&                pull: abapGit does not import every type on every
+*&                release (hint)
 *&  REPO_RELEASE  the repository contains packages for a newer release
 *&                (name suffix _YYYY, e.g. ZPROJ_CORE_2025 needs
 *&                SAP_BASIS 816): exclude their folders in the local
@@ -818,6 +819,12 @@ CLASS lcl_kit DEFINITION FINAL.
                                           i_named        TYPE csequence
                                           i_installed    TYPE csequence
                                 RETURNING VALUE(r)       TYPE string.
+    "! only translation files differ (I_FILES: other ones): pull for them, unless this GitHub state was
+    "! already pulled in this run (I_PULLED) or an earlier one (I_KNOWN)
+    CLASS-METHODS i18n_pull_needed IMPORTING i_files TYPE i i_i18n TYPE i i_known TYPE abap_bool i_pulled TYPE abap_bool
+                                   RETURNING VALUE(r) TYPE abap_bool.
+    "! row of the translation files left after a pull; its start is read again for the row of all repositories
+    CLASS-METHODS i18n_text IMPORTING i_repo TYPE string it_files TYPE string_table RETURNING VALUE(r) TYPE string.
     "! detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
     "! branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
     CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
@@ -4740,6 +4747,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `save the data you need, then pull only these tables in abapGit yourself and confirm the ` &&
                                  `data loss there - or have the field restored on GitHub. Another data element of the same type ` &&
                                  `is pulled without this warning. Nothing changed by the kit.`
+      WHEN 'REPO_I18N'      THEN `Information: the repository was pulled at this GitHub state, but these translation files still ` &&
+                                 `differ - abapGit does not import translations of every object type on every release. The texts ` &&
+                                 `stay as they were: the original language, or an older translation. Programs are not affected. ` &&
+                                 `What to do: maintain the texts in the system (SE63), or pull again after an update of abapGit. ` &&
+                                 `The files are in the run log. Nothing changed by the kit.`
       WHEN 'REPO_UNREAD'    THEN `Warning: abapGit reported errors while it read these objects from the system, so they look ` &&
                                  `missing or changed. Typical causes: a lost database connection, an object with errors. Run ` &&
                                  `the test again; if the row stays, check the objects. Nothing changed.`
@@ -6185,8 +6197,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_files TYPE string_table.
     DATA lt_local TYPE string_table.
     DATA lt_unread TYPE string_table.
+    DATA lt_i18n TYPE string_table.
     PERFORM repo_changes IN PROGRAM (lv_pool) USING i_package lv_empty lv_empty abap_true
-                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread.
+                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
     DATA(lv_no_display) = display_missing( lt_files ).
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { lv_error }| ).
@@ -8183,6 +8196,17 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD i18n_pull_needed.
+    r = xsdbool( i_files = 0 AND i_i18n > 0 AND i_known = abap_false AND i_pulled = abap_false ).
+  ENDMETHOD.
+
+
+  METHOD i18n_text.
+    r = |{ i_repo }: { lines( it_files ) } translation file(s) not imported by abapGit, these texts stay as they were - | &&
+        |maintain them in the system (SE63): { file_list( it_files ) }|.
+  ENDMETHOD.
+
+
   METHOD diff_text.
     r = |differs after the pull{ COND string( WHEN i_sha IS NOT INITIAL THEN | at { i_sha }| ) }: { i_file }|.
     " cut as ADD does it: the row is compared with the run log
@@ -9187,10 +9211,11 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lt_files TYPE string_table.
       DATA lt_local TYPE string_table.
       DATA lt_unread TYPE string_table.
+      DATA lt_i18n TYPE string_table.
       " a root the kit did not create keeps its text: its package.devc.xml is no difference
       DATA(lv_keep) = keep_package( ls_repo-package ).
       PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep
-                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread.
+                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
@@ -9245,6 +9270,30 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDLOOP.
         ENDIF.
       ENDIF.
+      " only translations differ: a pull brings them where abapGit imports the type - once per GitHub
+      " state; what still differs after it is a hint (REPO_I18N)
+      IF lv_count = 0 AND lt_i18n IS NOT INITIAL.
+        DATA(lv_i18n_head) = ``.
+        DATA(lv_i18n_error) = ``.
+        DATA(lv_i18n_url) = git_url( ls_repo-url ).
+        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_i18n_url lv_branch_want CHANGING lv_i18n_head lv_i18n_error.
+        DATA(lv_i18n_known) = diff_known( i_package = ls_repo-package i_sha = lv_i18n_head it_files = lt_i18n ).
+        READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_i18n_seen>) WITH TABLE KEY package = ls_repo-package.
+        DATA(lv_i18n_pulled) = COND abap_bool( WHEN sy-subrc = 0 THEN <ls_i18n_seen>-pulled ).
+        IF i18n_pull_needed( i_files = lv_count i_i18n = lines( lt_i18n ) i_known = lv_i18n_known i_pulled = lv_i18n_pulled ) = abap_true.
+          lt_files = lt_i18n.
+          lv_count = lines( lt_files ).
+        ELSEIF lv_i18n_pulled = abap_false OR <ls_i18n_seen>-logged = abap_false.
+          " the run log keeps them with the commit: the next run does not pull for them again
+          LOOP AT lt_i18n INTO DATA(lv_i18n_file).
+            add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+                 i_info = diff_text( i_sha = lv_i18n_head i_file = lv_i18n_file ) ).
+          ENDLOOP.
+          IF lv_i18n_pulled = abap_true.
+            <ls_i18n_seen>-logged = abap_true.
+          ENDIF.
+        ENDIF.
+      ENDIF.
       " pulled in this run and the same files still differ: abapGit writes them differently from the
       " files in Git (e.g. a final line break) - another pull changes nothing; a warning, the run goes on
       DATA(lv_diff_sig) = concat_lines_of( table = lt_files sep = `,` ).
@@ -9253,6 +9302,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " repository. As long as GitHub is at the same commit there is nothing to pull
       DATA(lv_diff_head) = ``.
       DATA(lv_diff_known) = abap_false.
+      DATA(lv_pull_planned) = abap_false.
       IF lv_count > 0.
         DATA(lv_head_error) = ``.
         DATA(lv_head_url) = git_url( ls_repo-url ).
@@ -9294,6 +9344,7 @@ CLASS lcl_kit IMPLEMENTATION.
           <ls_pull_seen>-logged = abap_true.
         ENDIF.
       ELSEIF lv_count > 0.
+        lv_pull_planned = abap_true.
         " what the pull would overwrite (changed in the system, same name in another package): a go first
         DATA(lt_takeover) = VALUE string_table( ).
         DATA(lv_take_error) = ``.
@@ -9349,13 +9400,12 @@ CLASS lcl_kit IMPLEMENTATION.
                i_info = |source in the system: { lv_local_file }| ).
         ENDLOOP.
       ENDIF.
-      " translation files only (.i18n.*): abapGit cannot import all of them on every release, a pull
-      " does not change them - hint, translate in the system if needed
-      IF lv_i18n > 0.
+      " translation files (.i18n.*) left after the pull: abapGit cannot import all of them on every
+      " release - hint, translate in the system if needed
+      IF lv_i18n > 0 AND lv_pull_planned = abap_false.
         " information, not "fine" ("differ" in green confused)
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_I18N' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_i18n } translation file(s) on GitHub not imported - harmless, the texts | &&
-                      |show in the original language; a later kit version runs the translation| ).
+             i_info = i18n_text( i_repo = CONV #( ls_repo-name ) it_files = lt_i18n ) ).
       ENDIF.
     ENDLOOP.
   ENDMETHOD.
@@ -13145,7 +13195,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     IF lv_i18n_rows > 1.
       DELETE mt_issues WHERE category = 'REPO_I18N'.
-      ls_i18n-info = |Translation files not imported: { lv_i18n } - harmless, texts show in the original language|.
+      ls_i18n-info = |Translation files not imported by abapGit: { lv_i18n } - these texts stay as they were; maintain them in the system (SE63)|.
       ls_i18n-obj_name = p_all.
       ls_i18n-explain = |{ lv_i18n_all }. { explain( 'REPO_I18N' ) }|.
       APPEND ls_i18n TO mt_issues.
@@ -14321,9 +14371,35 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS own_request_holds_objects FOR TESTING.
     METHODS several_requests FOR TESTING.
     METHODS no_lock_no_text FOR TESTING.
+    METHODS translations_are_pulled_once FOR TESTING.
+    METHODS other_files_decide_the_pull FOR TESTING.
+    METHODS translation_row_is_counted FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
+  METHOD translations_are_pulled_once.
+    " #248: a repository with only new translations was never pulled
+    cl_abap_unit_assert=>assert_true( lcl_kit=>i18n_pull_needed(
+      i_files = 0 i_i18n = 6 i_known = abap_false i_pulled = abap_false ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>i18n_pull_needed(
+      i_files = 0 i_i18n = 6 i_known = abap_false i_pulled = abap_true ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>i18n_pull_needed(
+      i_files = 0 i_i18n = 6 i_known = abap_true i_pulled = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD other_files_decide_the_pull.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>i18n_pull_needed(
+      i_files = 2 i_i18n = 6 i_known = abap_false i_pulled = abap_false ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>i18n_pull_needed(
+      i_files = 0 i_i18n = 0 i_known = abap_false i_pulled = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD translation_row_is_counted.
+    " the row of all repositories reads name and number from this start
+    cl_abap_unit_assert=>assert_char_cp( exp = `Demos: 2 translation file(s)*`
+      act = lcl_kit=>i18n_text( i_repo = `Demos` it_files = VALUE #( ( `/src/a.msag.i18n.de.po` ) ( `/src/b.msag.i18n.de.po` ) ) ) ).
+  ENDMETHOD.
+
   METHOD login_error_found.
     cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `HTTP 401` ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `Unauthorized access to resource. Check your credentials` ) ).
