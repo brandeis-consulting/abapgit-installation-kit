@@ -384,7 +384,8 @@
 *& them - assignment, the role if the deployer created it,
 *& else the catalogs in its menu, the references of the apps in P_BCAT):
 *&  ROLE_UPDATE   role P_ROLE (also an existing one) with the technical
-*&                catalog(s), SU24 authorizations merged (no *) and
+*&                catalog(s) and the job catalogs (jobCatalogs) of the
+*&                project, SU24 authorizations merged (no *) and
 *&                generated profile (PFCG APIs, recorded in P_RLTRK)
 *&  ROLE_OPEN     fields without a default value stay open (hint)
 *&  ROLE_WAITING  the technical catalog does not exist yet (hint)
@@ -830,6 +831,16 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
     "! the abapGit error looks like a missing login (HTTP 401, 403, 404): only then a private repository
     "! is a likely cause
+    "! Whether content fills a role: launchpad catalogs, or - in a project without any - job catalogs
+    "! @parameter i_catalogs | catalogs of the content
+    "! @parameter i_jobs | job catalogs of the content
+    "! @parameter i_project | catalogs the installation descriptor names
+    "! @parameter i_others | job catalogs outside the content stay (uninstall of a part)
+    CLASS-METHODS fills_role IMPORTING i_catalogs TYPE i
+                                       i_jobs     TYPE i
+                                       i_project  TYPE i
+                                       i_others   TYPE abap_bool DEFAULT abap_false
+                             RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
     "! state of a plan row in neutral words
     CLASS-METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
@@ -1262,6 +1273,9 @@ CLASS lcl_kit DEFINITION FINAL.
            END OF ty_duration.
     DATA mt_durations TYPE HASHED TABLE OF ty_duration WITH UNIQUE KEY key.
     DATA mv_run_id    TYPE sysuuid_x16.
+    METHODS role_steps IMPORTING is_content TYPE ty_content
+                                 i_uninst   TYPE abap_bool
+                       RETURNING VALUE(r) TYPE abap_bool.
     METHODS deployer IMPORTING is_content TYPE ty_content
                                i_uninst   TYPE abap_bool DEFAULT abap_false
                                i_item     TYPE string OPTIONAL
@@ -2922,11 +2936,12 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'P_LPBAS' OR 'P_LPUSR'.
         lv_what = `Fiori apps of the installation descriptor up to level Basis (P_LPBAS) or My user (P_LPUSR) of ` &&
                   `the app deployer, for all apps: after step Developer it creates or extends the role P_ROLE ` &&
-                  `(proposal launchpad.role, description launchpad.roleDescription) with the technical catalog(s) ` &&
-                  `and the SU24 authorizations, generates the profile, fills the business catalog P_BCAT ` &&
+                  `(proposal launchpad.role, description launchpad.roleDescription) with the technical catalog(s), ` &&
+                  `the job catalogs (key jobCatalogs) and the SU24 authorizations of both, generates the ` &&
+                  `profile, fills the business catalog P_BCAT ` &&
                   `(customizing of this client); P_LPUSR also assigns the role to P_USER. Uninstall: removes the ` &&
                   `assignment and the references of the apps in the business catalog, deletes the role if the ` &&
-                  `deployer created it (else removes the catalogs from its menu).`.
+                  `deployer created it (else removes the project's entries from its menu).`.
         lv_critical = `Changes authorizations of users.`.
         lv_reversible = `In PFCG/SU01 and the Launchpad Content Manager.`.
         lv_transport = `Role: in the customizing request P_RLTRK (field "Customizing request for roles", required ` &&
@@ -2939,7 +2954,7 @@ CLASS lcl_kit IMPLEMENTATION.
                   `The business catalog P_BCAT is not recorded - it stays local in this client.`.
         lv_transport = `Yes - this request transports the role.`.
       WHEN 'P_USER'.
-        lv_what = `User whose authorizations for the apps are checked (APP_AUTH, read only) and who gets the role ` &&
+        lv_what = `User whose authorizations for the apps and job catalogs are checked (APP_AUTH, read only) and who gets the role ` &&
                   `with the Basis steps.`.
       WHEN 'P_ROLE'.
         lv_what = `Role of the Basis steps (proposal of the installation descriptor), no package. Empty = no role ` &&
@@ -4457,7 +4472,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `SU24 values exist. Changes nothing; the steps are LP_APP and SU24_MISSING (install) or ` &&
                                  `UNINST_LP (uninstall).`
       WHEN 'PLAN_JOB'       THEN `Plan (read only): a job catalog of the installation descriptor (key jobCatalogs) - ` &&
-                                 `SU24 objects and whether the SU24 values exist. Changes nothing.`
+                                 `SU24 objects and whether the SU24 values exist. Changes nothing; the steps are SU24_MISSING and, at ` &&
+                                 `level Basis or My user, ROLE_UPDATE (job catalog into the menu of the role P_ROLE).`
       WHEN 'UNINST_ADDED'   THEN `Information: a repository the selection did not name is uninstalled too - it depends ` &&
                                  `on a removed one and cannot stay. Nothing extra happens beyond removing that repository ` &&
                                  `like the others.`
@@ -4786,9 +4802,11 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'APP_AUTH'       THEN `Read only: lists what the application needs (S_START R3TR G4BA/SAJC <name> - the ` &&
                                  `start check of OData V4 services on S/4 -, SU24 proposals per activity) and checks P_USER with the standard check ` &&
                                  `AUTHORITY_CHECK (another user than yourself needs S_RFC for SU_RAUTH_CHECK_FOR_USER). ` &&
-                                 `Roles are maintained by the role administration (PFCG), not by the kit.`
+                                 `Changes nothing: the kit changes only the role P_ROLE, at level Basis or My user (ROLE_UPDATE); all ` &&
+                                 `other roles belong to the role administration (PFCG).`
       WHEN 'AUTH_REQUEST'   THEN `Hint only: send this text to the role administration (Basis). With SU24 proposals ` &&
-                                 `PFCG proposes the values when the service or job catalog is added to the role menu.`
+                                 `PFCG proposes the values when the service or job catalog is added to the role menu. The Fiori level ` &&
+                                 `Basis puts the project's apps and job catalogs into the role P_ROLE, My user also assigns it to P_USER.`
       WHEN 'DEPLOYER'       THEN `Hint only: the app deployer ZFAD_APP_DEPLOYER is missing. It is a tool of the kit's own ` &&
                                  `descriptor and comes with step KIT_UPDATE (local package $ZFAD); the launchpad and SU24 ` &&
                                  `steps run in it.`
@@ -4897,10 +4915,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
       WHEN 'ROLE_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
-                                 `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), authorizations from the SU24 ` &&
+                                 `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), also the job catalogs of the ` &&
+                                 `installation descriptor (key jobCatalogs), authorizations from the SU24 ` &&
                                  `default values merged with the existing ones, no * (fields without default value stay open), profile ` &&
                                  `generated - PFCG APIs (PRGN_*, CL_PFCG_MENU_MODIFY), recorded in the customizing request P_RLTRK (roles have ` &&
-                                 `no package; required when the client records customizing changes, NO_ROLE_REQ). Long-term: users of the role can start the apps. Reversible: uninstall or PFCG.`
+                                 `no package; required when the client records customizing changes, NO_ROLE_REQ). Long-term: users of the role can start the apps and schedule the jobs, with all ` &&
+                                 `their SU24 values (e.g. delete for a clean-up job). Reversible: uninstall or PFCG.`
       WHEN 'NO_ROLE_REQ'    THEN `Stop (test run: warning): the steps Basis and My user create, change or delete the PFCG ` &&
                                  `role P_ROLE - client customizing without package. When the client records customizing changes ` &&
                                  `(SCC4), they need a modifiable customizing request in the field "Customizing request for roles" ` &&
@@ -5580,15 +5600,15 @@ CLASS lcl_kit IMPLEMENTATION.
     " values and catalogs (P_TRKORR)
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_before) = lp_leftovers( lv_package ).
+    content_of( EXPORTING i_root = lv_package IMPORTING es_content = DATA(ls_content) ).
     IF i_test = abap_true.
       r = |Delete { lv_before } (launchpad API, SU24 API), record in { p_trkorr }| &&
-          COND string( WHEN p_lpdev = abap_false
+          COND string( WHEN role_steps( is_content = ls_content i_uninst = abap_true ) = abap_true
                          THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer created it (record in | &&
                               |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) }), references | &&
                               |in business catalog { p_bcat } (deployer step Basis, local in this client - no request)| ).
       RETURN.
     ENDIF.
-    content_of( EXPORTING i_root = lv_package IMPORTING es_content = DATA(ls_content) ).
     DATA(lv_errors) = ``.
     DATA(lv_basis_error) = abap_false.
 
@@ -5810,6 +5830,34 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD fills_role.
+    r = xsdbool( i_catalogs > 0 OR ( i_project = 0 AND i_jobs > 0 AND i_others = abap_false ) ).
+  ENDMETHOD.
+
+
+  METHOD role_steps.
+    " the deployer's steps Basis and My user for this content. An uninstall deletes a role the deployer
+    " created: the uninstall of a part keeps it while job catalogs of the project stay (project without
+    " launchpad catalogs), as a catalog that apps of another repository use keeps it
+    CHECK p_lpdev = abap_false.
+    DATA(lv_others) = abap_false.
+    IF i_uninst = abap_true AND all_selected( ) = abap_false.
+      LOOP AT mt_descriptors INTO DATA(ls_other) WHERE object = 'SAJC'.
+        CHECK NOT line_exists( is_content-su24[ object = `SAJC` name = CONV string( ls_other-obj_name ) ] ).
+        IF package_exists( ls_other-devclass ) = abap_true.
+          lv_others = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    r = fills_role( i_catalogs = lines( is_content-catalogs )
+                    i_jobs     = REDUCE i( INIT n = 0 FOR ls_su24 IN is_content-su24
+                                           WHERE ( object = `SAJC` ) NEXT n = n + 1 )
+                    i_project  = lines( zcl_aik_descriptor=>gs-launchpad-catalogs )
+                    i_others   = lv_others ).
+  ENDMETHOD.
+
+
   METHOD deployer.
     " the app deployer with the content as JSON (SUBMIT, no list); its findings come via memory
     CLEAR: et_rows, e_error.
@@ -5823,11 +5871,16 @@ CLASS lcl_kit IMPLEMENTATION.
                                              pretty_name = /ui2/cl_json=>pretty_mode-camel_case
                                              compress    = abap_true ).
     " steps of the deployer: Developer always; with P_LPBAS/P_LPUSR also Basis (role P_ROLE and/or business
-    " catalog P_BCAT for the technical catalogs) and My user (P_ROLE for P_USER). The kit creates what is
-    " missing (options "create if missing" on)
-    DATA(lv_basis) = xsdbool( p_lpdev = abap_false AND is_content-catalogs IS NOT INITIAL
-                              AND ( p_role IS NOT INITIAL OR p_bcat IS NOT INITIAL ) ).
-    DATA(lv_user)  = xsdbool( p_lpusr = abap_true AND is_content-catalogs IS NOT INITIAL AND p_role IS NOT INITIAL ).
+    " catalog P_BCAT for the technical catalogs, the job catalogs into the role) and My user (P_ROLE for
+    " P_USER). The kit creates what is missing (options "create if missing" on). Without a technical
+    " catalog there is nothing for a business catalog
+    DATA(lv_steps) = role_steps( is_content = is_content i_uninst = i_uninst ).
+    DATA lv_bcat LIKE p_bcat.
+    IF is_content-catalogs IS NOT INITIAL.
+      lv_bcat = p_bcat.
+    ENDIF.
+    DATA(lv_basis) = xsdbool( lv_steps = abap_true AND ( p_role IS NOT INITIAL OR lv_bcat IS NOT INITIAL ) ).
+    DATA(lv_user)  = xsdbool( lv_steps = abap_true AND p_lpusr = abap_true AND p_role IS NOT INITIAL ).
     " a single step or an uninstall changes: the kit clears the caches once at the end (LP_CACHE_ONCE)
     DATA(lv_nocache) = xsdbool( i_item IS NOT INITIAL OR ( i_uninst = abap_true AND i_test = abap_false ) ).
     FREE MEMORY ID c_deployer.
@@ -5843,7 +5896,7 @@ CLASS lcl_kit IMPLEMENTATION.
                          WITH p_newrol = abap_true
                          WITH p_rolds  = p_rolds
                          WITH p_rltrk  = p_rltrk
-                         WITH p_bcat   = p_bcat
+                         WITH p_bcat   = lv_bcat
                          WITH p_newbct = abap_true
                          WITH p_user   = p_user
                          WITH p_test   = i_test
@@ -9860,7 +9913,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " the deployer's test run with the steps of the real uninstall (P_LPDEV/P_LPBAS/P_LPUSR): one NO_AUTH
     " row per step it would skip. No deployer or no launchpad content: nothing to check here
     DATA(ls_content) = content( ).
-    CHECK ls_content-apps IS NOT INITIAL OR ls_content-catalogs IS NOT INITIAL.
+    CHECK ls_content-apps IS NOT INITIAL OR ls_content-catalogs IS NOT INITIAL
+       OR role_steps( is_content = ls_content i_uninst = abap_true ) = abap_true.
     deployer( EXPORTING is_content = ls_content
                         i_uninst   = abap_true
                         i_test     = abap_true
@@ -11042,14 +11096,15 @@ CLASS lcl_kit IMPLEMENTATION.
       " launchpad content (and the kit's role) first: the class that defines it goes with the purge
       DATA(lv_launchpad) = COND string( WHEN lv_exists = abap_true THEN lp_leftovers( ls_repo-package ) ).
       IF lv_launchpad IS NOT INITIAL.
+        content_of( EXPORTING i_root = ls_repo-package IMPORTING es_content = DATA(ls_lp_content) ).
+        DATA(lv_role_goes) = role_steps( is_content = ls_lp_content i_uninst = abap_true ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = lv_name
              " the role goes with the deployer's step Basis: the plan names it
-             i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
+             i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN lv_role_goes = abap_true AND p_role IS NOT INITIAL
                                           THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
                                                |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the repository|
              i_action = 'Delete launchpad content (API)' ).
         find_deployer( c_uninst ).
-        content_of( EXPORTING i_root = ls_repo-package IMPORTING es_content = DATA(ls_lp_content) ).
         LOOP AT ls_lp_content-catalogs INTO DATA(ls_lp_catalog).
           DATA(lv_lp_refs) = catalog_references( i_catalog = ls_lp_catalog-id i_broken = abap_false ).
           IF lv_lp_refs IS NOT INITIAL.
@@ -11176,8 +11231,10 @@ CLASS lcl_kit IMPLEMENTATION.
     " of a repository; with P_LPBAS/P_LPUSR also the deployer's steps My user and Basis)
     DATA(lv_root_launchpad) = lp_leftovers( p_all ).
     IF lv_root_launchpad IS NOT INITIAL.
+      content_of( EXPORTING i_root = p_all IMPORTING es_content = DATA(ls_root_content) ).
+      DATA(lv_root_role) = role_steps( is_content = ls_root_content i_uninst = abap_true ).
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN p_lpdev = abap_false AND p_role IS NOT INITIAL
+           i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN lv_root_role = abap_true AND p_role IS NOT INITIAL
                                         THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
                                                |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the rest|
            i_action = 'Delete launchpad content (API)' ).
@@ -14374,9 +14431,37 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS translations_are_pulled_once FOR TESTING.
     METHODS other_files_decide_the_pull FOR TESTING.
     METHODS translation_row_is_counted FOR TESTING.
+    METHODS catalog_fills_the_role FOR TESTING.
+    METHODS jobs_alone_fill_the_role FOR TESTING.
+    METHODS jobs_wait_for_the_catalog FOR TESTING.
+    METHODS role_stays_for_other_jobs FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
+  METHOD catalog_fills_the_role.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>fills_role(
+      i_catalogs = 1 i_jobs = 0 i_project = 1 ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>fills_role(
+      i_catalogs = 0 i_jobs = 0 i_project = 0 ) ).
+  ENDMETHOD.
+
+  METHOD jobs_alone_fill_the_role.
+    " #158: a project without apps got no role
+    cl_abap_unit_assert=>assert_true( lcl_kit=>fills_role(
+      i_catalogs = 0 i_jobs = 2 i_project = 0 ) ).
+  ENDMETHOD.
+
+  METHOD jobs_wait_for_the_catalog.
+    " the descriptor names a catalog, but no app for it exists yet - or another repository uses it
+    cl_abap_unit_assert=>assert_false( lcl_kit=>fills_role(
+      i_catalogs = 0 i_jobs = 2 i_project = 1 ) ).
+  ENDMETHOD.
+
+  METHOD role_stays_for_other_jobs.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>fills_role(
+      i_catalogs = 0 i_jobs = 1 i_project = 0 i_others = abap_true ) ).
+  ENDMETHOD.
+
   METHOD translations_are_pulled_once.
     " #248: a repository with only new translations was never pulled
     cl_abap_unit_assert=>assert_true( lcl_kit=>i18n_pull_needed(
