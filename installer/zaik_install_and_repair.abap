@@ -841,6 +841,10 @@ CLASS lcl_kit DEFINITION FINAL.
                                        i_project  TYPE i
                                        i_others   TYPE abap_bool DEFAULT abap_false
                              RETURNING VALUE(r) TYPE abap_bool.
+    "! Error of a call to GitHub; a certificate the system does not trust names the way out first
+    CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Repositories a run could not compare with GitHub, for verdict and title (empty for 0)
+    CLASS-METHODS not_compared IMPORTING i_count TYPE i RETURNING VALUE(r) TYPE string.
     CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
     "! state of a plan row in neutral words
     CLASS-METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
@@ -3628,6 +3632,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_restart) = ``.            " a restart row: its finding becomes the verdict
     DATA lt_skipped TYPE string_table.    " what is missing although no step is left: never "done"
     DATA(lv_nopubl) = 0.
+    DATA(lv_unread) = 0.     " REPO_ERROR: repositories not compared with GitHub
+    DATA(lv_waiting) = 0.    " REPO_WAITING: not compared either
     DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_first) = ``.    " the first red row: the summary names it
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
@@ -3670,6 +3676,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF ls_issue-category = 'REPO_DATALOSS'.
         lv_open += 1.
         APPEND |tables in { ls_issue-obj_name } not pulled, the change can lose data - see REPO_DATALOSS| TO lt_skipped.
+      ELSEIF ls_issue-category = 'REPO_ERROR' AND ls_issue-status = c_warn.
+        " never "all fine": nobody knows whether there is something to do
+        lv_open += 1.
+        lv_unread += COND i( WHEN ls_issue-obj_name = p_all THEN nmax( val1 = 1 val2 = lines( mt_repo_sel ) ) ELSE 1 ).
       ELSEIF ls_issue-category = 'G4BA_NOPUBL' AND ls_issue-status = c_warn.
         " an app of the project without a published service gets no data
         lv_open += 1.
@@ -3698,6 +3708,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                          ELSE ls_issue-devclass ) ) }|.
       ELSEIF ls_issue-status = c_hint.
         lv_hint += 1.
+        IF ls_issue-category = 'REPO_WAITING'.
+          lv_waiting += 1.
+        ENDIF.
       ELSE.
         lv_open += 1.
         IF ls_issue-action IS NOT INITIAL.
@@ -3714,6 +3727,11 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     IF lv_nopubl > 0.
       APPEND |{ lv_nopubl } service(s) of the apps not published - publish them in /IWFND/V4_ADMIN| TO lt_skipped.
+    ENDIF.
+    " what waits for a repository that could not be read was not compared either
+    DATA(lv_not_compared) = not_compared( COND #( WHEN lv_unread > 0 THEN lv_unread + lv_waiting ) ).
+    IF lv_not_compared IS NOT INITIAL.
+      APPEND |{ lv_not_compared } - see REPO_ERROR| TO lt_skipped.
     ENDIF.
     " traffic light and verdict for the list header: all fine is visible at a glance
     " ATC left out (no usable default check variant): the run is not verified - never green
@@ -3773,6 +3791,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                                      OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
                                                      OR ( p_test = abap_true AND lv_steps > 0 ) )
                                 THEN |, { lv_warn } warning(s)| ) &&
+                 COND string( WHEN lv_not_compared IS NOT INITIAL
+                               AND ( lv_error > 0 OR lv_restart IS NOT INITIAL OR lv_go > 0
+                                     OR ( p_test = abap_true AND lv_steps > 0 ) )
+                                THEN |; { lv_not_compared }| ) &&
                  COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
     " the list title keeps 70 characters: test or real run and the state in short
     mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
@@ -3783,6 +3805,7 @@ CLASS lcl_kit IMPLEMENTATION.
                            WHEN lv_restart IS NOT INITIAL THEN `start again`
                            WHEN p_test = abap_true AND lv_steps > 0 THEN |{ lv_steps } step(s) would run|
                            WHEN lv_go > 0 THEN |{ lv_go } step(s) wait for your go|
+                           WHEN lv_not_compared IS NOT INITIAL THEN lv_not_compared
                            WHEN lv_open > 0 THEN |{ lv_open } step(s) open|
                            WHEN lv_warn = 1 AND p_test = abap_true AND lv_done = 0 THEN |nothing to do, 1 warning: { lv_warn_what }|
                            WHEN lv_warn = 1 THEN |done, 1 warning: { lv_warn_what }|
@@ -4799,6 +4822,10 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'TO_WORKLIST'    THEN `Puts the object into the inactive worklist (API) so that a mass activation takes it. ` &&
                                  `Local only; the activation itself is recorded in a request.`
       WHEN 'SU24_EMPTY'     THEN `Hint only: maintain SU24 default values (SU22/SU24 are not part of the repositories).`
+      WHEN 'REPO_ERROR'     THEN `abapGit could not read or compare the repository: nobody knows whether there is something ` &&
+                                 `to install or update, so the run is not green. Remove the cause in the row and start again. A ` &&
+                                 `certificate that is not trusted (CERT_UNTRUSTED): import ISRG Root X1, the root of GitHub's certificates, in ` &&
+                                 `STRUST into the SSL client (Anonymous). A private repository: SM59 destination with a GitHub token in P_GITDST.`
       WHEN 'APP_AUTH'       THEN `Read only: lists what the application needs (S_START R3TR G4BA/SAJC <name> - the ` &&
                                  `start check of OData V4 services on S/4 -, SU24 proposals per activity) and checks P_USER with the standard check ` &&
                                  `AUTHORITY_CHECK (another user than yourself needs S_RFC for SU_RAUTH_CHECK_FOR_USER). ` &&
@@ -8748,7 +8775,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_client->get_last_error( IMPORTING message = lv_message ).
         lo_client->close( EXCEPTIONS OTHERS = 1 ).
         add( i_prio = 0 i_kind = c_install i_category = 'GIT_DEST' i_object = 'DEVC' i_name = CONV #( p_all )
-             i_info = |SM59 destination { lv_dest }: github.com not reached - { lv_message } (SSL: STRUST, client ANONYM)| ).
+             i_info = |SM59 destination { lv_dest }: github.com not reached - { github_error( lv_message ) } (SSL: STRUST, client ANONYM)| ).
         RETURN.
       ENDIF.
       lo_client->response->get_status( IMPORTING code = lv_code reason = lv_reason ).
@@ -9089,7 +9116,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK repo_selected( ) = abap_true.
     DATA(lv_pool) = git_pool( ).
     IF lv_pool IS INITIAL.
-      add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = CONV #( p_all )
+      add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = CONV #( p_all ) i_warn = abap_true
            i_info = mv_pool_error ).
       RETURN.
     ENDIF.
@@ -9148,7 +9175,7 @@ CLASS lcl_kit IMPLEMENTATION.
       PERFORM repo_info IN PROGRAM (lv_pool) USING ls_repo-package
                                              CHANGING lv_found lv_url lv_branch lv_error.
       IF lv_error IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
              i_info = |{ ls_repo-name }: { lv_error }| ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
@@ -9213,7 +9240,7 @@ CLASS lcl_kit IMPLEMENTATION.
         PERFORM repo_exclude IN PROGRAM (lv_pool) USING ls_repo-package lt_release abap_false
                                                   CHANGING lt_missing lv_error.
         IF lv_error IS NOT INITIAL.
-          add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
                i_info = |{ ls_repo-name }: { lv_error }| ).
           APPEND ls_repo-name TO lt_open.
           CONTINUE.
@@ -9270,8 +9297,8 @@ CLASS lcl_kit IMPLEMENTATION.
       PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep
                                                 CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
       IF lv_error IS NOT INITIAL.
-        add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
-             i_info = |{ ls_repo-name }: { lv_error }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+             i_info = |{ ls_repo-name }: { github_error( lv_error ) }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
                                                                 THEN ` - private repository? SM59 destination with a ` &&
                                                                      `GitHub token in P_GITDST (F1)` ) }| ).
         APPEND ls_repo-name TO lt_open.
@@ -9303,8 +9330,8 @@ CLASS lcl_kit IMPLEMENTATION.
         PERFORM repo_tables_held IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
                                                       CHANGING lt_held_names lt_held_files lt_held_texts lv_error.
         IF lv_error IS NOT INITIAL.
-          add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name
-               i_info = |{ ls_repo-name }: { lv_error }| ).
+          add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+               i_info = |{ ls_repo-name }: { github_error( lv_error ) }| ).
           APPEND ls_repo-name TO lt_open.
           CONTINUE.
         ENDIF.
@@ -11768,6 +11795,21 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     APPEND |{ lv_package }\|{ r }| TO mt_foreign.
+  ENDMETHOD.
+
+
+  METHOD github_error.
+    " GitHub's chain ends at ISRG Root X1 (Let's Encrypt, checked 2026-12-28)
+    r = COND #( WHEN i_error CS `CERT_UNTRUSTED`
+                  THEN |the system does not trust GitHub's certificate - STRUST, SSL client (Anonymous): import | &&
+                       |ISRG Root X1. { i_error }|
+                ELSE i_error ).
+  ENDMETHOD.
+
+
+  METHOD not_compared.
+    r = COND #( WHEN i_count = 1 THEN `1 repository not compared with GitHub`
+                WHEN i_count > 1 THEN |{ i_count } repositories not compared with GitHub| ).
   ENDMETHOD.
 
 
@@ -14419,6 +14461,9 @@ ENDCLASS.
 CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
     METHODS login_error_found FOR TESTING.
+    METHODS untrusted_names_the_root FOR TESTING.
+    METHODS other_error_stays_as_it_is FOR TESTING.
+    METHODS not_compared_is_counted FOR TESTING.
     METHODS other_error_is_no_login FOR TESTING.
     METHODS diff_row_found_by_its_start FOR TESTING.
     METHODS diff_row_fits_the_log FOR TESTING.
@@ -14483,6 +14528,23 @@ CLASS ltc_rows IMPLEMENTATION.
     " the row of all repositories reads name and number from this start
     cl_abap_unit_assert=>assert_char_cp( exp = `Demos: 2 translation file(s)*`
       act = lcl_kit=>i18n_text( i_repo = `Demos` it_files = VALUE #( ( `/src/a.msag.i18n.de.po` ) ( `/src/b.msag.i18n.de.po` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD untrusted_names_the_root.
+    " #256: the row asked for a private repository; the way out comes before the long error text
+    DATA(lv_text) = lcl_kit=>github_error( `HTTP error 421 (SSSLERR_PEER_CERT_UNTRUSTED)` ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `*STRUST*ISRG Root X1*SSSLERR_PEER_CERT_UNTRUSTED*` ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( lv_text ) ).
+  ENDMETHOD.
+
+  METHOD other_error_stays_as_it_is.
+    cl_abap_unit_assert=>assert_equals( exp = `HTTP 404` act = lcl_kit=>github_error( `HTTP 404` ) ).
+  ENDMETHOD.
+
+  METHOD not_compared_is_counted.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>not_compared( 0 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1 repository not compared with GitHub` act = lcl_kit=>not_compared( 1 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `2 repositories not compared with GitHub` act = lcl_kit=>not_compared( 2 ) ).
   ENDMETHOD.
 
   METHOD login_error_found.

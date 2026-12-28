@@ -689,7 +689,7 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     IF sy-subrc <> 0.
       lo_client->get_last_error( IMPORTING message = lv_message ).
       e_error = |{ i_what } not read from { i_url }: { lv_message } (SSL client certificates as | &&
-                |for abapGit, STRUST)|.
+                |for abapGit, STRUST{ COND string( WHEN lv_message CS `CERT_UNTRUSTED` THEN `: import ISRG Root X1` ) })|.
       lo_client->close( EXCEPTIONS OTHERS = 1 ).
       RETURN.
     ENDIF.
