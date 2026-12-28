@@ -4961,7 +4961,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `changed. Copy it to the customer namespace and use the copy as P_ROLE.`
       WHEN 'ROLE_OPEN'      THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the role has fields without a value (SU24 has no ` &&
                                  `default value, e.g. which processes a monitoring app shows). Nothing is filled with * - maintain ` &&
-                                 `them in PFCG; until then the role grants nothing for that field.`
+                                 `them in PFCG and generate the profile there: PFCG generates none while a field is open, so until then ` &&
+                                 `a new role grants nothing and an existing one keeps its old profile.`
       WHEN 'BCAT_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR and P_BCAT): creates the business ` &&
                                  `catalog P_BCAT if missing and adds a reference to every tile and target mapping of the technical ` &&
                                  `catalog(s); references to apps that no longer exist are removed, other entries stay. SAP's page builder ` &&
