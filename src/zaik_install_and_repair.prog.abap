@@ -679,16 +679,33 @@ SELECTION-SCREEN END OF SCREEN 2000.
 CLASS lcl_aunit_listener DEFINITION FINAL.
   PUBLIC SECTION.
     INTERFACES if_aunit_listener.
+    " every test method counts once: passed + skipped + failed = MV_METHODS
     DATA mv_methods  TYPE i READ-ONLY.
     DATA mv_failures TYPE i READ-ONLY.
     " severity low: the test skipped itself (a prerequisite is missing, e.g. a feature of a newer
-    " release) - not a failure; the first reasons go into the details of the row
+    " release) - not a failure
     DATA mv_skipped  TYPE i READ-ONLY.
+    DATA mv_passed   TYPE i READ-ONLY.
     DATA mt_texts    TYPE string_table READ-ONLY.
-    DATA mt_skip_texts TYPE string_table READ-ONLY.
+    "! The counting rules without ABAP Unit's objects: a test method starts, reports, ends. A report
+    "! outside of a method comes from SETUP: ABAP Unit then never starts the method
+    METHODS begin_method IMPORTING i_name TYPE csequence.
+    METHODS report IMPORTING i_skip TYPE abap_bool i_text TYPE csequence.
+    METHODS end_method.
+    "! The reasons of the skipped tests, each once with its number: the row has 255 characters
+    METHODS skip_text RETURNING VALUE(r) TYPE string.
   PRIVATE SECTION.
-    DATA mv_class  TYPE string.
-    DATA mv_method TYPE string.
+    TYPES: BEGIN OF ty_reason,
+             text  TYPE string,
+             first TYPE string,
+             count TYPE i,
+           END OF ty_reason.
+    DATA mt_reasons   TYPE STANDARD TABLE OF ty_reason WITH EMPTY KEY.
+    DATA mv_class     TYPE string.
+    DATA mv_method    TYPE string.
+    DATA mv_in_method TYPE abap_bool.
+    DATA mv_failed_now  TYPE abap_bool.
+    DATA mv_skipped_now TYPE abap_bool.
     METHODS add_failure IMPORTING i_failure TYPE REF TO if_aunit_info_failure.
 ENDCLASS.
 
@@ -704,10 +721,10 @@ CLASS lcl_aunit_listener IMPLEMENTATION.
   METHOD if_aunit_listener~class_end.
   ENDMETHOD.
   METHOD if_aunit_listener~method_start.
-    mv_method = info->name.
-    mv_methods += 1.
+    begin_method( info->name ).
   ENDMETHOD.
   METHOD if_aunit_listener~method_end.
+    end_method( ).
   ENDMETHOD.
   METHOD if_aunit_listener~assert_failure.
     add_failure( failure ).
@@ -728,16 +745,53 @@ CLASS lcl_aunit_listener IMPLEMENTATION.
   ENDMETHOD.
   METHOD add_failure.
     DATA(ls_header) = i_failure->get_header_description( ).
-    IF i_failure->get_level( ) = '0'.    " IF_ABAP_UNIT_CONSTANT=>SEVERITY-LOW
-      mv_skipped += 1.
-      IF lines( mt_skip_texts ) < 5.
-        APPEND |{ mv_class }->{ mv_method }: { concat_lines_of( table = ls_header-params sep = ` ` ) }| TO mt_skip_texts.
+    report( i_skip = xsdbool( i_failure->get_level( ) = '0' )    " IF_ABAP_UNIT_CONSTANT=>SEVERITY-LOW
+            i_text = concat_lines_of( table = ls_header-params sep = ` ` ) ).
+  ENDMETHOD.
+  METHOD begin_method.
+    mv_method = i_name.
+    mv_methods += 1.
+    mv_in_method = abap_true.
+    CLEAR: mv_failed_now, mv_skipped_now.
+  ENDMETHOD.
+  METHOD report.
+    DATA(lv_where) = COND string( WHEN mv_in_method = abap_true THEN |{ mv_class }->{ mv_method }| ELSE mv_class ).
+    IF i_skip = abap_false.
+      mv_failures += 1.
+      mv_failed_now = mv_in_method.
+      IF lines( mt_texts ) < 3.
+        APPEND |{ lv_where }: { i_text }| TO mt_texts.
       ENDIF.
       RETURN.
     ENDIF.
-    mv_failures += 1.
-    CHECK lines( mt_texts ) < 3.
-    APPEND |{ mv_class }->{ mv_method }: { concat_lines_of( table = ls_header-params sep = ` ` ) }| TO mt_texts.
+    ASSIGN mt_reasons[ text = i_text ] TO FIELD-SYMBOL(<ls_reason>).
+    IF sy-subrc = 0.
+      <ls_reason>-count += 1.
+    ELSE.
+      APPEND VALUE #( text = i_text first = lv_where count = 1 ) TO mt_reasons.
+    ENDIF.
+    IF mv_in_method = abap_true.
+      mv_skipped_now = abap_true.
+    ELSE.
+      " skipped in SETUP: a test method that never started
+      mv_methods += 1.
+      mv_skipped += 1.
+    ENDIF.
+  ENDMETHOD.
+  METHOD end_method.
+    CHECK mv_in_method = abap_true.
+    mv_in_method = abap_false.
+    IF mv_failed_now = abap_true.
+      RETURN.
+    ELSEIF mv_skipped_now = abap_true.
+      mv_skipped += 1.
+    ELSE.
+      mv_passed += 1.
+    ENDIF.
+  ENDMETHOD.
+  METHOD skip_text.
+    r = concat_lines_of( sep = ` / ` table = VALUE string_table( FOR ls_reason IN mt_reasons
+          ( |{ ls_reason-count }x { ls_reason-text } ({ ls_reason-first }{ COND string( WHEN ls_reason-count > 1 THEN `, ...` ) })| ) ) ).
   ENDMETHOD.
 ENDCLASS.
 
@@ -829,6 +883,11 @@ CLASS lcl_kit DEFINITION FINAL.
                                                e_level    TYPE char1.
     "! Test run text of a branch switch: the switch, and (F1) the folders of packages for other releases
     "! that the real run excludes after the switch, before the pull - the test run reads only the old branch
+    "! The go of this run does not cover a takeover: this run switched the branch, so no test run could
+    "! list the objects (#221). A click counts: the list is on the screen
+    CLASS-METHODS takeover_unseen IMPORTING i_category TYPE csequence i_package TYPE csequence
+                                            it_switched TYPE string_table i_click TYPE abap_bool
+                                  RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS branch_switch_text IMPORTING i_repo   TYPE csequence
                                                i_branch TYPE csequence
                                                it_other TYPE string_table
@@ -860,6 +919,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! @parameter i_jobs | job catalogs of the content
     "! @parameter i_project | catalogs the installation descriptor names
     "! @parameter i_others | job catalogs outside the content stay (uninstall of a part)
+    "! What an uninstall does to the role: a part of the project only takes its entries out (#254)
+    CLASS-METHODS role_goes_text IMPORTING i_role TYPE csequence i_request TYPE csequence i_part TYPE abap_bool
+                                 RETURNING VALUE(r) TYPE string.
     CLASS-METHODS fills_role IMPORTING i_catalogs TYPE i
                                        i_jobs     TYPE i
                                        i_project  TYPE i
@@ -1521,6 +1583,8 @@ CLASS lcl_kit DEFINITION FINAL.
              logged  TYPE abap_bool,
            END OF ty_pull_seen.
     DATA mt_pull_seen TYPE SORTED TABLE OF ty_pull_seen WITH UNIQUE KEY package.
+    " repositories this run switched to another branch: nobody has seen yet what their pull overwrites
+    DATA mt_switched TYPE string_table.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
     " init classes of the repositories (descriptor key initClass, P_INIT): after the pulls, before VERIFY
     METHODS run_init_classes.
@@ -4524,6 +4588,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ( object = 'AUTH' table = 'AUTHX'            field = 'FIELDNAME' )
       ( object = 'SAJC' table = 'APJ_W_JCE_ROOT'   field = 'JOB_CATALOG_ENTRY_NAME' )
       ( object = 'SAJT' table = 'APJ_W_JT_ROOT'    field = 'JOB_TEMPLATE_NAME' )
+      " application log object: locked in the run's own request it went, its directory entry stayed
+      " and stopped the uninstall
+      ( object = 'APLO' table = 'BALOBJ'           field = 'OBJECT' )
       " transport object of a maintenance view and authorization class: abapGit deletes the
       " object but can leave the directory entry (uninstall stops with objects left)
       ( object = 'TOBJ' table = 'OBJH'             field = 'OBJECTNAME' )
@@ -4929,7 +4996,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `where GitHub has it, else the branch the descriptor names for it, else main; with P_BRANCH an ` &&
                                  `installed repository without that branch stays where it is). With your go the kit switches it via the abapGit ` &&
                                  `API; the pull after it brings that branch's state into the system, recorded in ` &&
-                                 `P_TRKORR. Without the go the pull stays on the current branch. Long-term: abapGit and ` &&
+                                 `P_TRKORR. When that pull would overwrite, move or delete objects of this system, the run lists them and stops there ` &&
+                                 `(REPO_TAKEOVER needs a new go). Without the go the pull stays on the current branch. Long-term: abapGit and ` &&
                                  `every later run follow the new branch. Reversible by switching back and pulling.`
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
@@ -5198,7 +5266,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_APPLOG'  THEN `CRITICAL (uninstall): deletes the application logs (SLG1) of the log objects of the ` &&
                                  `repository in this client (BAL_DB_DELETE). Runs before the purge, which deletes the ` &&
                                  `log objects. Logs are data, nothing is transported - other clients and systems keep ` &&
-                                 `theirs (uninstall there or delete them with SLG2). Not reversible.`
+                                 `theirs (uninstall there or delete them with SLG2 - a log protected until its expiry date only after it). ` &&
+                                 `Not reversible.`
       WHEN 'UNINST_OBJ'     THEN `CRITICAL: deletes all objects of the repository incl. table data (abapGit purge, ` &&
                                  `recorded in P_TRKORR - a transport deletes them in the follow-on systems too). Leftover ` &&
                                  `directory entries without object and the deletion flags of the open request are removed ` &&
@@ -5821,8 +5890,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF i_test = abap_true.
       r = |Delete { lv_before } (launchpad API, SU24 API), record in { p_trkorr }| &&
           COND string( WHEN role_steps( is_content = ls_content i_uninst = abap_true ) = abap_true
-                         THEN |; P_LPBAS/P_LPUSR: role { p_role } if the deployer created it (record in | &&
-                              |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) }), references | &&
+                         THEN |; P_LPBAS/P_LPUSR{ role_goes_text( i_role = p_role i_request = p_rltrk
+                                                                  i_part = xsdbool( all_selected( ) = abap_false ) ) }, references | &&
                               |in business catalog { p_bcat } (deployer step Basis, local in this client - no request)| ).
       RETURN.
     ENDIF.
@@ -6047,6 +6116,15 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD role_goes_text.
+    CHECK i_role IS NOT INITIAL.
+    r = |, | && COND string( WHEN i_part = abap_true
+                             THEN |only the entries of this part in role { condense( CONV string( i_role ) ) }, the role stays|
+                             ELSE |role { condense( CONV string( i_role ) ) } with its user assignments if the deployer created it| ) &&
+        | (request { COND string( WHEN i_request IS INITIAL THEN `-` ELSE condense( CONV string( i_request ) ) ) })|.
+  ENDMETHOD.
+
+
   METHOD fills_role.
     r = xsdbool( i_catalogs > 0 OR ( i_project = 0 AND i_jobs > 0 AND i_others = abap_false ) ).
   ENDMETHOD.
@@ -6097,7 +6175,10 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_bcat = p_bcat.
     ENDIF.
     DATA(lv_basis) = xsdbool( lv_steps = abap_true AND ( p_role IS NOT INITIAL OR lv_bcat IS NOT INITIAL ) ).
-    DATA(lv_user)  = xsdbool( lv_steps = abap_true AND p_lpusr = abap_true AND p_role IS NOT INITIAL ).
+    " a part of the project goes: the role and its users stay for the rest, the deployer takes only the
+    " content of the part out of it (P_PART)
+    DATA(lv_part)  = xsdbool( i_uninst = abap_true AND all_selected( ) = abap_false ).
+    DATA(lv_user)  = xsdbool( lv_steps = abap_true AND p_lpusr = abap_true AND p_role IS NOT INITIAL AND lv_part = abap_false ).
     " a single step or an uninstall changes: the kit clears the caches once at the end (LP_CACHE_ONCE)
     DATA(lv_nocache) = xsdbool( i_item IS NOT INITIAL OR ( i_uninst = abap_true AND i_test = abap_false ) ).
     FREE MEMORY ID c_deployer.
@@ -6120,6 +6201,7 @@ CLASS lcl_kit IMPLEMENTATION.
                          WITH p_uninst = i_uninst
                          WITH p_item   = i_item
                          WITH p_nocach = lv_nocache
+                         WITH p_part   = lv_part
                          WITH p_start  = abap_false
                          WITH p_nodisp = abap_true
                          AND RETURN.
@@ -8894,15 +8976,15 @@ CLASS lcl_kit IMPLEMENTATION.
                           WHEN lo_listener->mv_methods = 0
                             THEN |{ is_repo-name }: 0 unit tests (none with risk level harmless)|
                           WHEN lo_listener->mv_failures = 0
-                            THEN |{ is_repo-name }: { lo_listener->mv_methods } unit test(s) passed | &&
+                            THEN |{ is_repo-name }: { lo_listener->mv_passed } unit test(s) passed | &&
                                  |({ lv_classes } test class(es))| &&
                                  COND string( WHEN lo_listener->mv_skipped > 0
                                               THEN |, { lo_listener->mv_skipped } skipped by the test itself | &&
                                                    `(prerequisite missing - reason in the details)` )
                           ELSE |{ is_repo-name }: { lo_listener->mv_failures } failure(s) in | &&
                                |{ lo_listener->mv_methods } unit test(s)| ) ).
-    IF lv_failed = abap_false AND lo_listener->mt_skip_texts IS NOT INITIAL.
-      mt_issues[ lines( mt_issues ) ]-result = |Skipped: { concat_lines_of( table = lo_listener->mt_skip_texts sep = ` / ` ) }|.
+    IF lv_failed = abap_false AND lo_listener->mv_skipped > 0.
+      mt_issues[ lines( mt_issues ) ]-result = |Skipped: { lo_listener->skip_text( ) }|.
     ENDIF.
     IF lv_failed = abap_true.
       ASSIGN mt_issues[ lines( mt_issues ) ] TO FIELD-SYMBOL(<ls_unit>).
@@ -10209,8 +10291,15 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD takeover_unseen.
+    r = xsdbool( i_category = 'REPO_TAKEOVER' AND i_click = abap_false
+                 AND line_exists( it_switched[ table_line = condense( CONV string( i_package ) ) ] ) ).
+  ENDMETHOD.
+
+
   METHOD branch_switch_text.
-    r = |Switch { i_repo } in abapGit to branch { i_branch }; the next pull takes its state|.
+    r = |Switch { i_repo } in abapGit to branch { i_branch }; the next pull takes its state. If that overwrites | &&
+        |objects here, the run lists them and stops for a new go|.
     IF it_other IS NOT INITIAL.
       r = |{ r }. Before that pull the real run excludes the folders of { concat_lines_of( table = it_other sep = `, ` ) } | &&
           |(not for this release, REPO_RELEASE) where the branch has them|.
@@ -10257,6 +10346,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_error) = ``.
     PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING ls_repo-package lv_branch CHANGING lv_error.
+    IF lv_error IS INITIAL.
+      APPEND condense( CONV string( i_name ) ) TO mt_switched.
+    ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Switched to branch { lv_branch }|
                 ELSE fail( |ERROR: { github_error( lv_error ) }| ) ).
   ENDMETHOD.
@@ -11048,6 +11140,13 @@ CLASS lcl_kit IMPLEMENTATION.
       cs_issue-status = c_open.
       RETURN.
     ENDIF.
+    IF i_test = abap_false AND takeover_unseen( i_category = cs_issue-category i_package = cs_issue-obj_name
+         it_switched = mt_switched i_click = xsdbool( mv_round = c_round_click ) ) = abap_true.
+      cs_issue-result = |GO NEEDED: this run switched the branch, so its test run could not list these objects. Check the list | &&
+                        |(details of this row), then click Action (click) or run again with the same go|.
+      cs_issue-status = c_open.
+      RETURN.
+    ENDIF.
     " direct table changes only with S_TABU_DIS for the tables' authorization groups (authorization
     " gate); after the selection, so an unselected step stays NOT SELECTED; the test run names it too
     IF direct_table_step( cs_issue-category ) = abap_true AND direct_tables_allowed( ) = abap_false.
@@ -11539,9 +11638,8 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_role_goes) = role_steps( is_content = ls_lp_content i_uninst = abap_true ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = lv_name
              " the role goes with the deployer's step Basis: the plan names it
-             i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN lv_role_goes = abap_true AND p_role IS NOT INITIAL
-                                          THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
-                                               |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the repository|
+             i_info = |{ ls_repo-name }: { lv_launchpad }{ COND string( WHEN lv_role_goes = abap_true
+                                          THEN role_goes_text( i_role = p_role i_request = p_rltrk i_part = xsdbool( all_selected( ) = abap_false ) ) ) } - deleted before the repository|
              i_action = 'Delete launchpad content (API)' ).
         find_deployer( c_uninst ).
         LOOP AT ls_lp_content-catalogs INTO DATA(ls_lp_catalog).
@@ -11673,9 +11771,8 @@ CLASS lcl_kit IMPLEMENTATION.
       content_of( EXPORTING i_root = p_all IMPORTING es_content = DATA(ls_root_content) ).
       DATA(lv_root_role) = role_steps( is_content = ls_root_content i_uninst = abap_true ).
       add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN lv_root_role = abap_true AND p_role IS NOT INITIAL
-                                        THEN |, role { p_role } with its user assignments if the deployer created it (request | &&
-                                               |{ COND string( WHEN p_rltrk IS INITIAL THEN `-` ELSE CONV string( p_rltrk ) ) })| ) } - deleted before the rest|
+           i_info = |Root tree: { lv_root_launchpad }{ COND string( WHEN lv_root_role = abap_true
+                                        THEN role_goes_text( i_role = p_role i_request = p_rltrk i_part = abap_false ) ) } - deleted before the rest|
            i_action = 'Delete launchpad content (API)' ).
       find_deployer( c_uninst ).
       RETURN.
@@ -15504,6 +15601,10 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS jobs_alone_fill_the_role FOR TESTING.
     METHODS jobs_wait_for_the_catalog FOR TESTING.
     METHODS role_stays_for_other_jobs FOR TESTING.
+    METHODS part_keeps_the_role FOR TESTING.
+    METHODS takeover_after_branch_switch FOR TESTING.
+    METHODS each_test_counts_once FOR TESTING.
+    METHODS skip_reasons_with_number FOR TESTING.
     METHODS caches_are_announced FOR TESTING.
     METHODS names_are_cut FOR TESTING.
     METHODS stacks_decide_the_release FOR TESTING.
@@ -15532,6 +15633,65 @@ CLASS ltc_rows IMPLEMENTATION.
   METHOD role_stays_for_other_jobs.
     cl_abap_unit_assert=>assert_false( lcl_kit=>fills_role(
       i_catalogs = 0 i_jobs = 1 i_project = 0 i_others = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD part_keeps_the_role.
+    " #254: the uninstall of one repository deleted the role of the whole project
+    cl_abap_unit_assert=>assert_equals( exp = `, only the entries of this part in role ZR, the role stays (request -)`
+      act = lcl_kit=>role_goes_text( i_role = `ZR` i_request = `` i_part = abap_true ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `, role ZR with its user assignments if the deployer created it (request X1)`
+      act = lcl_kit=>role_goes_text( i_role = `ZR` i_request = `X1` i_part = abap_false ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>role_goes_text( i_role = `` i_request = `` i_part = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD takeover_after_branch_switch.
+    " #221: the go of a run covered objects no test run had listed
+    DATA(lt_switched) = VALUE string_table( ( `ZPKG` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>takeover_unseen(
+      i_category = `REPO_TAKEOVER` i_package = `ZPKG` it_switched = lt_switched i_click = abap_false ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>takeover_unseen(
+      i_category = `REPO_TAKEOVER` i_package = `ZPKG` it_switched = lt_switched i_click = abap_true ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>takeover_unseen(
+      i_category = `REPO_TAKEOVER` i_package = `ZOTHER` it_switched = lt_switched i_click = abap_false ) ).
+    " a pull that overwrites nothing goes on
+    cl_abap_unit_assert=>assert_false( lcl_kit=>takeover_unseen(
+      i_category = `REPO_PULL` i_package = `ZPKG` it_switched = lt_switched i_click = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD each_test_counts_once.
+    " #252: a test that skipped itself counted as passed as well
+    DATA(lo_count) = NEW lcl_aunit_listener( ).
+    lo_count->begin_method( `PASSES` ).
+    lo_count->end_method( ).
+    lo_count->begin_method( `SKIPS` ).
+    lo_count->report( i_skip = abap_true i_text = `Only 2025` ).
+    lo_count->end_method( ).
+    " skipped in SETUP: the method never starts
+    lo_count->report( i_skip = abap_true i_text = `Only 2025` ).
+    " two failures of one method are one failed test
+    lo_count->begin_method( `FAILS` ).
+    lo_count->report( i_skip = abap_false i_text = `A` ).
+    lo_count->report( i_skip = abap_false i_text = `B` ).
+    lo_count->end_method( ).
+    cl_abap_unit_assert=>assert_equals( act = lo_count->mv_methods  exp = 4 ).
+    cl_abap_unit_assert=>assert_equals( act = lo_count->mv_passed   exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = lo_count->mv_skipped  exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = lo_count->mv_failures exp = 2 ).
+  ENDMETHOD.
+
+  METHOD skip_reasons_with_number.
+    DATA(lo_count) = NEW lcl_aunit_listener( ).
+    lo_count->begin_method( `M1` ).
+    lo_count->report( i_skip = abap_true i_text = `Only 2025` ).
+    lo_count->end_method( ).
+    lo_count->begin_method( `M2` ).
+    lo_count->report( i_skip = abap_true i_text = `Only 2025` ).
+    lo_count->end_method( ).
+    lo_count->begin_method( `M3` ).
+    lo_count->report( i_skip = abap_true i_text = `No data` ).
+    lo_count->end_method( ).
+    cl_abap_unit_assert=>assert_equals( act = lo_count->skip_text( )
+                                        exp = `2x Only 2025 (->M1, ...) / 1x No data (->M3)` ).
   ENDMETHOD.
 
   METHOD caches_are_announced.
