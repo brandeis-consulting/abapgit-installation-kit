@@ -5145,11 +5145,14 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'SU24_MISSING'   THEN `Via the app deployer (ZFAD_APP_DEPLOYER): writes the SU24 default values of the application (from the installation descriptor) with ` &&
                                  `SAP's SU24 API CL_SU2X_API incl. its consistency check, recorded in P_TRKORR. Only when ` &&
                                  `no SU24 values exist yet. Long-term: PFCG proposes these values for every role that ` &&
-                                 `contains the application. Reversible: SU24, delete the values.`
+                                 `contains the application. If the request does not take the entry, the step fails and SU24 stays unchanged. ` &&
+                                 `Reversible: SU24, delete the values.`
       WHEN 'SU24_UPDATE'    THEN `Via the app deployer: objects or values of the installation descriptor are missing in ` &&
                                  `SU24 - added (CL_SU2X_API, recorded in P_TRKORR). Nothing is removed or replaced: your own ` &&
                                  `objects, values and check indicators stay. A value you deleted in SU24 on purpose is added ` &&
-                                 `again. Roles take the new values with their next merge. Reversible: SU24.`
+                                 `again. Values that are in no request (deployer versions before 0.3 did not record them) are only recorded, ` &&
+                                 `not changed. If the request does not take the entry, the step fails and SU24 stays unchanged. ` &&
+                                 `Roles take new values with their next merge. Reversible: SU24.`
       WHEN 'SU24_DIFFERS'   THEN `Hint only (app deployer): for an authorization object of the installation descriptor, ` &&
                                  `SU24 proposes values the descriptor does not propose (e.g. * or delete, 06), or has ` &&
                                  `another check indicator. It is your own setting, which is fine, or left from an earlier ` &&
