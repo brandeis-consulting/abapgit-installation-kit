@@ -987,6 +987,11 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS not_compared IMPORTING i_count TYPE i RETURNING VALUE(r) TYPE string.
     CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
     "! state of a plan row in neutral words
+    "! no step deletes the business catalog: other apps may be in it, roles may use it
+    CLASS-METHODS bcat_stays_text IMPORTING i_bcat TYPE csequence i_shared TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! plan entry of a catalog that only comes when an app of the selected repositories uses it, and back
+    CLASS-METHODS catalog_maybe IMPORTING i_id TYPE csequence RETURNING VALUE(r) TYPE string.
+    CLASS-METHODS plan_entry IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
     CLASS-METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
                                       i_verb TYPE csequence i_uninst TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! what to do about objects locked in other requests: I_OTHERS requests, the first one I_FIRST;
@@ -1258,6 +1263,8 @@ CLASS lcl_kit DEFINITION FINAL.
                c_red     TYPE c LENGTH 4 VALUE '@0A@',    " summary: errors
                c_waiting TYPE c LENGTH 4 VALUE '@5D@'.    " ICON_LED_YELLOW, list only: an open step waits
     " result prefix of an error of an earlier round whose finding the last round no longer has
+    " PLAN_WHAT: the descriptor does not say which repository a catalog belongs to
+    CONSTANTS c_maybe TYPE string VALUE ` (only if a selected repository uses it)`.
     CONSTANTS c_resolved TYPE string VALUE `Resolved in a later round - was:`.
 
     DATA mt_issues   TYPE tt_issue.
@@ -1437,7 +1444,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS gw_cache_denied RETURNING VALUE(r) TYPE string.
     METHODS refresh_caches IMPORTING i_index_only TYPE abap_bool DEFAULT abap_false
                            RETURNING VALUE(r) TYPE string.
-    METHODS catalog_references IMPORTING i_catalog TYPE string i_broken TYPE abap_bool
+    "! business catalog in the configuration layer (cross-client): the app deployer does not change it
+    METHODS bcat_shared IMPORTING i_bcat TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! @parameter i_without | leave out this business catalog: the run removes its references itself
+    METHODS catalog_references IMPORTING i_catalog TYPE string i_broken TYPE abap_bool i_without TYPE csequence OPTIONAL
                                RETURNING VALUE(r) TYPE string.
     " app deployer (report ZFAD_APP_DEPLOYER, a tool of the kit's descriptor): checks, creates and deletes launchpad
     " catalogs, launchpad apps and SU24 values; the kit passes the content as JSON and reads its findings
@@ -4204,6 +4214,16 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD catalog_maybe.
+    r = |catalog { i_id }{ c_maybe }|.
+  ENDMETHOD.
+
+
+  METHOD plan_entry.
+    r = replace( val = i_text sub = c_maybe with = `` ).
+  ENDMETHOD.
+
+
   METHOD plan_word.
     " the state of a plan row in neutral words: there as wanted, or what the run does
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
@@ -4298,6 +4318,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " installation without every repository: a catalog comes with its first app. No app of it here means
       " it belongs to a repository that is not selected (the descriptor does not say to which)
       DATA(lv_cat_other) = abap_false.
+      DATA(lv_cat_maybe) = abap_false.
       IF lv_want = abap_true AND lv_cat_exists = abap_false.
         DATA(lv_cat_used) = abap_false.
         LOOP AT mt_descriptors TRANSPORTING NO FIELDS WHERE descriptor-launchpad_app-catalog = ls_catalog-id.
@@ -4308,17 +4329,20 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_cat_other = abap_true.
           lv_cat_want = abap_false.
           APPEND |catalog { ls_catalog-id }| TO lt_not_here.
+        ELSEIF lv_cat_used = abap_false AND all_selected( ) = abap_false.
+          lv_cat_maybe = abap_true.
         ENDIF.
       ENDIF.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
                       status = COND #( WHEN lv_cat_exists = lv_cat_want THEN c_ok ELSE c_hint )
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
-                             plan_word( i_uninst = p_uninst i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` ) &&
+                             COND string( WHEN lv_cat_maybe = abap_true THEN `created only if a selected repository uses it`
+                                          ELSE plan_word( i_uninst = p_uninst i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` ) ) &&
                              COND string( WHEN lv_cat_other = abap_true THEN ` - no app of the selected repositories uses it` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
       " an uninstall of a part keeps the catalog: missing is nothing it would delete
       IF lv_cat_exists <> lv_cat_want AND ( lv_want = abap_true OR lv_cat_exists = abap_true ).
-        APPEND |catalog { ls_catalog-id }| TO lt_what.
+        APPEND COND string( WHEN lv_cat_maybe = abap_true THEN catalog_maybe( ls_catalog-id ) ELSE |catalog { ls_catalog-id }| ) TO lt_what.
       ENDIF.
       CLEAR lv_catalog.
     ENDLOOP.
@@ -4407,8 +4431,10 @@ CLASS lcl_kit IMPLEMENTATION.
         IF sy-subrc <> 0.
           SELECT SINGLE @abap_true FROM /ui2/pb_c_page WHERE id = @lv_bcat_page INTO @lv_bcat_exists.
         ENDIF.
-        IF lv_bcat_exists <> lv_want.
+        IF lv_bcat_exists = abap_false AND lv_want = abap_true.
           APPEND |business catalog { lv_bcat }| TO lt_what.
+        ELSEIF lv_bcat_exists = abap_true AND lv_want = abap_false.
+          DATA(lv_stays) = bcat_stays_text( i_bcat = lv_bcat i_shared = bcat_shared( lv_bcat ) ).
         ENDIF.
       ENDIF.
       IF p_role IS NOT INITIAL.
@@ -4434,8 +4460,9 @@ CLASS lcl_kit IMPLEMENTATION.
     mt_plan_what = lt_what.
     " after a real run: what it did, from the start of the run, and what is still open
     IF p_test = abap_false AND mt_what_start IS NOT INITIAL.
-      DATA(lt_done) = mt_what_start.
+      DATA(lt_done) = VALUE string_table( FOR lv_start IN mt_what_start ( plan_entry( lv_start ) ) ).
       LOOP AT lt_what INTO DATA(lv_open).
+        lv_open = plan_entry( lv_open ).
         DELETE lt_done WHERE table_line = lv_open.
       ENDLOOP.
       LOOP AT lt_not_here INTO lv_open.
@@ -4459,6 +4486,9 @@ CLASS lcl_kit IMPLEMENTATION.
                           THEN |{ COND string( WHEN lt_done IS NOT INITIAL THEN `; ` ) }still to | &&
                                |{ COND string( WHEN lv_want = abap_true THEN `install` ELSE `delete` ) }: | &&
                                |{ concat_lines_of( table = lt_what sep = `, ` ) }| ).
+    ENDIF.
+    IF lv_stays IS NOT INITIAL.
+      lv_what = |{ lv_what }; { lv_stays }|.
     ENDIF.
     INSERT VALUE #( prio = -2 kind = 'Plan' category = 'PLAN_WHAT' object = 'DEVC' obj_name = p_all status = c_hint
                     info = COND #( WHEN strlen( lv_what ) > 255 THEN |{ substring( val = lv_what len = 252 ) }...|
@@ -5299,7 +5329,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `by the app deployer (ZFAD_APP_DEPLOYER). With P_LPBAS/P_LPUSR the deployer first removes the ` &&
                                  `assignment of P_ROLE to P_USER, the references of the apps in the business catalog ` &&
                                  `P_BCAT (local) and the role P_ROLE if the deployer created it (comment ` &&
-                                 `line; PFCG API, recorded in P_RLTRK). When only a part of the project goes, the role and its users stay: only the ` &&
+                                 `line; PFCG API, recorded in P_RLTRK). The business catalog itself stays. When only a part of the project goes, the role and its users stay: only the ` &&
                                  `catalogs and jobs of the part leave its menu. Reversible: new installation.`
       WHEN 'REPO_INITCLASS' THEN `Init class of the repository (installation descriptor, key initClass; P_INIT): after the ` &&
                                  `pulls and before the checks the kit runs this class of the repository's package tree ` &&
@@ -7187,6 +7217,20 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD bcat_shared.
+    DATA(lv_page) = |X-SAP-UI2-CATALOGPAGE:{ i_bcat }|.
+    SELECT SINGLE @abap_true FROM /ui2/pb_c_page WHERE id = @lv_page INTO @r.
+  ENDMETHOD.
+
+
+  METHOD bcat_stays_text.
+    r = |business catalog { i_bcat } stays| &&
+        COND string( WHEN i_shared = abap_true
+                       THEN ` with its references: it is cross-client, remove the apps in /UI2/FLPCM_CONF`
+                     ELSE ` without the apps: delete it in /UI2/FLPCM_CUST if nobody needs it` ).
+  ENDMETHOD.
+
+
   METHOD catalog_references.
     " other catalog pages (business catalogs of the role administration) that reference tiles or
     " target mappings of the technical catalog I_CATALOG, as "name (count), ..."; with I_BROKEN only
@@ -7210,6 +7254,9 @@ CLASS lcl_kit IMPLEMENTATION.
 
     DATA lv_last  TYPE string.
     DATA lv_count TYPE i.
+    IF i_without IS NOT INITIAL.
+      DELETE lt_refs WHERE parentid = |X-SAP-UI2-CATALOGPAGE:{ i_without }|.
+    ENDIF.
     LOOP AT lt_refs INTO DATA(ls_ref).
       IF i_broken = abap_true.
         SELECT SINGLE @abap_true FROM /ui2/pb_c_chip
@@ -12057,8 +12104,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                           THEN role_goes_text( i_role = p_role i_request = p_rltrk i_part = xsdbool( all_selected( ) = abap_false ) ) ) } - deleted before the repository|
              i_action = 'Delete launchpad content (API)' ).
         find_deployer( c_uninst ).
+        " with the deployer's step Basis the references in the local P_BCAT go in this run (UNINST_BCAT)
+        DATA(lv_own_bcat) = COND string( WHEN lv_role_goes = abap_true AND bcat_shared( p_bcat ) = abap_false THEN p_bcat ).
         LOOP AT ls_lp_content-catalogs INTO DATA(ls_lp_catalog).
-          DATA(lv_lp_refs) = catalog_references( i_catalog = ls_lp_catalog-id i_broken = abap_false ).
+          DATA(lv_lp_refs) = catalog_references( i_catalog = ls_lp_catalog-id i_broken = abap_false i_without = lv_own_bcat ).
           IF lv_lp_refs IS NOT INITIAL.
             add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LP_REF' i_object = 'UIAC'
                  i_name = CONV #( ls_lp_catalog-id )
@@ -16070,6 +16119,8 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS own_state_is_read_back FOR TESTING.
     METHODS failed_activation_stays FOR TESTING.
     METHODS catalog_of_unselected FOR TESTING.
+    METHODS catalog_not_promised FOR TESTING.
+    METHODS business_catalog_stays FOR TESTING.
     METHODS overwritten_source FOR TESTING.
     METHODS failed_pull_resolved FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
@@ -16354,6 +16405,20 @@ CLASS ltc_rows IMPLEMENTATION.
     " another object whose name starts the same
     cl_abap_unit_assert=>assert_false( lcl_kit=>file_listed( i_file = `/src/zcl.clas.abap` it_lines = lt_lines ) ).
     cl_abap_unit_assert=>assert_false( lcl_kit=>file_listed( i_file = `/src/zcl_x2.clas.abap` it_lines = lt_lines ) ).
+  ENDMETHOD.
+
+  METHOD catalog_not_promised.
+    " #196: first installation without the optional repository - at the end compared by the plain name
+    cl_abap_unit_assert=>assert_equals( exp = `catalog ZC (only if a selected repository uses it)` act = lcl_kit=>catalog_maybe( `ZC` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `catalog ZC` act = lcl_kit=>plan_entry( lcl_kit=>catalog_maybe( `ZC` ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `repository Base` act = lcl_kit=>plan_entry( `repository Base` ) ).
+  ENDMETHOD.
+
+  METHOD business_catalog_stays.
+    cl_abap_unit_assert=>assert_char_cp( exp = `business catalog ZBC stays without the apps*FLPCM#_CUST*`
+                                         act = lcl_kit=>bcat_stays_text( i_bcat = `ZBC` i_shared = abap_false ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `business catalog ZBC stays with its references*FLPCM#_CONF*`
+                                         act = lcl_kit=>bcat_stays_text( i_bcat = `ZBC` i_shared = abap_true ) ).
   ENDMETHOD.
 
   METHOD catalog_of_unselected.
