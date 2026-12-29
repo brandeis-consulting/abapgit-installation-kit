@@ -977,6 +977,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Packages of a descriptor that are not for the release of year I_YEAR: only key stacks decides
     CLASS-METHODS not_for_year IMPORTING it_packages TYPE zcl_aik_descriptor=>ty_descriptor-packages i_year TYPE csequence
                                RETURNING VALUE(rt) TYPE string_table.
+    "! uninstall step of a repository that a later round follows with the deletion of its objects: the test
+    "! run only sees this one, the real run clears the gateway cache (#251)
+    CLASS-METHODS before_repo_delete IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! A step that ends with a cleared gateway cache: pulls and uninstalls, and what a pull follows
     CLASS-METHODS clears_gw_cache IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! A step that changes the launchpad: the kit clears the launchpad caches once after it
@@ -8629,6 +8632,11 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD before_repo_delete.
+    r = xsdbool( i_category = 'UNINST_LP' OR i_category = 'UNINST_JOB' OR i_category = 'UNINST_APPLOG' ).
+  ENDMETHOD.
+
+
   METHOD cache_preview.
     " both caches are cleared for all users of the system: whoever starts the kit has to know it before
     " the real run. That run clears them after the steps, so no finding of the test run says it
@@ -8637,7 +8645,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_lp)   = abap_false.
     DATA(lv_new)  = abap_false.   " a repository is registered first: its file list is not known yet
     LOOP AT mt_issues INTO DATA(ls_step) WHERE status = c_tested.
-      IF clears_gw_cache( ls_step-category ) = abap_true.
+      IF clears_gw_cache( ls_step-category ) = abap_true
+         OR ( ls_step-obj_name <> p_all AND before_repo_delete( ls_step-category ) = abap_true ).
         lv_gw = abap_true.
       ENDIF.
       " new SU24 values: with step Basis the role takes them in the next round
@@ -16121,6 +16130,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS catalog_of_unselected FOR TESTING.
     METHODS catalog_not_promised FOR TESTING.
     METHODS business_catalog_stays FOR TESTING.
+    METHODS uninstall_first_round FOR TESTING.
     METHODS overwritten_source FOR TESTING.
     METHODS failed_pull_resolved FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
@@ -16412,6 +16422,12 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `catalog ZC (only if a selected repository uses it)` act = lcl_kit=>catalog_maybe( `ZC` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `catalog ZC` act = lcl_kit=>plan_entry( lcl_kit=>catalog_maybe( `ZC` ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `repository Base` act = lcl_kit=>plan_entry( `repository Base` ) ).
+  ENDMETHOD.
+
+  METHOD uninstall_first_round.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>before_repo_delete( 'UNINST_LP' ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>before_repo_delete( 'UNINST_LP_REF' ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>before_repo_delete( 'LP_APP' ) ).
   ENDMETHOD.
 
   METHOD business_catalog_stays.
