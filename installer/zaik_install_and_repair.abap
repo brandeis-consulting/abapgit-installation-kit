@@ -1410,6 +1410,10 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS rounds_end IMPORTING it_issues TYPE tt_issue it_history TYPE tt_issue
                                        i_finished TYPE abap_bool i_rounds TYPE i
                              RETURNING VALUE(rt) TYPE tt_issue.
+    "! The packages of a repository from its folders, as abapGit maps them, with parent and short text
+    "! @parameter i_package | package of the repository
+    CLASS-METHODS add_folder_packages IMPORTING it_files TYPE zcl_aik_descriptor=>tt_git_file i_package TYPE csequence
+                                      CHANGING  ct_texts TYPE tt_repo_text.
     "! The findings about the repositories of a descriptor, with abapGit as IO_GIT shows it
     "! @parameter it_repos | names of the selected repositories, upper case
     CLASS-METHODS repositories_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
@@ -8728,62 +8732,67 @@ CLASS lcl_kit IMPLEMENTATION.
                                                          i_branch = branch_for( ls_repo-url )
                                            IMPORTING et_files = DATA(lt_files) e_error = DATA(lv_error) ).
       CHECK lv_error IS INITIAL.
-      " starting folder and folder logic from .abapgit.xml (defaults of abapGit: /src/, PREFIX)
-      DATA(lv_start) = `/src/`.
-      DATA(lv_logic) = `PREFIX`.
-      READ TABLE lt_files INTO DATA(ls_dot) WITH KEY path = `/` filename = `.abapgit.xml`.
-      IF sy-subrc = 0.
-        DATA(lv_dot) = cl_abap_codepage=>convert_from( ls_dot-data ).
-        FIND PCRE `<STARTING_FOLDER>([^<]*)</STARTING_FOLDER>` IN lv_dot SUBMATCHES DATA(lv_found).
-        IF sy-subrc = 0 AND lv_found IS NOT INITIAL.
-          lv_start = lv_found.
-        ENDIF.
-        FIND PCRE `<FOLDER_LOGIC>([^<]*)</FOLDER_LOGIC>` IN lv_dot SUBMATCHES lv_found.
-        IF sy-subrc = 0 AND lv_found IS NOT INITIAL.
-          lv_logic = to_upper( lv_found ).
-        ENDIF.
-      ENDIF.
-      DATA(lv_start_len) = strlen( lv_start ).
-      LOOP AT lt_files INTO DATA(ls_file).
-        CHECK strlen( ls_file-path ) >= lv_start_len AND ls_file-path(lv_start_len) = lv_start.
-        DATA(lv_rest) = substring( val = ls_file-path off = lv_start_len ).
-        SPLIT lv_rest AT `/` INTO TABLE DATA(lt_folders).
-        DELETE lt_folders WHERE table_line IS INITIAL.
-        " folder -> package as abapGit maps it: PREFIX = parent name + '_' + folder, MIXED = repository
-        " package + '_' + folder, FULL = the folder is the name (# for / of a namespace, $ of a local tree)
-        " - every level, also a folder that only holds other folders
-        DATA(lv_package) = CONV string( ls_repo-package ).
-        DATA(lv_above) = ``.
-        LOOP AT lt_folders INTO DATA(lv_folder).
-          lv_above = lv_package.
-          lv_package = COND #( WHEN lv_logic = `FULL`
-                                 THEN |{ COND string( WHEN ls_repo-package(1) = '$' THEN `$` ) }| &&
-                                      |{ translate( val = to_upper( lv_folder ) from = `#` to = `/` ) }|
-                               WHEN lv_logic = `MIXED` THEN |{ ls_repo-package }_{ to_upper( lv_folder ) }|
-                               ELSE |{ lv_package }_{ to_upper( lv_folder ) }| ).
-          IF NOT line_exists( mt_repo_texts[ devclass = CONV #( lv_package ) ] ).
-            INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = ls_repo-package )
-                   INTO TABLE mt_repo_texts.
-          ENDIF.
-        ENDLOOP.
-        READ TABLE mt_repo_texts ASSIGNING FIELD-SYMBOL(<ls_text>) WITH TABLE KEY devclass = CONV #( lv_package ).
-        IF sy-subrc <> 0.
-          INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = ls_repo-package )
-                 INTO TABLE mt_repo_texts ASSIGNING <ls_text>.
-        ENDIF.
-        CHECK ls_file-filename = `package.devc.xml`.
-        DATA(lv_xml) = cl_abap_codepage=>convert_from( ls_file-data ).
-        FIND PCRE `<CTEXT>([^<]*)</CTEXT>` IN lv_xml SUBMATCHES DATA(lv_text).
-        CHECK sy-subrc = 0.
-        REPLACE ALL OCCURRENCES OF `&lt;`   IN lv_text WITH `<`.
-        REPLACE ALL OCCURRENCES OF `&gt;`   IN lv_text WITH `>`.
-        REPLACE ALL OCCURRENCES OF `&quot;` IN lv_text WITH `"`.
-        REPLACE ALL OCCURRENCES OF `&apos;` IN lv_text WITH `'`.
-        REPLACE ALL OCCURRENCES OF `&amp;`  IN lv_text WITH `&`.
-        <ls_text>-ctext = lv_text.
-      ENDLOOP.
+      add_folder_packages( EXPORTING it_files = lt_files i_package = ls_repo-package CHANGING ct_texts = mt_repo_texts ).
     ENDLOOP.
     rt = mt_repo_texts.
+  ENDMETHOD.
+
+
+  METHOD add_folder_packages.
+    " starting folder and folder logic from .abapgit.xml (defaults of abapGit: /src/, PREFIX)
+    DATA(lv_start) = `/src/`.
+    DATA(lv_logic) = `PREFIX`.
+    READ TABLE it_files INTO DATA(ls_dot) WITH KEY path = `/` filename = `.abapgit.xml`.
+    IF sy-subrc = 0.
+      DATA(lv_dot) = cl_abap_codepage=>convert_from( ls_dot-data ).
+      FIND PCRE `<STARTING_FOLDER>([^<]*)</STARTING_FOLDER>` IN lv_dot SUBMATCHES DATA(lv_found).
+      IF sy-subrc = 0 AND lv_found IS NOT INITIAL.
+        lv_start = lv_found.
+      ENDIF.
+      FIND PCRE `<FOLDER_LOGIC>([^<]*)</FOLDER_LOGIC>` IN lv_dot SUBMATCHES lv_found.
+      IF sy-subrc = 0 AND lv_found IS NOT INITIAL.
+        lv_logic = to_upper( lv_found ).
+      ENDIF.
+    ENDIF.
+    DATA(lv_start_len) = strlen( lv_start ).
+    LOOP AT it_files INTO DATA(ls_file).
+      CHECK strlen( ls_file-path ) >= lv_start_len AND ls_file-path(lv_start_len) = lv_start.
+      DATA(lv_rest) = substring( val = ls_file-path off = lv_start_len ).
+      SPLIT lv_rest AT `/` INTO TABLE DATA(lt_folders).
+      DELETE lt_folders WHERE table_line IS INITIAL.
+      " folder -> package as abapGit maps it: PREFIX = parent name + '_' + folder, MIXED = repository
+      " package + '_' + folder, FULL = the folder is the name (# for / of a namespace, $ of a local tree)
+      " - every level, also a folder that only holds other folders
+      DATA(lv_package) = CONV string( i_package ).
+      DATA(lv_above) = ``.
+      LOOP AT lt_folders INTO DATA(lv_folder).
+        lv_above = lv_package.
+        lv_package = COND #( WHEN lv_logic = `FULL`
+                               THEN |{ COND string( WHEN i_package(1) = '$' THEN `$` ) }| &&
+                                    |{ translate( val = to_upper( lv_folder ) from = `#` to = `/` ) }|
+                             WHEN lv_logic = `MIXED` THEN |{ i_package }_{ to_upper( lv_folder ) }|
+                             ELSE |{ lv_package }_{ to_upper( lv_folder ) }| ).
+        IF NOT line_exists( ct_texts[ devclass = CONV #( lv_package ) ] ).
+          INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = i_package )
+                 INTO TABLE ct_texts.
+        ENDIF.
+      ENDLOOP.
+      READ TABLE ct_texts ASSIGNING FIELD-SYMBOL(<ls_text>) WITH TABLE KEY devclass = CONV #( lv_package ).
+      IF sy-subrc <> 0.
+        INSERT VALUE #( devclass = CONV #( lv_package ) parentcl = CONV #( lv_above ) repo = i_package )
+               INTO TABLE ct_texts ASSIGNING <ls_text>.
+      ENDIF.
+      CHECK ls_file-filename = `package.devc.xml`.
+      DATA(lv_xml) = cl_abap_codepage=>convert_from( ls_file-data ).
+      FIND PCRE `<CTEXT>([^<]*)</CTEXT>` IN lv_xml SUBMATCHES DATA(lv_text).
+      CHECK sy-subrc = 0.
+      REPLACE ALL OCCURRENCES OF `&lt;`   IN lv_text WITH `<`.
+      REPLACE ALL OCCURRENCES OF `&gt;`   IN lv_text WITH `>`.
+      REPLACE ALL OCCURRENCES OF `&quot;` IN lv_text WITH `"`.
+      REPLACE ALL OCCURRENCES OF `&apos;` IN lv_text WITH `'`.
+      REPLACE ALL OCCURRENCES OF `&amp;`  IN lv_text WITH `&`.
+      <ls_text>-ctext = lv_text.
+    ENDLOOP.
   ENDMETHOD.
 
 
