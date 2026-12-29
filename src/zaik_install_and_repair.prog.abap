@@ -1463,6 +1463,14 @@ CLASS lcl_kit DEFINITION FINAL.
                                          i_end TYPE abap_bool DEFAULT abap_false
                                RETURNING VALUE(rt) TYPE tt_issue.
     "! The repositories of a descriptor in the order they are installed
+    "! runs the steps one after the other, returns them first, then the rows they added
+    CLASS-METHODS steps_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_steps TYPE tt_issue
+                                     i_test TYPE abap_bool DEFAULT abap_false i_safe TYPE abap_bool
+                                     i_go TYPE csequence OPTIONAL i_sha TYPE string OPTIONAL
+                           RETURNING VALUE(rt) TYPE tt_issue.
+    "! the steps of one round as a test run
+    CLASS-METHODS round_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_steps TYPE tt_issue
+                           RETURNING VALUE(rt) TYPE tt_issue.
     CLASS-METHODS order_of IMPORTING i_json TYPE string RETURNING VALUE(rt) TYPE tt_repo.
     "! A run for tests: descriptor, selection and abapGit given, nothing is read from GitHub
     CLASS-METHODS run_with IMPORTING io_git TYPE REF TO lif_git OPTIONAL i_json TYPE string it_repos TYPE string_table OPTIONAL
@@ -4670,6 +4678,30 @@ CLASS lcl_kit IMPLEMENTATION.
     rt = lo_run->mt_issues.
   ENDMETHOD.
 
+
+  METHOD steps_of.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json ).
+    lo_run->mv_safe = i_safe.
+    IF i_go IS NOT INITIAL.
+      lo_run->mr_go = VALUE #( ( sign = 'I' option = 'CP' low = i_go ) ).
+    ENDIF.
+    lo_run->mv_desc_sha = i_sha.
+    lo_run->mv_desc_branch = `main`.
+    rt = it_steps.
+    LOOP AT rt ASSIGNING FIELD-SYMBOL(<ls_step>).
+      lo_run->fix( EXPORTING i_test = i_test CHANGING cs_issue = <ls_step> ).
+    ENDLOOP.
+    APPEND LINES OF lo_run->mt_issues TO rt.
+  ENDMETHOD.
+
+  METHOD round_of.
+    " FIX_ALL takes the mode from the screen: never more than a test run here
+    p_test = abap_true.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json ).
+    lo_run->mt_issues = it_steps.
+    lo_run->fix_all( ).
+    rt = lo_run->mt_issues.
+  ENDMETHOD.
 
   METHOD order_of.
     rt = run_with( i_json = i_json )->repo_install_order( ).
@@ -17280,6 +17312,17 @@ CLASS ltd_git DEFINITION FINAL FOR TESTING.
     DATA mt_held_names TYPE string_table.
     DATA mt_held_files TYPE string_table.
     DATA mt_held_texts TYPE string_table.
+    " the steps: what they asked abapGit to change, and its answers
+    DATA mt_calls       TYPE string_table.
+    DATA mt_messages    TYPE string_table.
+    DATA mv_status      TYPE sy-msgty VALUE 'S'.
+    DATA mv_step_error  TYPE string.
+    DATA mv_pin_error   TYPE string.
+    DATA mv_unpin_error TYPE string.
+    DATA mv_stays       TYPE abap_bool.
+    DATA mt_folders     TYPE string_table.
+    DATA mt_no_branch   TYPE string_table.
+    DATA mv_head_error  TYPE string.
 ENDCLASS.
 
 CLASS ltd_git IMPLEMENTATION.
@@ -17303,7 +17346,54 @@ CLASS ltd_git IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD lif_git~remote_branch_head.
-    c_sha = `abc`.
+    c_sha = COND #( WHEN NOT line_exists( mt_no_branch[ table_line = i_branch ] ) THEN `abc` ).
+    c_error = mv_head_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_url_branch.
+    c_branch = VALUE #( mt_repos[ package = i_package ]-branch OPTIONAL ).
+  ENDMETHOD.
+
+  METHOD lif_git~repo_object_names.
+    " no names: no locks of other requests are read
+    CLEAR: ct_names, ct_keys.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_package_parent.
+    CLEAR c_parent.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pull.
+    APPEND |{ COND string( WHEN i_takeover = abap_true THEN `overwrite` ELSE `pull` ) } { i_package }| TO mt_calls.
+    ct_messages = mt_messages.
+    c_error = mv_step_error.
+    c_status = COND #( WHEN mv_step_error IS INITIAL THEN mv_status ).
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pin.
+    APPEND condense( |pin { i_package } { i_sha }| ) TO mt_calls.
+    c_error = COND #( WHEN i_sha IS INITIAL THEN mv_unpin_error ELSE mv_pin_error ).
+  ENDMETHOD.
+
+  METHOD lif_git~repo_switch_branch.
+    APPEND |switch { i_package } { i_branch }| TO mt_calls.
+    c_error = mv_step_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_delete.
+    APPEND |unregister { i_package }| TO mt_calls.
+    c_error = mv_step_error.
+    IF mv_step_error IS INITIAL AND mv_stays = abap_false.
+      DELETE mt_repos WHERE package = i_package.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_exclude_remote_names.
+    IF i_apply = abap_true.
+      APPEND |exclude { i_package } { concat_lines_of( table = it_names sep = ` ` ) }| TO mt_calls.
+    ENDIF.
+    ct_missing = mt_folders.
+    c_error = mv_step_error.
   ENDMETHOD.
 
   METHOD lif_git~repo_changes.
@@ -17490,6 +17580,356 @@ CLASS ltc_repositories IMPLEMENTATION.
     DATA(ls_row) = lt_rows[ category = 'REPO_PINNED' ].
     cl_abap_unit_assert=>assert_initial( ls_row-action ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*fixed to commit 1234567 *` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_steps DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS: c_done   TYPE c LENGTH 4 VALUE '@5B@',
+               c_open   TYPE c LENGTH 4 VALUE '@5C@',
+               c_failed TYPE c LENGTH 4 VALUE '@03@',
+               c_tested TYPE c LENGTH 4 VALUE '@5D@'.
+    CONSTANTS c_core TYPE devclass VALUE 'ZAIK_UT_CORE'.
+    DATA mo_git TYPE REF TO ltd_git.
+    METHODS setup.
+    METHODS teardown.
+    METHODS json RETURNING VALUE(r) TYPE string.
+    "! one step on the package of the core, all steps chosen; then the rows it added
+    METHODS step IMPORTING i_category TYPE csequence
+                           i_test     TYPE abap_bool DEFAULT abap_false
+                           i_sha      TYPE string OPTIONAL
+                 RETURNING VALUE(rt)  TYPE lcl_kit=>tt_issue.
+    "! what the double of abapGit was asked to change, in its order
+    METHODS calls RETURNING VALUE(r) TYPE string.
+    METHODS pull_is_done FOR TESTING.
+    METHODS pull_error_is_red FOR TESTING.
+    METHODS pull_with_object_errors_is_red FOR TESTING.
+    METHODS harmless_messages_are_counted FOR TESTING.
+    METHODS missing_recording_is_one_row FOR TESTING.
+    METHODS pull_takes_the_read_commit FOR TESTING.
+    METHODS commit_that_stays_is_red FOR TESTING.
+    METHODS commit_not_set_is_a_warning FOR TESTING.
+    METHODS test_run_pulls_nothing FOR TESTING.
+    METHODS takeover_needs_a_go FOR TESTING.
+    METHODS takeover_with_go_overwrites FOR TESTING.
+    METHODS takeover_waits_after_a_switch FOR TESTING.
+    METHODS safe_step_not_selected FOR TESTING.
+    METHODS done_step_runs_only_once FOR TESTING.
+    METHODS unknown_package_is_no_success FOR TESTING.
+    METHODS unknown_step_is_no_success FOR TESTING.
+    METHODS branch_is_switched FOR TESTING.
+    METHODS branch_error_is_red FOR TESTING.
+    METHODS branch_test_names_the_folders FOR TESTING.
+    METHODS commit_is_released FOR TESTING.
+    METHODS commit_not_released_is_red FOR TESTING.
+    METHODS registration_is_removed FOR TESTING.
+    METHODS registration_that_stays_is_red FOR TESTING.
+    METHODS registration_error_is_red FOR TESTING.
+    METHODS other_release_is_excluded FOR TESTING.
+    METHODS exclude_error_is_red FOR TESTING.
+    METHODS nothing_to_exclude FOR TESTING.
+    METHODS no_package_no_registration FOR TESTING.
+    METHODS wanted_branch_is_registered FOR TESTING.
+    METHODS installed_branch_stays FOR TESTING.
+    METHODS tag_is_no_branch FOR TESTING.
+    METHODS github_down_keeps_the_branch FOR TESTING.
+    METHODS subpackage_without_parent FOR TESTING.
+    METHODS test_run_tries_every_step FOR TESTING.
+    METHODS uninstall_test_tries_all FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_steps IMPLEMENTATION.
+  METHOD setup.
+    mo_git = NEW #( ).
+    mo_git->mt_repos = VALUE #( ( package = c_core url = `https://github.com/o/core` branch = `refs/heads/main` ) ).
+    p_test = abap_true.
+    p_all = 'ZAIK_UT'.
+    p_url = `https://github.com/o/core`.
+    CLEAR: p_branch, p_trkorr, p_uninst, p_fac, p_facnac.
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_all, p_url, p_branch, p_uninst.
+    p_test = abap_true.
+  ENDMETHOD.
+
+  METHOD json.
+    r = `{"schemaVersion":1,"packages":[{"name":"ZAIK_UT_CLOUD","parent":"ROOT","stacks":["CLOUD"]}],"repositories":[` &&
+        `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE"},` &&
+        `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD step.
+    rt = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_test = i_test i_safe = abap_true i_go = i_category i_sha = i_sha
+      it_steps = VALUE #( ( category = i_category obj_name = c_core action = 'Step' status = c_open ) ) ).
+  ENDMETHOD.
+
+  METHOD calls.
+    r = concat_lines_of( table = mo_git->mt_calls sep = `, ` ).
+  ENDMETHOD.
+
+  METHOD pull_is_done.
+    DATA(lt_rows) = step( 'REPO_PULL' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `pull ZAIK_UT_CORE` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_done ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Pulled (status S, 0 message(s) in PULL_LOG)` ).
+  ENDMETHOD.
+
+  METHOD pull_error_is_red.
+    mo_git->mv_step_error = `HTTP 404`.
+    DATA(lt_rows) = step( 'REPO_PULL' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: *HTTP 404` ).
+  ENDMETHOD.
+
+  METHOD pull_with_object_errors_is_red.
+    mo_git->mv_status = 'E'.
+    mo_git->mt_messages = VALUE #( ( `E CLAS ZAIK_UT_CL syntax error` ) ( `E CLAS ZAIK_UT_CL syntax error` ) ( `W TABL ZAIK_UT_T changed` ) ).
+    DATA(lt_rows) = step( 'REPO_PULL' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: pulled with errors (* error(s), see PULL_LOG)` ).
+    " the same message twice is one row
+    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( category = 'PULL_LOG' ) NEXT n = n + 1 ) exp = 2 ).
+  ENDMETHOD.
+
+  METHOD harmless_messages_are_counted.
+    mo_git->mv_status = 'E'.
+    mo_git->mt_messages = VALUE #( ( `E Import of translations for DEVC failed` ) ( `E Key exceeds ABAP 30-characters` ) ).
+    DATA(lt_rows) = step( 'REPO_PULL' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_done ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Pulled (only known harmless translation messages)` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'PULL_LOG' ]-info ) exp = `2 message(s) on translations*` ).
+  ENDMETHOD.
+
+  METHOD missing_recording_is_one_row.
+    mo_git->mv_status = 'E'.
+    mo_git->mt_messages = VALUE #( ( `E CLAS ZAIK_UT_A: Change recording must be activated for package ZAIK_UT_SUB` )
+                                   ( `E CLAS ZAIK_UT_A: Import of object ZAIK_UT_A failed` )
+                                   ( `E CLAS ZAIK_UT_B: Change recording must be activated for package ZAIK_UT_SUB` ) ).
+    DATA(lt_rows) = step( 'REPO_PULL' ).
+    DELETE lt_rows WHERE category <> 'PULL_LOG'.
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info )
+                                         exp = `Package ZAIK_UT_SUB records no changes: 2 object(s) not imported*` ).
+  ENDMETHOD.
+
+  METHOD pull_takes_the_read_commit.
+    step( i_category = 'REPO_PULL' i_sha = `1234567890` ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `pin ZAIK_UT_CORE 1234567890, pull ZAIK_UT_CORE, pin ZAIK_UT_CORE` ).
+  ENDMETHOD.
+
+  METHOD commit_that_stays_is_red.
+    mo_git->mv_unpin_error = `locked`.
+    DATA(lt_rows) = step( i_category = 'REPO_PULL' i_sha = `1234567890` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `*stays fixed to commit 1234567 (locked)*` ).
+  ENDMETHOD.
+
+  METHOD commit_not_set_is_a_warning.
+    mo_git->mv_pin_error = `no such commit`.
+    DATA(lt_rows) = step( i_category = 'REPO_PULL' i_sha = `1234567890` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_done ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'PULL_LOG' ]-info ) exp = `*pulled at the head of its branch*no such commit*` ).
+  ENDMETHOD.
+
+  METHOD test_run_pulls_nothing.
+    DATA(lt_rows) = step( i_category = 'REPO_PULL' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_tested ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `Pull Core: objects changed in the system are not overwritten*` ).
+  ENDMETHOD.
+
+  METHOD takeover_needs_a_go.
+    DATA(lt_rows) = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_safe = abap_true
+      it_steps = VALUE #( ( category = 'REPO_TAKEOVER' obj_name = c_core action = 'Pull' status = c_open ) ) ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_open ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `GO NEEDED: critical*` ).
+  ENDMETHOD.
+
+  METHOD takeover_with_go_overwrites.
+    step( 'REPO_TAKEOVER' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `overwrite ZAIK_UT_CORE` ).
+  ENDMETHOD.
+
+  METHOD takeover_waits_after_a_switch.
+    " the test run could not list the objects of the new branch: the go given before does not count for them
+    DATA(lt_rows) = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_safe = abap_true i_go = 'REPO_*'
+      it_steps = VALUE #( obj_name = c_core action = 'Step' status = c_open ( category = 'REPO_BRANCH' ) ( category = 'REPO_TAKEOVER' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `switch ZAIK_UT_CORE main` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 2 ]-status exp = c_open ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 2 ]-result ) exp = `GO NEEDED: this run switched the branch*` ).
+  ENDMETHOD.
+
+  METHOD safe_step_not_selected.
+    DATA(lt_rows) = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_safe = abap_false
+      it_steps = VALUE #( ( category = 'REPO_PULL' obj_name = c_core action = 'Pull' status = c_open ) ) ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `NOT SELECTED*` ).
+  ENDMETHOD.
+
+  METHOD done_step_runs_only_once.
+    lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_safe = abap_true
+      it_steps = VALUE #( obj_name = c_core category = 'REPO_PULL' ( action = 'Pull' status = c_done ) ( status = c_open ) ) ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+  ENDMETHOD.
+
+  METHOD unknown_package_is_no_success.
+    DATA(lt_rows) = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_safe = abap_true i_go = '*'
+      it_steps = VALUE #( obj_name = 'ZAIK_UT_OTHER' action = 'Step' status = c_open ( category = 'REPO_PULL' ) ( category = 'REPO_BRANCH' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 2 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+  ENDMETHOD.
+
+  METHOD unknown_step_is_no_success.
+    DATA(lt_rows) = step( 'NO_SUCH_STEP' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: no repair implemented*` ).
+  ENDMETHOD.
+
+  METHOD branch_is_switched.
+    p_branch = `next`.
+    DATA(lt_rows) = step( 'REPO_BRANCH' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `switch ZAIK_UT_CORE next` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Switched to branch next` ).
+  ENDMETHOD.
+
+  METHOD branch_error_is_red.
+    mo_git->mv_step_error = `no such branch`.
+    DATA(lt_rows) = step( 'REPO_BRANCH' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+  ENDMETHOD.
+
+  METHOD branch_test_names_the_folders.
+    DATA(lt_rows) = step( i_category = 'REPO_BRANCH' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `Switch Core in abapGit to branch main;*ZAIK_UT_CLOUD*` ).
+  ENDMETHOD.
+
+  METHOD commit_is_released.
+    DATA(lt_rows) = step( 'REPO_PINNED' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `pin ZAIK_UT_CORE` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Follows its branch again` ).
+  ENDMETHOD.
+
+  METHOD commit_not_released_is_red.
+    mo_git->mv_unpin_error = `locked`.
+    DATA(lt_rows) = step( 'REPO_PINNED' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    lt_rows = step( i_category = 'REPO_PINNED' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_tested ).
+  ENDMETHOD.
+
+  METHOD registration_is_removed.
+    DATA(lt_rows) = step( 'UNINST_REPO' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `unregister ZAIK_UT_CORE` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Unregistered in abapGit` ).
+  ENDMETHOD.
+
+  METHOD registration_that_stays_is_red.
+    mo_git->mv_stays = abap_true.
+    DATA(lt_rows) = step( 'UNINST_REPO' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: still registered in abapGit` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+  ENDMETHOD.
+
+  METHOD registration_error_is_red.
+    mo_git->mv_step_error = `locked`.
+    DATA(lt_rows) = step( 'UNINST_REPO' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: locked` ).
+    CLEAR mo_git->mt_calls.
+    lt_rows = step( i_category = 'UNINST_REPO' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+  ENDMETHOD.
+
+  METHOD other_release_is_excluded.
+    mo_git->mt_folders = VALUE #( ( `/src/cloud/` ) ).
+    DATA(lt_rows) = step( 'REPO_RELEASE' ).
+    cl_abap_unit_assert=>assert_equals( act = calls( ) exp = `exclude ZAIK_UT_CORE ZAIK_UT_CLOUD` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Excluded before the first pull: /src/cloud/` ).
+    CLEAR mo_git->mt_calls.
+    lt_rows = step( i_category = 'REPO_RELEASE' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Exclude before the first pull: /src/cloud/` ).
+  ENDMETHOD.
+
+  METHOD exclude_error_is_red.
+    mo_git->mv_step_error = `HTTP 500`.
+    DATA(lt_rows) = step( 'REPO_RELEASE' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+  ENDMETHOD.
+
+  METHOD nothing_to_exclude.
+    DATA(lt_rows) = step( 'REPO_RELEASE' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-result ) exp = `Nothing to exclude (remote)` ).
+  ENDMETHOD.
+
+  METHOD no_package_no_registration.
+    " abapGit would create the package itself, without parent
+    DATA(lt_rows) = step( 'REPO_MISSING' ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: package ZAIK_UT_CORE missing*` ).
+  ENDMETHOD.
+
+  METHOD wanted_branch_is_registered.
+    p_branch = `next`.
+    DATA(lt_rows) = step( i_category = 'REPO_MISSING' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `Register https://github.com/o/core for ZAIK_UT_CORE (branch next,*` ).
+  ENDMETHOD.
+
+  METHOD installed_branch_stays.
+    " the repository has no branch of that name: it stays on the one it is installed on
+    p_branch = `next`.
+    mo_git->mt_no_branch = VALUE #( ( `next` ) ).
+    mo_git->mt_repos[ 1 ]-branch = `refs/heads/release`.
+    DATA(lt_rows) = step( i_category = 'REPO_MISSING' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `*(branch release,*` ).
+  ENDMETHOD.
+
+  METHOD tag_is_no_branch.
+    p_branch = `next`.
+    mo_git->mt_no_branch = VALUE #( ( `next` ) ).
+    mo_git->mt_repos[ 1 ]-branch = `refs/tags/v1`.
+    DATA(lt_rows) = step( i_category = 'REPO_MISSING' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `*(branch main,*` ).
+  ENDMETHOD.
+
+  METHOD github_down_keeps_the_branch.
+    " never silently main: the pull then fails visibly
+    p_branch = `next`.
+    mo_git->mt_no_branch = VALUE #( ( `next` ) ).
+    mo_git->mv_head_error = `no connection`.
+    DATA(lt_rows) = step( i_category = 'REPO_MISSING' i_test = abap_true ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `*(branch next,*` ).
+  ENDMETHOD.
+
+  METHOD subpackage_without_parent.
+    DATA(lt_rows) = step( 'PKG_RECORD' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: parent of ZAIK_UT_CORE not found*` ).
+  ENDMETHOD.
+
+  METHOD test_run_tries_every_step.
+    DATA(lt_rows) = lcl_kit=>round_of( io_git = mo_git i_json = json( ) it_steps = VALUE #( status = c_open action = 'Step'
+      ( category = 'REPO_PINNED' obj_name = 'ZAIK_UT_DEMO' )
+      ( category = 'REPO_PULL' obj_name = 'ZAIK_UT_DEMO' )
+      ( category = 'REPO_PULL' obj_name = 'ZAIK_UT_CORE' )
+      action = '' ( category = 'REPO_WAITING' obj_name = 'ZAIK_UT_DEMO' ) ) ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( status = c_tested ) NEXT n = n + 1 ) exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_WAITING' ]-status exp = c_open ).
+  ENDMETHOD.
+
+  METHOD uninstall_test_tries_all.
+    p_uninst = abap_true.
+    DATA(lt_rows) = lcl_kit=>round_of( io_git = mo_git i_json = json( ) it_steps = VALUE #( status = c_open action = 'Step'
+      ( category = 'UNINST_REPO' obj_name = 'ZAIK_UT_CORE' )
+      ( category = 'UNINST_REPO' obj_name = 'ZAIK_UT_DEMO' )
+      ( category = 'UNINST_REPO' obj_name = 'ZAIK_UT_LEFT' ) ) ).
+    cl_abap_unit_assert=>assert_initial( calls( ) ).
+    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( status = c_tested ) NEXT n = n + 1 ) exp = 3 ).
   ENDMETHOD.
 ENDCLASS.
 
