@@ -108,6 +108,8 @@
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
 *&                recording): stop before anything is changed
+*&  REQUEST_SHARED test run: optional repositories would be recorded in
+*&                the same request as the required ones (hint)
 *&  NO_ROLE_REQ   Basis steps (P_LPBAS/P_LPUSR) with a role P_ROLE, the client
 *&                records customizing changes (T000) and no customizing
 *&                request P_RLTRK - or P_RLTRK is no modifiable customizing
@@ -375,6 +377,7 @@
 *&  LP_APP        launchpad app descriptor item (UIAD) missing
 *&  LP_APP_HIDDEN level Developer: apps the existing business catalog or
 *&                role does not show yet (hint: level Basis adds them)
+*&  ROLE_NEXT     level Developer and no role yet: what comes next (hint)
 *&  GW_CACHE      after a pull/uninstall: gateway cache and UI5 app
 *&                index refreshed (done automatically; the gateway cache
 *&                cleanup is system-wide: all models, all users; a test
@@ -964,6 +967,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_part_open  TYPE c LENGTH 1 VALUE 'O',    " result and open points
                c_part_done  TYPE c LENGTH 1 VALUE 'D',    " done and in place
                c_round_click TYPE i VALUE 99.             " a step run by a click in the list
+    CONSTANTS c_su24 TYPE c LENGTH 30 VALUE 'Open SU24'.    " action of a row that only opens SU24
     "! The part of the list a finding belongs to
     CLASS-METHODS list_part IMPORTING is_issue TYPE ty_issue i_test TYPE abap_bool
                             RETURNING VALUE(r) TYPE ty_row-part.
@@ -971,6 +975,15 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS list_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
     "! What the user can do about a finding the kit cannot repair (shown as its result); empty: nothing to add
     CLASS-METHODS way_out IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! A critical step that every first installation has: its row says so
+    CLASS-METHODS usual_step IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Row ROLE_NEXT; empty: nothing to say (no role in the project, or it exists)
+    CLASS-METHODS role_next_text IMPORTING i_role TYPE csequence i_exists TYPE abap_bool
+                                 RETURNING VALUE(r) TYPE string.
+    "! Row REQUEST_SHARED; empty: only one of the two kinds is installed now, or no request
+    CLASS-METHODS shared_request_text IMPORTING it_required TYPE string_table it_optional TYPE string_table
+                                                i_request TYPE csequence
+                                      RETURNING VALUE(r) TYPE string.
     "! The rows of a list from its findings, in the order of the list
     CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
                                     is_run TYPE ty_list_run
@@ -1529,6 +1542,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS cache_preview.
     "! Level Developer: apps the existing business catalog or role does not show (LP_APP_HIDDEN)
     METHODS find_hidden_apps.
+    "! Level Developer without a role: what comes next (ROLE_NEXT)
+    METHODS find_role_next.
+    "! Test run: optional repositories that would share the request of the required ones (REQUEST_SHARED)
+    METHODS find_shared_request.
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
@@ -1725,6 +1742,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS show_detail IMPORTING i_row TYPE i.
     " a step clicked in the result: test it, confirm, run it, show the new state
     METHODS run_step IMPORTING i_row TYPE i.
+    " SU24 of the application a row is about - reading, no step of the kit
+    METHODS open_su24 IMPORTING is_row TYPE ty_row.
     "! the repository a package belongs to (its package or below, by TDEVC), else the package itself
     METHODS repo_label IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string.
     CLASS-DATA go_list TYPE REF TO lcl_kit.    " the run whose result list is on screen 2000
@@ -3598,6 +3617,8 @@ CLASS lcl_kit IMPLEMENTATION.
     lp_cache_once( ).
     cache_preview( ).
     find_hidden_apps( ).
+    find_role_next( ).
+    find_shared_request( ).
     run_init_classes( ).
     verify( ).
     add_plan( ).
@@ -5037,6 +5058,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `business catalog and the role. Level Developer changes neither. Run again with level Basis ` &&
                                  `(P_LPBAS): BCAT_UPDATE and ROLE_UPDATE add what is missing. Without the authorization for ` &&
                                  `that, send this row to the role administration.`
+      WHEN 'ROLE_NEXT'      THEN `Hint only: level Developer installs apps and jobs, but creates no role and no business catalog, so ` &&
+                                 `users see no tile yet. Level Basis creates both. In a system that delivers to production the role ` &&
+                                 `administration usually builds its own roles. With SAP_ALL a role is needed only for the tiles.`
+      WHEN 'REQUEST_SHARED' THEN `Hint only: a request is transported as a whole. When the optional repositories (e.g. demos) must ` &&
+                                 `not reach the follow-on systems, uncheck them now and install them in a second run with another ` &&
+                                 `request. After the real run their objects are in this request.`
       WHEN 'LP_BROKEN_REF'  THEN `Hint only: business catalogs (role administration) reference tiles ` &&
                                  `or target mappings of the technical catalog that no longer exist - after an uninstall ` &&
                                  `and a new installation of apps that an older kit had created with random IDs (today ` &&
@@ -5089,7 +5116,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `role or SU24 values outside the repositories use them - deleting them would break those ` &&
                                  `roles. They go with the next uninstall once the roles no longer use them (PFCG; the ` &&
                                  `role P_ROLE of the deployer with P_LPBAS/P_LPUSR). A new installation takes them over.`
-      WHEN 'ROLE_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
+      WHEN 'ROLE_UPDATE'    THEN `Normal on a first installation. ` &&
+                                 `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR): creates the PFCG role P_ROLE ` &&
                                  `(comment line marks it as created by the deployer) or extends an existing role (except SAP roles): ` &&
                                  `technical catalog(s) into the menu (as SAP does with SAP_*_TCR_T roles), also the job catalogs of the ` &&
                                  `installation descriptor (key jobCatalogs), authorizations from the SU24 ` &&
@@ -5122,7 +5150,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `a new role grants nothing until then, an existing one keeps its old profile. PFCG itself asks and ` &&
                                  `then generates with empty values: the users see empty lists, without an error. Users with SAP_ALL ` &&
                                  `need no profile of this role, only its menu (the tiles).`
-      WHEN 'BCAT_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR and P_BCAT): creates the business ` &&
+      WHEN 'BCAT_UPDATE'    THEN `Normal on a first installation. ` &&
+                                 `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR and P_BCAT): creates the business ` &&
                                  `catalog P_BCAT if missing and adds a reference to every tile and target mapping of the technical ` &&
                                  `catalog(s); references to apps that no longer exist are removed, other entries stay. SAP's page builder ` &&
                                  `API /UI2/CL_PB_API_CATALOG_PUB (customizing layer). LOCAL: only this client, no package, NOT transported, ` &&
@@ -5134,7 +5163,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'BCAT_FOREIGN'   THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): P_BCAT exists as cross-client business catalog ` &&
                                  `(configuration layer). The page builder API records such a change only with a dialog, so it is not ` &&
                                  `changed: add the apps of the technical catalog(s) in /UI2/FLPCM_CONF.`
-      WHEN 'USER_ASSIGN'    THEN `Via the app deployer, step My user (only with P_LPUSR): assigns P_ROLE to P_USER (adds it, ` &&
+      WHEN 'USER_ASSIGN'    THEN `Normal on a first installation. ` &&
+                                 `Via the app deployer, step My user (only with P_LPUSR): assigns P_ROLE to P_USER (adds it, ` &&
                                  `other roles stay; PRGN_RFC_ADD_USERS), user comparison for the role (RHAUTUPD_NEW, like PFUD) and clears ` &&
                                  `the launchpad cache of the user. Only for a role the deployer created. Changes the ` &&
                                  `authorizations of that user, only in this client. Reversible: uninstall or SU01/PFCG.`
@@ -8457,6 +8487,53 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |Role { p_role } does not hold catalog(s) { first_names( lt_lacks ) }: its users do not see the | &&
                     |apps. Launchpad level Basis (P_LPBAS) adds them| ).
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD find_role_next.
+    CHECK p_uninst = abap_false AND p_kitonl = abap_false AND p_lpdev = abap_true AND p_role IS NOT INITIAL.
+    " a stopped run has other things to say
+    CHECK NOT line_exists( mt_issues[ prio = 0 ] ).
+    SELECT SINGLE @abap_true FROM agr_define WHERE agr_name = @p_role INTO @DATA(lv_exists).
+    DATA(lv_text) = role_next_text( i_role = p_role i_exists = lv_exists ).
+    CHECK lv_text IS NOT INITIAL.
+    add( i_kind = c_follow i_category = 'ROLE_NEXT' i_object = 'ACGR' i_name = CONV #( p_role ) i_info = lv_text ).
+  ENDMETHOD.
+
+
+  METHOD role_next_text.
+    CHECK i_role IS NOT INITIAL AND i_exists = abap_false.
+    r = |No role at level Developer. Next: run again with level Basis, it creates role { condense( CONV string( i_role ) ) }, | &&
+        |or let the role administration build a role|.
+  ENDMETHOD.
+
+
+  METHOD find_shared_request.
+    " only before it happens: afterwards the objects are in the request
+    CHECK p_uninst = abap_false AND p_kitonl = abap_false AND p_test = abap_true.
+    DATA lt_required TYPE string_table.
+    DATA lt_optional TYPE string_table.
+    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
+      CHECK line_exists( mt_repo_sel[ table_line = to_upper( condense( ls_repo-name ) ) ] ).
+      DATA(lv_package) = CONV sobj_name( to_upper( condense( ls_repo-package ) ) ).
+      CHECK line_exists( mt_issues[ category = 'REPO_MISSING' obj_name = lv_package ] ).
+      IF ls_repo-optional = abap_true.
+        APPEND ls_repo-name TO lt_optional.
+      ELSE.
+        APPEND ls_repo-name TO lt_required.
+      ENDIF.
+    ENDLOOP.
+    DATA(lv_text) = shared_request_text( it_required = lt_required it_optional = lt_optional i_request = p_trkorr ).
+    CHECK lv_text IS NOT INITIAL.
+    add( i_kind = c_follow i_category = 'REQUEST_SHARED' i_object = 'TRKO' i_name = CONV #( p_trkorr ) i_info = lv_text ).
+  ENDMETHOD.
+
+
+  METHOD shared_request_text.
+    CHECK i_request IS NOT INITIAL AND it_required IS NOT INITIAL AND it_optional IS NOT INITIAL.
+    r = |Same request { condense( CONV string( i_request ) ) } for { file_list( it_optional ) } (optional) and | &&
+        |{ file_list( it_required ) }: a transport carries both. To keep them apart, install the optional ones | &&
+        |in a second run with a request of their own|.
   ENDMETHOD.
 
 
@@ -13557,6 +13634,11 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD usual_step.
+    r = xsdbool( i_category = 'ROLE_UPDATE' OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' ).
+  ENDMETHOD.
+
+
   METHOD list_of.
     DATA(lo_list) = NEW lcl_kit( ).
     lo_list->mt_issues    = it_issues.
@@ -13580,6 +13662,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " every finding is a row of the run log; the list shows them grouped in parts. The findings
     " themselves stay as they are: callers and the next click read them
     CLEAR: mt_log, mt_rows.
+    DATA(lv_first) = xsdbool( line_exists( mt_issues[ category = 'REPO_MISSING' ] ) ).
     LOOP AT mt_issues INTO DATA(ls_issue).
       DATA(lv_line) = sy-tabix.
       DATA(ls_row) = CORRESPONDING ty_row( ls_issue ).
@@ -13592,6 +13675,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_row-round   = VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-round OPTIONAL ).
       ls_row-short   = COND #( WHEN ls_issue-category = 'SUMMARY' AND mv_head IS NOT INITIAL THEN mv_head
                                ELSE short_finding( ls_issue ) ).
+      " "critical" made readers of a first installation stop at steps every one of them has
+      IF lv_first = abap_true AND ls_issue-risk = 'CRITICAL' AND usual_step( ls_issue-category ) = abap_true
+         AND ls_issue-status <> c_done AND ls_issue-status <> c_failed.
+        ls_row-short = |{ condense( CONV string( ls_row-short ) ) } - normal on a first installation|.
+      ENDIF.
       APPEND ls_row TO mt_log.
     ENDLOOP.
     combine_rows( ).
@@ -13942,6 +14030,10 @@ CLASS lcl_kit IMPLEMENTATION.
     IF cs_row-part = c_part_open AND ls_issue-status <> c_done.
       cs_row-click = ls_issue-action.
     ENDIF.
+    IF cs_row-click IS INITIAL AND ( cs_row-category = 'SU24_DIFFERS' OR cs_row-category = 'SU24_EMPTY' )
+       AND cs_row-obj_name IS NOT INITIAL.
+      cs_row-click = c_su24.
+    ENDIF.
     " the root package on almost every row says nothing: the object only where it informs
     IF ls_issue-obj_name <> ms_list-root OR ls_issue-category CP 'ROOT_*'.
       cs_row-about = ls_issue-obj_name.
@@ -14060,14 +14152,14 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'APP_AUTH' OR 'FIORI_AUTH' OR 'AUTH_REQUEST' OR 'NO_AUTH' OR 'UNINST_AUTH' OR 'SU24_EMPTY'
             THEN `Authorizations`
           WHEN 'DEPLOYER' OR 'CONTENT' OR 'CONTENT_ERROR' OR 'FAC_MISSING' OR 'ROLE_UPDATE' OR 'USER_ASSIGN'
-            OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
+            OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'ROLE_NEXT' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
             OR 'UNINST_MENU' OR 'SRVB_NO_G4BA' OR 'G4BA_NOHASH' OR 'G4BA_NOPUBL' THEN `Launchpad`
           WHEN 'VERIFY_UNIT' THEN `Unit tests`
           WHEN 'VERIFY_ATC'  THEN `ATC`
           WHEN 'REPO_I18N'   THEN `Translations`
           WHEN 'DESC_ROOT'   THEN `Root package`
           WHEN 'DESC_OLDNAMES' THEN `Descriptor`
-          WHEN 'NO_REQUEST' OR 'TRANSPORT_MIX' OR 'LOCKED_IN_REQ' OR 'RELEASE_OBJ' OR 'WORKLIST'
+          WHEN 'NO_REQUEST' OR 'REQUEST_SHARED' OR 'TRANSPORT_MIX' OR 'LOCKED_IN_REQ' OR 'RELEASE_OBJ' OR 'WORKLIST'
             OR 'TO_WORKLIST' OR 'LOCK_ORPHAN' OR 'PKG_RECORD' THEN `Transport`
           WHEN 'PLAN_REPO' OR 'PULL_LOG' OR 'ABAPGIT_ABSENT' OR 'GIT_DEST' OR 'GIT_EXIT' OR 'UNINST_REPO'
             OR 'UNINST_PKG' THEN `Repositories` ).
@@ -14575,15 +14667,51 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD open_su24.
+    " like the app deployer: the application by its hash, then the editor of SU24 (table set C)
+    SELECT SINGLE name, type FROM usobhash
+      WHERE pgmid = 'R3TR' AND object = @is_row-object AND obj_name = @is_row-obj_name
+      INTO @DATA(ls_hash).
+    IF sy-subrc <> 0.
+      MESSAGE `SU24 does not know this application yet - activate it first` TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'AUTHORITY_CHECK_TCODE'
+      EXPORTING
+        tcode  = 'SU24'
+      EXCEPTIONS
+        OTHERS = 1.
+    IF sy-subrc <> 0.
+      MESSAGE `No authorization for transaction SU24` TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
+    CALL FUNCTION 'SU2X_MAINTAIN_SINGLE'
+      EXPORTING
+        i_name      = ls_hash-name
+        i_type      = ls_hash-type
+        i_table_set = 'C'
+      EXCEPTIONS
+        OTHERS      = 1.
+    IF sy-subrc <> 0.
+      MESSAGE `SU24 does not open this application - start transaction SU24` TYPE 'S' DISPLAY LIKE 'E'.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD run_step.
     DATA lv_answer TYPE c LENGTH 1.
+    " no step of the kit: also in the list of an earlier run
+    DATA(ls_row) = VALUE ty_row( mt_rows[ i_row ] OPTIONAL ).
+    IF ls_row-click = c_su24.
+      open_su24( ls_row ).
+      RETURN.
+    ENDIF.
     IF mv_read_only = abap_true.
       MESSAGE `Result of an earlier run, for reading: to run its steps, load the project and start a test run`
               TYPE 'I'.
       RETURN.
     ENDIF.
     " a row of the list that stands for one finding: its number is the index of the finding
-    DATA(ls_row) = VALUE ty_row( mt_rows[ i_row ] OPTIONAL ).
     IF ls_row-click IS INITIAL.
       RETURN.
     ENDIF.
@@ -15174,6 +15302,10 @@ CLASS ltc_list DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS no_new_blocker_rows FOR TESTING.
     METHODS way_out_is_in_the_row FOR TESTING.
     METHODS done_step_has_no_click FOR TESTING.
+    METHODS usual_critical_step_says_so FOR TESTING.
+    METHODS next_step_without_role FOR TESTING.
+    METHODS optional_in_the_same_request FOR TESTING.
+    METHODS su24_opens_from_its_row FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_list IMPLEMENTATION.
@@ -15301,6 +15433,51 @@ CLASS ltc_list IMPLEMENTATION.
       is_run = VALUE #( light = 'Y' ) ).
     cl_abap_unit_assert=>assert_initial( lt_rows[ obj_name = 'X' ]-click ).
     cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'Y' ]-click ) exp = `Pull` ).
+  ENDMETHOD.
+
+  METHOD usual_critical_step_says_so.
+    DATA(lt_issues) = VALUE lcl_kit=>tt_issue(
+      ( prio = 2 category = 'ROLE_UPDATE' obj_name = 'R' status = c_open action = 'Role' risk = 'CRITICAL' info = 'Role R' )
+      ( prio = 2 category = 'REPO_TAKEOVER' obj_name = 'T' status = c_open action = 'Pull' risk = 'CRITICAL' info = 'Objects' ) ).
+    " an update: nothing is usual about a critical step
+    DATA(lt_rows) = lcl_kit=>list_of( it_issues = lt_issues is_run = VALUE #( light = 'Y' ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'R' ]-short ) exp = `Role R` ).
+    " a first installation: only the role, never the objects a pull would overwrite
+    APPEND VALUE #( prio = 2 category = 'REPO_MISSING' obj_name = 'P' status = c_open action = 'Register' ) TO lt_issues.
+    lt_rows = lcl_kit=>list_of( it_issues = lt_issues is_run = VALUE #( light = 'Y' ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'R' ]-short )
+                                        exp = `Role R - normal on a first installation` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'T' ]-short ) exp = `Objects` ).
+  ENDMETHOD.
+
+  METHOD next_step_without_role.
+    cl_abap_unit_assert=>assert_char_cp( act = lcl_kit=>role_next_text( i_role = `ZROLE` i_exists = abap_false )
+                                         exp = `No role at level Developer. Next: *Basis*ZROLE*` ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>role_next_text( i_role = `ZROLE` i_exists = abap_true ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>role_next_text( i_role = `` i_exists = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD optional_in_the_same_request.
+    DATA(lt_core)  = VALUE string_table( ( `Core` ) ).
+    DATA(lt_demos) = VALUE string_table( ( `Demos` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `Same request X1 for Demos (optional) and Core: *second run*`
+      act = lcl_kit=>shared_request_text( it_required = lt_core it_optional = lt_demos i_request = `X1` ) ).
+    " installed one after the other, or without request: nothing to say
+    cl_abap_unit_assert=>assert_initial(
+      lcl_kit=>shared_request_text( it_required = VALUE #( ) it_optional = lt_demos i_request = `X1` ) ).
+    cl_abap_unit_assert=>assert_initial(
+      lcl_kit=>shared_request_text( it_required = lt_core it_optional = VALUE #( ) i_request = `X1` ) ).
+    cl_abap_unit_assert=>assert_initial(
+      lcl_kit=>shared_request_text( it_required = lt_core it_optional = lt_demos i_request = `` ) ).
+  ENDMETHOD.
+
+  METHOD su24_opens_from_its_row.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 3 category = 'SU24_DIFFERS' object = 'G4BA' obj_name = 'X' status = c_hint )
+                           ( prio = 3 category = 'ROLE_OPEN' object = 'ACGR' obj_name = 'R' status = c_hint ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'X' ]-click ) exp = `Open SU24` ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ obj_name = 'R' ]-click ).
   ENDMETHOD.
 ENDCLASS.
 
