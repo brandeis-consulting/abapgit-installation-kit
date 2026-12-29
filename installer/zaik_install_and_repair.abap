@@ -16951,6 +16951,117 @@ ENDCLASS.
 
 
 "! Source for the syntax check before the kit's own update (#187)
+CLASS ltc_descriptor DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    "! error text of a descriptor with these packages and repositories, empty = accepted
+    METHODS error_of IMPORTING i_packages TYPE string DEFAULT ``
+                               i_repos    TYPE string DEFAULT `{"name":"Core","url":"https://github.com/o/core","package":"ZCORE"}`
+                               i_more     TYPE string DEFAULT ``
+                     RETURNING VALUE(r) TYPE string.
+    METHODS minimum_is_enough FOR TESTING.
+    METHODS broken_json_is_named FOR TESTING.
+    METHODS unknown_key_is_named FOR TESTING.
+    METHODS wrong_language_version FOR TESTING.
+    METHODS stacks_are_checked FOR TESTING.
+    METHODS package_cycle FOR TESTING.
+    METHODS repository_cycle FOR TESTING.
+    METHODS unknown_dependency FOR TESTING.
+    METHODS only_github_urls FOR TESTING.
+    METHODS names_become_upper_case FOR TESTING.
+ENDCLASS.
+
+
+CLASS ltc_descriptor IMPLEMENTATION.
+  METHOD error_of.
+    zcl_aik_descriptor=>read( EXPORTING i_url  = ``
+                                        i_json = |\{"schemaVersion":1,"packages":[{ i_packages }],"repositories":[{ i_repos }]{ i_more }\}|
+                              IMPORTING e_error = r ).
+  ENDMETHOD.
+
+
+  METHOD minimum_is_enough.
+    cl_abap_unit_assert=>assert_initial( error_of( ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*repositories missing*` act = error_of( i_repos = `` ) ).
+  ENDMETHOD.
+
+
+  METHOD broken_json_is_named.
+    zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = `{"schemaVersion":1,"repositories":[` IMPORTING e_error = DATA(lv_error) ).
+    cl_abap_unit_assert=>assert_not_initial( lv_error ).
+    zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = `{"schemaVersion":2}` IMPORTING e_error = lv_error ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*schemaVersion 2 not supported*` act = lv_error ).
+  ENDMETHOD.
+
+
+  METHOD unknown_key_is_named.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*unknown key(s) lanchpad*` act = error_of( i_more = `,"lanchpad":{}` ) ).
+  ENDMETHOD.
+
+
+  METHOD wrong_language_version.
+    cl_abap_unit_assert=>assert_initial( error_of( i_packages = `{"name":"ZA","parent":"ROOT","languageVersion":"NAC"}` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*package ZA: languageVersion 'XY' - expected AC or NAC`
+                                         act = error_of( i_packages = `{"name":"ZA","parent":"ROOT","languageVersion":"XY"}` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*rootLanguageVersion 'XY'*` act = error_of( i_more = `,"rootLanguageVersion":"XY"` ) ).
+  ENDMETHOD.
+
+
+  METHOD stacks_are_checked.
+    cl_abap_unit_assert=>assert_initial( error_of( i_packages = `{"name":"ZA","parent":"ROOT","stacks":["2023",2025,"cloud"]}` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*package ZA: stacks '1899'*`
+                                         act = error_of( i_packages = `{"name":"ZA","parent":"ROOT","stacks":["1899"]}` ) ).
+    " Standard ABAP never runs on a cloud system
+    cl_abap_unit_assert=>assert_char_cp( exp = `*NAC package*`
+                                         act = error_of( i_packages = `{"name":"ZA","parent":"ROOT","languageVersion":"NAC","stacks":["CLOUD"]}` ) ).
+  ENDMETHOD.
+
+
+  METHOD package_cycle.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*package ZA is its own parent*`
+                                         act = error_of( i_packages = `{"name":"ZA","parent":"ZB"},{"name":"ZB","parent":"ZA"}` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*needs name and parent` act = error_of( i_packages = `{"name":"ZA"}` ) ).
+  ENDMETHOD.
+
+
+  METHOD repository_cycle.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*dependsOn cycle between A, B*`
+      act = error_of( i_repos = `{"name":"A","url":"https://github.com/o/a","package":"ZA","dependsOn":["B"]},` &&
+                                `{"name":"B","url":"https://github.com/o/b","package":"ZB","dependsOn":["A"]},` &&
+                                `{"name":"C","url":"https://github.com/o/c","package":"ZC"}` ) ).
+  ENDMETHOD.
+
+
+  METHOD unknown_dependency.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*repository A: dependsOn 'X' is no repository*`
+      act = error_of( i_repos = `{"name":"A","url":"https://github.com/o/a","package":"ZA","dependsOn":["X"]}` ) ).
+  ENDMETHOD.
+
+
+  METHOD only_github_urls.
+    " the URL goes into generated code
+    cl_abap_unit_assert=>assert_char_cp( exp = `*repository A: url*`
+      act = error_of( i_repos = `{"name":"A","url":"https://github.com/o/a' && x","package":"ZA"}` ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*repository A: url*`
+      act = error_of( i_repos = `{"name":"A","url":"https://example.com/o/a","package":"ZA"}` ) ).
+  ENDMETHOD.
+
+
+  METHOD names_become_upper_case.
+    zcl_aik_descriptor=>read( EXPORTING i_url  = ``
+                                        i_json = `{"schemaVersion":1,"packages":[{"name":" za ","parent":"root"}],` &&
+                                                 `"repositories":[{"name":"Core","url":"https://github.com/o/core","package":"zcore"}]}`
+                              IMPORTING es = DATA(ls_desc) e_error = DATA(lv_error) ).
+    cl_abap_unit_assert=>assert_initial( lv_error ).
+    cl_abap_unit_assert=>assert_equals( exp = `ZA` act = ls_desc-packages[ 1 ]-name ).
+    cl_abap_unit_assert=>assert_equals( exp = `ROOT` act = ls_desc-packages[ 1 ]-parent ).
+    cl_abap_unit_assert=>assert_equals( exp = `ZCORE` act = ls_desc-repositories[ 1 ]-package ).
+    " without the key: ABAP Cloud, uninstall offered
+    cl_abap_unit_assert=>assert_equals( exp = `AC` act = ls_desc-root_language_version ).
+    cl_abap_unit_assert=>assert_true( ls_desc-uninstallable ).
+  ENDMETHOD.
+ENDCLASS.
+
+
 CLASS ltc_kit_check_source DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
     METHODS classes_become_local FOR TESTING.
