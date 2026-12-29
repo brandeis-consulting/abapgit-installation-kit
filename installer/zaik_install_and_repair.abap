@@ -980,6 +980,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! uninstall step of a repository that a later round follows with the deletion of its objects: the test
     "! run only sees this one, the real run clears the gateway cache (#251)
     CLASS-METHODS before_repo_delete IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Action text for the 30 characters of the field: whole words, never a cut name
+    CLASS-METHODS short_action IMPORTING i_action TYPE csequence RETURNING VALUE(r) TYPE string.
     "! value of the authorization field ABP_LNG_VS as the administrator enters it
     CLASS-METHODS language_version_value IMPORTING i_version TYPE csequence RETURNING VALUE(r) TYPE string.
     "! A step that ends with a cleared gateway cache: pulls and uninstalls, and what a pull follows
@@ -1056,6 +1058,7 @@ CLASS lcl_kit DEFINITION FINAL.
              icon      TYPE c LENGTH 4,      " from here on: derived from the fields above
              topic     TYPE c LENGTH 16,
              click     TYPE c LENGTH 30,
+             shown     TYPE c LENGTH 255,    " the result as the list shows it
              about     TYPE c LENGTH 40,
              t_color   TYPE lvc_t_scol,
            END OF ty_row,
@@ -1385,6 +1388,10 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Which package of the installation descriptor the root package is or lies below (empty: none)
     METHODS root_own_kind RETURNING VALUE(r) TYPE string.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
+    "! Finding of a step that is done: what was done, not the problem it solved; empty for every other row
+    METHODS done_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
+    "! Result as the list shows it: no technical hash, that one stays in the details of the row
+    CLASS-METHODS without_hash IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS requests_used RETURNING VALUE(r) TYPE string.
     METHODS find_role_request.
     METHODS find_fac_missing.
@@ -4836,7 +4843,7 @@ CLASS lcl_kit IMPLEMENTATION.
                     devclass = i_devclass
                     info     = COND #( WHEN strlen( i_info ) > 255 THEN |{ substring( val = i_info len = 252 ) }...|
                                        ELSE i_info )
-                    action   = i_action
+                    action   = short_action( i_action )
                     risk     = COND #( WHEN i_action IS INITIAL THEN space
                                        WHEN is_critical( i_category ) = abap_true THEN 'CRITICAL'
                                        ELSE 'SAFE' )
@@ -11952,7 +11959,7 @@ CLASS lcl_kit IMPLEMENTATION.
           add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_COLLECT' i_object = 'CORR' i_name = CONV #( lv_own )
                i_devclass = ls_check-package
                i_info = |{ ls_check-name }: { lv_locks }|
-               i_action = |Merge { lv_own } into { p_trkorr } (SE09 API)| ).
+               i_action = |Merge into { p_trkorr } (SE09)| ).
         ENDLOOP.
         lv_blocked = abap_true.
       ELSEIF lv_locks IS NOT INITIAL.
@@ -12007,7 +12014,7 @@ CLASS lcl_kit IMPLEMENTATION.
           add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_COLLECT' i_object = 'CORR' i_name = CONV #( lv_root_own )
                i_devclass = p_all
                i_info = |Root tree (Fiori and authorization content): { lv_root_locks }|
-               i_action = |Merge { lv_root_own } into { p_trkorr } (SE09 API)| ).
+               i_action = |Merge into { p_trkorr } (SE09)| ).
         ENDLOOP.
         lv_blocked = abap_true.
       ELSEIF lv_root_locks IS NOT INITIAL.
@@ -14175,6 +14182,59 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD short_action.
+    r = condense( CONV string( i_action ) ).
+    CHECK strlen( r ) > 30.
+    " longer texts of the app deployer
+    IF r CP 'Record the SU24 values*'.
+      r = `Record SU24 values`.
+      RETURN.
+    ELSEIF r CP 'Remove catalogs and jobs from the menu*'.
+      r = `Remove from the role menu`.
+      RETURN.
+    ENDIF.
+    " the API in brackets first, then whole words
+    DATA(lv_at) = find( val = r sub = ` (` ).
+    IF lv_at > 0.
+      r = substring( val = r len = lv_at ).
+    ENDIF.
+    CHECK strlen( r ) > 30.
+    lv_at = find( val = substring( val = r len = 29 ) sub = ` ` occ = -1 ).
+    r = |{ substring( val = r len = COND #( WHEN lv_at > 0 THEN lv_at ELSE 28 ) ) } …|.
+  ENDMETHOD.
+
+
+  METHOD without_hash.
+    r = replace( val = condense( CONV string( i_text ) ) pcre = `( of| for)? hash [0-9A-F]{20,}` with = `` occ = 0 ).
+  ENDMETHOD.
+
+
+  METHOD done_finding.
+    CHECK is_issue-status = c_done AND is_issue-action IS NOT INITIAL AND is_issue-result IS NOT INITIAL.
+    DATA(lv_result) = without_hash( is_issue-result ).
+    IF is_issue-category = 'SU24_MISSING' OR is_issue-category = 'SU24_UPDATE'.
+      FIND PCRE `(?<!not )recorded in (\w+)` IN lv_result SUBMATCHES DATA(lv_request).
+      DATA(lv_recorded) = xsdbool( sy-subrc = 0 ).
+      IF lv_result CS 'unchanged' AND lv_recorded = abap_true.
+        r = |SU24 values recorded in { lv_request }|.
+        RETURN.
+      ELSEIF lv_result CP 'Added:*'.
+        r = |SU24 values added, { COND string( WHEN lv_recorded = abap_true THEN |recorded in { lv_request }| ELSE `not recorded` ) }|.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    " the finding of a repository starts with its name: the root package is not in the object column
+    IF is_issue-category CP 'REPO_*' OR is_issue-category CP 'UNINST_*'.
+      FIND PCRE `^([^:()]{1,40}): ` IN is_issue-info SUBMATCHES DATA(lv_name).
+    ENDIF.
+    IF is_issue-category = 'REPO_INITCLASS'.
+      lv_result = |init class { condense( CONV string( is_issue-obj_name ) ) } ran|.    " its output is in the details
+    ENDIF.
+    r = short_finding( VALUE #( category = is_issue-category
+                                info     = |{ COND string( WHEN lv_name IS NOT INITIAL THEN |{ lv_name }: | ) }{ lv_result }| ) ).
+  ENDMETHOD.
+
+
   METHOD short_finding.
     " Finding column of the list: a short verdict - lists of authorizations,
     " objects, files or numbers stay in the details of the row and in the run log
@@ -14313,6 +14373,10 @@ CLASS lcl_kit IMPLEMENTATION.
       ls_row-round   = VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-round OPTIONAL ).
       ls_row-short   = COND #( WHEN ls_issue-category = 'SUMMARY' AND mv_head IS NOT INITIAL THEN mv_head
                                ELSE short_finding( ls_issue ) ).
+      DATA(lv_done_text) = done_finding( ls_issue ).
+      IF lv_done_text IS NOT INITIAL.
+        ls_row-short = lv_done_text.
+      ENDIF.
       " "critical" made readers of a first installation stop at steps every one of them has
       IF lv_first = abap_true AND ls_issue-risk = 'CRITICAL' AND usual_step( ls_issue-category ) = abap_true
          AND ls_issue-status <> c_done AND ls_issue-status <> c_failed.
@@ -14358,8 +14422,20 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       <ls_group>-count += 1.
     ENDLOOP.
-    LOOP AT lt_group INTO DATA(ls_group) WHERE count >= 3.
-      CHECK ls_group-acted = abap_false OR ls_group-count >= 5.
+    LOOP AT lt_group INTO DATA(ls_group) WHERE count >= 2.
+      " SU24 steps with the same finding are one row from two on
+      DATA(lv_same) = ``.
+      IF ls_group-acted = abap_true AND ls_group-category CP 'SU24_*'.
+        LOOP AT mt_log INTO ls_row WHERE part = c_part_done AND category = ls_group-category AND status = c_done AND action IS NOT INITIAL.
+          IF lv_same IS INITIAL.
+            lv_same = condense( CONV string( ls_row-short ) ).
+          ELSEIF lv_same <> condense( CONV string( ls_row-short ) ).
+            CLEAR lv_same.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
+      CHECK lv_same IS NOT INITIAL OR ( ls_group-acted = abap_false AND ls_group-count >= 3 ) OR ls_group-count >= 5.
       DATA(lt_lines) = VALUE tt_line_no( ).
       DATA(ls_keep)  = VALUE ty_row( ).
       DATA(lv_list)  = ``.
@@ -14377,6 +14453,8 @@ CLASS lcl_kit IMPLEMENTATION.
                   condense( COND string( WHEN ls_group-acted = abap_true THEN ls_row-result ELSE ls_row-info ) ).
       ENDLOOP.
       DATA(lv_info) = COND string(
+        WHEN lv_same IS NOT INITIAL
+          THEN |{ lv_same } ({ ls_group-count } apps and job catalogs)|
         WHEN ls_group-acted = abap_true
           THEN |{ ls_group-count } done: { ls_keep-action }| &&
                |{ COND string( WHEN ls_group-category = 'FIORI_AUTH' THEN ` (service bindings the repositories ship)` ) }|
@@ -14431,6 +14509,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_total) = 0.
     DATA(lv_fine)  = 0.
     DATA(lv_rest)  = 0.
+    DATA(lv_hint)  = ``.
     DATA(lv_failed) = abap_false.
     DATA(lv_list)  = ``.
     LOOP AT mt_log INTO DATA(ls_row) WHERE part = c_part_pre AND parent_no = 0.
@@ -14441,6 +14520,9 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_fine  += 1.
       ELSEIF ls_row-status = c_hint AND ls_row-prio > 0.
         lv_rest += 1.
+        IF lv_hint IS INITIAL.
+          lv_hint = condense( |{ topic( ls_row-category ) } { COND string( WHEN ls_row-obj_name <> ms_list-root THEN ls_row-obj_name ) }| ).
+        ENDIF.
       ELSE.
         lv_total += 1.
         IF list_rank( CORRESPONDING #( ls_row ) ) = 1.
@@ -14450,7 +14532,10 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     IF lt_lines IS NOT INITIAL.
       DATA(lv_text) = COND string( WHEN lv_total = 0 THEN |{ lv_rest } to read|
-                                   WHEN lv_fine = lv_total THEN |All { lv_total } fine|
+                                   " "all" only when nothing else stands below it
+                                   WHEN lv_fine = lv_total AND lv_rest = 0 THEN |All { lv_total } fine|
+                                   WHEN lv_fine = lv_total AND lv_rest = 1 THEN |{ lv_total } fine, 1 hint: { lv_hint }|
+                                   WHEN lv_fine = lv_total THEN |{ lv_total } fine, { lv_rest } hints: { lv_hint }, …|
                                    ELSE |{ lv_fine } of { lv_total } fine| ).
       add_parent( is_row   = VALUE #( kind = 'Part' category = 'PART_PRE' part = c_part_pre info = lv_text short = lv_text
                                       status = COND #( WHEN lv_failed = abap_true THEN c_failed
@@ -14618,6 +14703,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(ls_issue) = CORRESPONDING ty_issue( cs_row ).
     DATA(ls_color) = VALUE lvc_s_colo( ).
     CLEAR: cs_row-click, cs_row-t_color, cs_row-about.
+    " the finding of a done step says it already: not twice (the details keep the full result)
+    cs_row-shown = COND #( WHEN cs_row-short IS INITIAL OR cs_row-short <> done_finding( ls_issue )
+                           THEN without_hash( cs_row-result ) ).
     cs_row-icon  = cs_row-status.
     cs_row-topic = COND #( WHEN cs_row-category <> 'RUN_ROUND'    THEN topic( cs_row-category )
                            WHEN cs_row-round = c_round_click      THEN `By click`
@@ -14788,7 +14876,7 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'PLAN_JOB' OR 'UNINST_JOB' OR 'UNINST_JOB_RUN' THEN `Job catalogs`
           WHEN 'PLAN_CATALOG' OR 'LP_CATALOG' OR 'BCAT_UPDATE' OR 'UNINST_BCAT' THEN `Catalog`
           WHEN 'APP_AUTH' OR 'FIORI_AUTH' OR 'AUTH_REQUEST' OR 'NO_AUTH' OR 'UNINST_AUTH' OR 'SU24_EMPTY'
-            THEN `Authorizations`
+            OR 'SU24_MISSING' OR 'SU24_UPDATE' OR 'SU24_DIFFERS' OR 'SU24_WAITING' THEN `Authorizations`
           WHEN 'DEPLOYER' OR 'CONTENT' OR 'CONTENT_ERROR' OR 'FAC_MISSING' OR 'ROLE_UPDATE' OR 'USER_ASSIGN'
             OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'ROLE_NEXT' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
             OR 'UNINST_MENU' OR 'SRVB_NO_G4BA' OR 'G4BA_NOHASH' OR 'G4BA_NOPUBL' THEN `Launchpad`
@@ -14848,7 +14936,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_topic->set_medium_text( 'Topic' ).
         lo_topic->set_short_text( 'Topic' ).
         DATA(lv_position) = 0.
-        LOOP AT VALUE string_table( ( `ICON` ) ( `TOPIC` ) ( `SHORT` ) ( `CLICK` ) ( `RESULT` ) ( `ABOUT` ) ) INTO DATA(lv_column).
+        LOOP AT VALUE string_table( ( `ICON` ) ( `TOPIC` ) ( `SHORT` ) ( `CLICK` ) ( `SHOWN` ) ( `RESULT` ) ( `ABOUT` ) ) INTO DATA(lv_column).
           lv_position += 1.
           lo_columns->set_column_position( columnname = CONV #( lv_column ) position = lv_position ).
         ENDLOOP.
@@ -14865,7 +14953,11 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_info->set_long_text( 'Finding' ).
         lo_info->set_medium_text( 'Finding' ).
         lo_info->set_short_text( 'Finding' ).
-        CAST cl_salv_column_table( lo_columns->get_column( 'RESULT' ) )->set_long_text( 'Result' ).
+        CAST cl_salv_column_table( lo_columns->get_column( 'RESULT' ) )->set_long_text( 'Full result' ).
+        DATA(lo_shown) = CAST cl_salv_column_table( lo_columns->get_column( 'SHOWN' ) ).
+        lo_shown->set_long_text( 'Result' ).
+        lo_shown->set_medium_text( 'Result' ).
+        lo_shown->set_short_text( 'Result' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RISK' ) )->set_long_text( 'Risk' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'EXPLAIN' ) )->set_long_text( 'Explanation (effect, transport)' ).
         " the list says what each row is about; the rest is in the details below (columns can be
@@ -14877,22 +14969,22 @@ CLASS lcl_kit IMPLEMENTATION.
           " the readable topic instead of the technical category; the Action and Result
           " columns go when no row has one
           DATA(lt_hide) = VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` )
-                                              ( `CATEGORY` ) ( `INFO` ) ( `ACTION` ) ( `OBJ_NAME` ) ).
+                                              ( `CATEGORY` ) ( `INFO` ) ( `ACTION` ) ( `OBJ_NAME` ) ( `RESULT` ) ).
           LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE click IS NOT INITIAL.
             EXIT.
           ENDLOOP.
           IF sy-subrc <> 0.
             APPEND `CLICK` TO lt_hide.
           ENDIF.
-          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE result IS NOT INITIAL.
+          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE shown IS NOT INITIAL.
             EXIT.
           ENDLOOP.
           IF sy-subrc <> 0.
-            APPEND `RESULT` TO lt_hide.
+            APPEND `SHOWN` TO lt_hide.
           ENDIF.
         ELSE.
           " a spool has no details: the full columns, not their short forms
-          lt_hide = VALUE #( ( `SHORT` ) ( `CLICK` ) ( `ABOUT` ) ).
+          lt_hide = VALUE #( ( `SHORT` ) ( `CLICK` ) ( `ABOUT` ) ( `SHOWN` ) ).
         ENDIF.
         LOOP AT lt_hide INTO DATA(lv_hide).
           lo_columns->get_column( CONV #( lv_hide ) )->set_visible( abap_false ).
@@ -15959,6 +16051,9 @@ CLASS ltc_list DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS next_step_without_role FOR TESTING.
     METHODS optional_in_the_same_request FOR TESTING.
     METHODS su24_opens_from_its_row FOR TESTING.
+    METHODS done_row_says_what_was_done FOR TESTING.
+    METHODS hint_is_named_beside_fine FOR TESTING.
+    METHODS action_is_never_cut FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_list IMPLEMENTATION.
@@ -16122,6 +16217,46 @@ CLASS ltc_list IMPLEMENTATION.
       lcl_kit=>shared_request_text( it_required = lt_core it_optional = VALUE #( ) i_request = `X1` ) ).
     cl_abap_unit_assert=>assert_initial(
       lcl_kit=>shared_request_text( it_required = lt_core it_optional = lt_demos i_request = `` ) ).
+  ENDMETHOD.
+
+  METHOD done_row_says_what_was_done.
+    DATA(lv_hash) = `096E05C902C4314665475192DED5B9`.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( status = c_done action = 'Record SU24 values'
+                           ( category = 'SU24_UPDATE' obj_name = 'A' info = 'In no request' result = |SU24 values of hash { lv_hash } unchanged, recorded in A4HK900548| )
+                           ( category = 'SU24_UPDATE' obj_name = 'B' result = |SU24 values of hash { lv_hash } unchanged, recorded in A4HK900548| )
+                           ( category = 'REPO_PULL' obj_name = 'X' info = 'Core: 2 file(s) differ' result = 'Pulled' ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'SU24_UPDATE' ]-short )
+                                        exp = `SU24 values recorded in A4HK900548 (2 apps and job catalogs)` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'SU24_UPDATE' ]-topic ) exp = `Authorizations` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'REPO_PULL' ]-short ) exp = `Core: Pulled` ).
+    " not twice in the list, but still there for the details
+    cl_abap_unit_assert=>assert_initial( lt_rows[ category = 'REPO_PULL' ]-shown ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'REPO_PULL' ]-result ) exp = `Pulled` ).
+    " a step a test run would do: no hash in the list
+    lt_rows = lcl_kit=>list_of(
+      it_issues = VALUE #( ( category = 'SU24_UPDATE' obj_name = 'A' status = '@5D@' action = 'Record SU24 values'
+                             result = |SU24 values of hash { lv_hash } unchanged, record in A4HK900548| ) )
+      is_run = VALUE #( light = 'G' test = abap_true ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'SU24_UPDATE' ]-shown )
+                                        exp = `SU24 values unchanged, record in A4HK900548` ).
+  ENDMETHOD.
+
+  METHOD hint_is_named_beside_fine.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( prio = 3 ( category = 'PRE_ABAPGIT' status = c_ok ) ( category = 'PRE_AUTH' status = c_ok )
+                           ( category = 'LOCKED_IN_REQ' obj_name = 'A4HK900550' status = c_hint ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-short ) exp = `2 fine, 1 hint: Transport A4HK900550` ).
+  ENDMETHOD.
+
+  METHOD action_is_never_cut.
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>short_action( `Record the SU24 values in P_TRKORR (CTS API), no value changes` )
+                                        exp = `Record SU24 values` ).
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>short_action( `Set language version (package API)` ) exp = `Set language version` ).
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>short_action( `Create (launchpad API)` ) exp = `Create (launchpad API)` ).
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>short_action( `Move to ZABAP_PRC_FIORI_AUTH_NAC_LONG` ) exp = `Move to …` ).
   ENDMETHOD.
 
   METHOD su24_opens_from_its_row.
