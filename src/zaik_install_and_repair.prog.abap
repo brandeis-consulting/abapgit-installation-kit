@@ -2210,6 +2210,10 @@ CLASS lcl_kit DEFINITION FINAL.
                                  e_foreign  TYPE abap_bool
                                  e_way_out  TYPE string    " what to release or enter, for UNINST_LOCKED
                        RETURNING VALUE(r)   TYPE string.
+    "! package of a request entry; SU24 values (SUSK) have no directory entry: the one of their application
+    METHODS entry_package IMPORTING i_object TYPE trobjtype
+                                    i_name   TYPE sobj_name
+                          RETURNING VALUE(r) TYPE devclass.
     "! UNINST_COLLECT: merge an own open request into P_TRKORR (SE09 API)
     METHODS merge_own_request IMPORTING i_request TYPE sobj_name i_test TYPE abap_bool
                               RETURNING VALUE(r)  TYPE string.
@@ -13999,6 +14003,23 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD entry_package.
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid = 'R3TR' AND object = @i_object AND obj_name = @i_name
+      INTO @r.
+    CHECK sy-subrc <> 0 AND ( i_object = 'SUSK' OR i_object = 'SUSH' ).
+    " SU24 values and SU22 entry of an application have the same name: hash (30) + type (2). The object
+    " the hash stands for (service group, job catalog) says whose they are; unknown = nobody's
+    SELECT SINGLE pgmid, object, obj_name FROM usobhash
+      WHERE name = @i_name(30) AND type = @i_name+30(2)
+      INTO @DATA(ls_application).
+    CHECK sy-subrc = 0.
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid = @ls_application-pgmid AND object = @ls_application-object AND obj_name = @ls_application-obj_name
+      INTO @r.
+  ENDMETHOD.
+
+
   METHOD merge_own_request.
     " own open request that locks objects of the project: merged into P_TRKORR (SE09 function, no
     " dialog). A merge moves every object of the request - so only a request that holds nothing
@@ -14046,13 +14067,10 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     DATA(lt_tree) = root_tree( ).
     LOOP AT lt_main INTO DATA(ls_entry).
-      SELECT SINGLE devclass FROM tadir
-        WHERE pgmid = 'R3TR' AND object = @ls_entry-object AND obj_name = @ls_entry-obj_name
-        INTO @DATA(lv_devclass).
-      IF sy-subrc <> 0 OR NOT line_exists( lt_tree[ table_line = lv_devclass ] ).
+      DATA(lv_devclass) = entry_package( i_object = ls_entry-object i_name = ls_entry-obj_name ).
+      IF lv_devclass IS INITIAL OR NOT line_exists( lt_tree[ table_line = lv_devclass ] ).
         APPEND |{ ls_entry-object } { ls_entry-obj_name }| TO lt_outside.
       ENDIF.
-      CLEAR lv_devclass.
     ENDLOOP.
     IF lt_outside IS NOT INITIAL.
       r = fail( |ERROR: { lv_from } also holds { lines( lt_outside ) } object(s) outside the project | &&
