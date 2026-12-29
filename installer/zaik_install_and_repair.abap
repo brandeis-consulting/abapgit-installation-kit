@@ -907,6 +907,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! @parameter i_new | a selected repository is not installed yet: its apps are not known before the pull
     CLASS-METHODS catalog_comes IMPORTING i_used TYPE abap_bool i_all TYPE abap_bool i_new TYPE abap_bool
                                 RETURNING VALUE(r) TYPE abap_bool.
+    "! the object of an abapGit file is named in one of the lines ("overwrite CLAS ZCL_X - ...", "CLAS ZCL_X")
+    CLASS-METHODS file_listed IMPORTING i_file TYPE csequence it_lines TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
     "! another step of the run (priority 1-2, with an action, not done) that is still open; empty = none.
     "! An empty package that waits for its go (PKG_OBSOLETE) holds nothing up
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
@@ -9090,6 +9092,21 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD file_listed.
+    " /src/pkg/#ns#cl_x.clas.testclasses.abap -> CLAS /NS/CL_X
+    FIND PCRE `(?-x)([^/]+?)\.([a-z0-9]{4})\.[^/]*$` IN i_file SUBMATCHES DATA(lv_name) DATA(lv_type).
+    CHECK sy-subrc = 0.
+    REPLACE ALL OCCURRENCES OF `#` IN lv_name WITH `/`.
+    DATA(lv_object) = to_upper( | { lv_type } { lv_name } | ).
+    LOOP AT it_lines INTO DATA(lv_line).
+      IF | { lv_line } | CS lv_object.
+        r = abap_true.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD init_class_waits.
     LOOP AT it_issues INTO DATA(ls_issue)
          WHERE prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done
@@ -10247,9 +10264,15 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lt_local IS NOT INITIAL.
         READ TABLE mt_pull_seen INTO DATA(ls_seen_now) WITH TABLE KEY package = ls_repo-package.
         DATA(lv_old_source) = xsdbool( sy-subrc = 0 AND ls_seen_now-pulled = abap_true ).
-        " a planned pull imports every object that differs: REPO_TAKEOVER lists these sources already
-        IF lv_old_source = abap_false AND lv_pull_planned = abap_true AND lv_take_error IS INITIAL.
-          CLEAR lt_local.
+        " the planned pull overwrites these objects and the row above lists them: "no pull changes them" is wrong
+        IF lv_old_source = abap_false AND lv_count > 0 AND lv_pull_planned = abap_true.
+          DATA(lt_overwritten) = lt_takeover.
+          APPEND LINES OF lt_kept TO lt_overwritten.
+          LOOP AT lt_local INTO DATA(lv_local_src).
+            IF file_listed( i_file = lv_local_src it_lines = lt_overwritten ) = abap_true.
+              DELETE lt_local.
+            ENDIF.
+          ENDLOOP.
         ENDIF.
       ENDIF.
       IF lt_local IS NOT INITIAL.
@@ -16014,6 +16037,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS own_state_is_read_back FOR TESTING.
     METHODS failed_activation_stays FOR TESTING.
     METHODS catalog_of_unselected FOR TESTING.
+    METHODS overwritten_source FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
     METHODS unknown_type_is_no_loss FOR TESTING.
     METHODS newest_pull_counts FOR TESTING.
@@ -16273,6 +16297,15 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD overwritten_source.
+    DATA(lt_lines) = VALUE string_table( ( `overwrite CLAS ZCL_X - differs in the system (last changed by DEV)` ) ( `PROG /NS/REP` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>file_listed( i_file = `/src/a/zcl_x.clas.testclasses.abap` it_lines = lt_lines ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>file_listed( i_file = `/src/#ns#rep.prog.abap` it_lines = lt_lines ) ).
+    " another object whose name starts the same
+    cl_abap_unit_assert=>assert_false( lcl_kit=>file_listed( i_file = `/src/zcl.clas.abap` it_lines = lt_lines ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>file_listed( i_file = `/src/zcl_x2.clas.abap` it_lines = lt_lines ) ).
   ENDMETHOD.
 
   METHOD catalog_of_unselected.
