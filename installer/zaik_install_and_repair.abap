@@ -2122,6 +2122,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! destination and private repositories of this run for the kit's exit (ABAP memory)
     CLASS-METHODS git_login_memory IMPORTING i_dest TYPE rfcdest it_urls TYPE string_table.
     METHODS create_git_exit IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! the system has an abapGit user exit the kit did not write: only its owner can make it use the destination
+    DATA mv_own_git_exit TYPE abap_bool.
     "! private repositories of this run (entry repository, then those of the descriptor)
     DATA mt_git_urls TYPE string_table.
     METHODS git_pool RETURNING VALUE(r) TYPE program.
@@ -3822,9 +3824,13 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         fix( EXPORTING i_test = p_test CHANGING cs_issue = <ls_git> ).
       ENDLOOP.
-      " a missing destination, a foreign exit or an exit not yet created (test run, no go): the
-      " descriptor is not readable - show why instead of NO_DESCRIPTOR
-      LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE category CP 'GIT_*' AND status <> c_done.
+      " a missing destination, the exit of kit 0.1 or an exit not yet created (test run, no go): the
+      " descriptor is not readable - show why instead of NO_DESCRIPTOR. An exit of somebody else may
+      " read the destination (IMPORT in its CREATE_HTTP_CLIENT): the read of the descriptor shows it
+      LOOP AT mt_issues INTO DATA(ls_git_stop) WHERE category CP 'GIT_*' AND status <> c_done.
+        IF ls_git_stop-category = 'GIT_EXIT' AND mv_own_git_exit = abap_true.
+          CONTINUE.
+        ENDIF.
         add_summary( ).
         save( ).
         IF p_nodisp = abap_false.
@@ -10257,11 +10263,15 @@ CLASS lcl_kit IMPLEMENTATION.
       WHERE clsname = @c_git_exit AND cmpname = 'C_DESTINATION' INTO @DATA(lv_value).
     DATA(lv_fixed) = xsdbool( sy-subrc = 0 ).
     IF lv_text CP 'ZAIK*' AND lv_fixed = abap_true.
+      " an error: the run stops here, never "fine"
       add( i_prio = 1 i_kind = c_install i_category = 'GIT_EXIT' i_object = 'CLAS' i_name = CONV #( c_git_exit )
-           i_warn = abap_true
+           i_error = abap_true
            i_info = |abapGit user exit of kit 0.1: destination { lv_value } fixed in the class, it applies to | &&
                     `every abapGit user - delete it in SE24, the next run creates the current one (see CHANGELOG)` ).
     ELSEIF lv_text NP 'ZAIK*'.
+      mv_own_git_exit = abap_true.
+      " called twice (entry repository, repositories of the descriptor): one row is enough
+      CHECK NOT line_exists( mt_issues[ category = 'GIT_EXIT' ] ).
       add( i_prio = 1 i_kind = c_install i_category = 'GIT_EXIT' i_object = 'CLAS' i_name = CONV #( c_git_exit )
            i_warn = abap_true
            i_info = |Own abapGit user exit ({ lv_text }): the kit does not change it - for the destination of this | &&
