@@ -930,6 +930,11 @@ CLASS lcl_kit DEFINITION FINAL.
     "! detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
     "! branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
     CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
+    "! A failed pull or takeover of an earlier round is resolved only when the last round compared the same
+    "! repository. With tables left out it also takes a later pull that worked
+    CLASS-METHODS pull_resolved IMPORTING i_package TYPE csequence it_compared TYPE string_table it_left_out TYPE string_table
+                                          it_later TYPE tt_issue
+                                RETURNING VALUE(r) TYPE abap_bool.
     "! a failed dictionary activation stays an error of the run, also when a later round pulled the rest
     CLASS-METHODS activation_stays IMPORTING it_failed TYPE tt_act_failed CHANGING ct_issues TYPE tt_issue.
     "! only types that cannot be read hold these tables back, no field that goes or gets shorter
@@ -1626,6 +1631,9 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_pull_seen TYPE SORTED TABLE OF ty_pull_seen WITH UNIQUE KEY package.
     " pulls of this run whose dictionary activation failed, with table and reason
     DATA mt_act_failed TYPE tt_act_failed.
+    " repositories the last detection compared with GitHub, and those of them with tables left out
+    DATA mt_compared TYPE string_table.
+    DATA mt_left_out TYPE string_table.
     " repositories this run switched to another branch: nobody has seen yet what their pull overwrites
     DATA mt_switched TYPE string_table.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
@@ -3715,9 +3723,16 @@ CLASS lcl_kit IMPLEMENTATION.
     " round (e.g. a pull that needed a package with change recording first): it no longer counts
     LOOP AT lt_history ASSIGNING FIELD-SYMBOL(<ls_hist>) WHERE category <> 'PULL_LOG' AND category <> 'UNINST_LOG'
                                                          AND category <> 'LOG_DETAIL'.
+      DATA(lv_hist_index) = sy-tabix.
       IF line_exists( mt_issues[ category = <ls_hist>-category obj_name = <ls_hist>-obj_name ] ).
         DELETE lt_history.
       ELSEIF is_error( <ls_hist> ) = abap_true.
+        " not compared any more (abapGit error, lock, a stop before) or left out is not resolved
+        IF ( <ls_hist>-category = 'REPO_PULL' OR <ls_hist>-category = 'REPO_TAKEOVER' )
+           AND pull_resolved( i_package = <ls_hist>-obj_name it_compared = mt_compared it_left_out = mt_left_out
+                              it_later = VALUE #( FOR ls_later IN lt_history FROM lv_hist_index + 1 ( ls_later ) ) ) = abap_false.
+          CONTINUE.
+        ENDIF.
         " an uninstall step that left objects and a later round deleted them
         <ls_hist>-result = COND #( WHEN <ls_hist>-category CP 'UNINST_*'
                                    THEN |Deleted in a later round - the first try: { <ls_hist>-result }|
@@ -4455,6 +4470,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD detect.
     " Prio 0 - the kit itself: this report up to date (KIT_OUTDATED, warning), its tools (KIT_UPDATE)
+    CLEAR: mt_compared, mt_left_out.
     find_kit( ).
     IF p_kitonl = abap_true.
       RETURN.
@@ -8974,6 +8990,19 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD pull_resolved.
+    r = xsdbool( line_exists( it_compared[ table_line = i_package ] ) ).
+    IF r = abap_true AND line_exists( it_left_out[ table_line = i_package ] ).
+      r = abap_false.
+      LOOP AT it_later TRANSPORTING NO FIELDS WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' )
+                                                AND obj_name = i_package AND status = c_done.
+        r = abap_true.
+        RETURN.
+      ENDLOOP.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD activation_stays.
     LOOP AT it_failed INTO DATA(ls_failed).
       DATA(lv_name) = CONV sobj_name( ls_failed-package ).
@@ -9173,7 +9202,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package) = CONV sobj_name( i_package ).
     LOOP AT it_issues TRANSPORTING NO FIELDS
          WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' OR category = 'REPO_MISSING' OR category = 'REPO_WAITING'
-                 OR category = 'REPO_BRANCH' OR ( category = 'REPO_PINNED' AND action IS NOT INITIAL ) )
+                 OR category = 'REPO_ERROR' OR category = 'REPO_BRANCH' OR ( category = 'REPO_PINNED' AND action IS NOT INITIAL ) )
            AND obj_name = lv_package AND status <> c_done.
       e_reason = `the repository is not complete yet`.
       EXIT.
@@ -10127,6 +10156,7 @@ CLASS lcl_kit IMPLEMENTATION.
           ENDIF.
         ENDLOOP.
         IF lt_held_texts IS NOT INITIAL.
+          APPEND ls_repo-package TO mt_left_out.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_DATALOSS' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
                i_info = |{ ls_repo-name }: { lines( lt_held_texts ) } table(s) not pulled, | &&
                         |{ COND string( WHEN types_unknown( lt_held_texts ) = abap_true THEN `the kit cannot tell whether the change loses data` ELSE `the change can lose data` ) }| &&
@@ -10136,6 +10166,9 @@ CLASS lcl_kit IMPLEMENTATION.
                  i_info = |table not pulled: { lv_held_text }| ).
           ENDLOOP.
         ENDIF.
+      ENDIF.
+      IF lt_unread IS INITIAL.
+        APPEND ls_repo-package TO mt_compared.
       ENDIF.
       " only translations differ: a pull brings them where abapGit imports the type - once per GitHub
       " state; what still differs after it is a hint (REPO_I18N)
@@ -16038,6 +16071,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS failed_activation_stays FOR TESTING.
     METHODS catalog_of_unselected FOR TESTING.
     METHODS overwritten_source FOR TESTING.
+    METHODS failed_pull_resolved FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
     METHODS unknown_type_is_no_loss FOR TESTING.
     METHODS newest_pull_counts FOR TESTING.
@@ -16297,6 +16331,20 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD failed_pull_resolved.
+    DATA(lt_pkg) = VALUE string_table( ( `ZPKG` ) ).
+    " #269: the next round could not compare the repository (lock)
+    cl_abap_unit_assert=>assert_false( lcl_kit=>pull_resolved( i_package = `ZPKG` it_compared = VALUE #( ( `ZOTHER` ) )
+                                                               it_left_out = VALUE #( ) it_later = VALUE #( ) ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>pull_resolved( i_package = `ZPKG` it_compared = lt_pkg
+                                                              it_left_out = VALUE #( ) it_later = VALUE #( ) ) ).
+    " compared, but tables left out: only with a later pull that worked
+    cl_abap_unit_assert=>assert_false( lcl_kit=>pull_resolved( i_package = `ZPKG` it_compared = lt_pkg it_left_out = lt_pkg
+      it_later = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZPKG' status = '@03@' ) ) ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>pull_resolved( i_package = `ZPKG` it_compared = lt_pkg it_left_out = lt_pkg
+      it_later = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZPKG' status = '@5B@' ) ) ) ).
   ENDMETHOD.
 
   METHOD overwritten_source.
