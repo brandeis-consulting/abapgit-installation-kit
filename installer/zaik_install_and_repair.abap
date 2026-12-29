@@ -156,7 +156,9 @@
 *&                G4BA SUSH UIAC UIAD NONT RONT) elsewhere in the
 *&                packages of the descriptor: move to P_FAC / P_FACNAC - in a repository tree
 *&                abapGit tries to delete it on every pull (UIAD only from
-*&                outside the repositories)
+*&                outside the repositories). Also SU22 values of an own
+*&                service that a request holds without directory entry
+*&                (installed again with the open request of the uninstall)
 *&  PKG_OBSOLETE  empty package of the descriptor's packages nothing asks for
 *&                (descriptor, repository, content package), e.g. of an
 *&                earlier name: delete (CRITICAL, abapGit API, recorded;
@@ -1912,6 +1914,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_missing_packages.
     METHODS find_package_attributes.
     METHODS find_fiori_auth.
+    METHODS find_su22_without_entry.
     METHODS find_obsolete_packages.
     " packages the installation asks for: root, descriptor (incl. derived ones), repository trees
     METHODS known_packages RETURNING VALUE(rt) TYPE tt_devclass.
@@ -5542,7 +5545,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `package.devc.xml when it differs from the system). Reversible in SE21/ADT; ` &&
                                  `SAP refuses a version that does not fit the content.`
       WHEN 'FIORI_AUTH'     THEN `Moves the object to the package for Fiori and authorization content (TR_TADIR_INTERFACE) and records it ` &&
-                                 `in P_TRKORR. Long-term: abapGit no longer tries to delete it on every pull. Reversible: move back.`
+                                 `in P_TRKORR. Long-term: abapGit no longer tries to delete it on every pull. Reversible: move back. ` &&
+                                 `SU22 values without a directory entry get one there.`
       WHEN 'PKG_OBSOLETE'   THEN `CRITICAL: deletes an empty package of the root tree (with its empty subpackages, abapGit ` &&
                                  `API, recorded in P_TRKORR) that nothing asks for any more: not in the installation ` &&
                                  `descriptor, no repository, no package for Fiori and authorization content - e.g. the ` &&
@@ -9051,6 +9055,36 @@ CLASS lcl_kit IMPLEMENTATION.
            i_name = ls_object-obj_name i_devclass = ls_object-devclass
            i_info = |Fiori and authorization content in { ls_object-devclass }: belongs into the package for it (not in a repository)|
            i_action = |Move to { lv_target }| ).
+    ENDLOOP.
+    find_su22_without_entry( ).
+  ENDMETHOD.
+
+
+  METHOD find_su22_without_entry.
+    " SU22 values of the project's own services, recorded in a request but without directory entry: left
+    " when the project is installed again with the still open request of its uninstall (that one removed the
+    " entry, REMOVE_FLAGGED_TADIR, and SAP creates none for an object it finds recorded)
+    DATA lr_tree TYPE RANGE OF devclass.
+    lr_tree = VALUE #( FOR lv_pack IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
+    CHECK lr_tree IS NOT INITIAL.
+    SELECT h~name, h~type, t~obj_name, t~devclass
+      FROM tadir AS t INNER JOIN usobhash AS h
+        ON h~pgmid = t~pgmid AND h~object = t~object AND h~obj_name = t~obj_name
+      WHERE t~pgmid = 'R3TR' AND t~object = 'G4BA' AND t~devclass IN @lr_tree AND t~delflag = @space
+      INTO TABLE @DATA(lt_values).
+    LOOP AT lt_values INTO DATA(ls_values).
+      DATA(lv_name) = CONV sobj_name( |{ ls_values-name WIDTH = 30 }{ ls_values-type }| ).
+      CHECK tadir_exists( i_object = 'SUSH' i_name = lv_name ) = abap_false.
+      SELECT SINGLE @abap_true FROM e071
+        WHERE pgmid = 'R3TR' AND object = 'SUSH' AND obj_name = @lv_name
+        INTO @DATA(lv_recorded).
+      CHECK sy-subrc = 0 AND lv_recorded = abap_true.
+      DATA(lv_target) = fac_target( ls_values-devclass ).
+      CHECK lv_target IS NOT INITIAL.
+      add( i_prio = 1 i_kind = c_struct i_category = 'FIORI_AUTH' i_object = 'SUSH'
+           i_name = lv_name i_devclass = ls_values-devclass
+           i_info = |SU22 values of service { ls_values-obj_name } are recorded in a request, but have no directory entry|
+           i_action = |Add to { lv_target }| ).
     ENDLOOP.
   ENDMETHOD.
 
