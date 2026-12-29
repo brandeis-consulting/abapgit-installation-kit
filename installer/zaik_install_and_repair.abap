@@ -4135,8 +4135,8 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK zcl_aik_descriptor=>gs-repositories IS NOT INITIAL.
     read_descriptors( ).
     DATA(lv_want) = xsdbool( p_uninst = abap_false ).
-    " uninstall of a part: catalogs go only with all repositories, apps and job catalogs only
-    " with the repository whose package holds them
+    " uninstall of a part: only the catalogs no app outside the part uses go (as CONTENT_OF decides), apps
+    " and job catalogs only with the repository whose package holds them
     DATA(lv_part) = xsdbool( p_uninst = abap_true AND all_selected( ) = abap_false ).
     DATA lr_selected TYPE RANGE OF devclass.
     IF lv_part = abap_true.
@@ -4190,6 +4190,18 @@ CLASS lcl_kit IMPLEMENTATION.
       SELECT SINGLE @abap_true FROM sui_tm_mm_cat WHERE id = @ls_catalog-id INTO @DATA(lv_catalog).
       DATA(lv_cat_exists) = xsdbool( sy-subrc = 0 ).
       DATA(lv_cat_want) = xsdbool( lv_want = abap_true OR lv_part = abap_true ).
+      IF lv_part = abap_true AND lr_selected IS NOT INITIAL.
+        DATA(lv_cat_part) = abap_false.
+        DATA(lv_cat_rest) = abap_false.
+        LOOP AT mt_descriptors INTO DATA(ls_cat_app) WHERE descriptor-launchpad_app-catalog = ls_catalog-id.
+          IF ls_cat_app-devclass IN lr_selected.
+            lv_cat_part = abap_true.
+          ELSEIF package_exists( ls_cat_app-devclass ) = abap_true.
+            lv_cat_rest = abap_true.
+          ENDIF.
+        ENDLOOP.
+        lv_cat_want = xsdbool( lv_cat_part = abap_false OR lv_cat_rest = abap_true ).
+      ENDIF.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
                       status = COND #( WHEN lv_cat_exists = lv_cat_want THEN c_ok ELSE c_hint )
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
