@@ -109,7 +109,8 @@
 *& row per round, RUN_CHECKS init classes, unit tests and ATC
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
-*&                recording): stop before anything is changed
+*&                recording), or P_TRKORR is released or unknown: stop before
+*&                anything is changed
 *&  REQUEST_SHARED test run: optional repositories would be recorded in
 *&                the same request as the required ones (hint)
 *&  NO_ROLE_REQ   Basis steps (P_LPBAS/P_LPUSR) with a role P_ROLE, the client
@@ -1385,6 +1386,9 @@ CLASS lcl_kit DEFINITION FINAL.
                         RETURNING VALUE(rt) TYPE tt_names.
     METHODS has_blocking RETURNING VALUE(r) TYPE abap_bool.
     METHODS check_root.
+    "! P_TRKORR filled, but released or unknown: nothing can be recorded in it (row NO_REQUEST)
+    METHODS find_closed_request IMPORTING i_kind TYPE string.
+    METHODS request_open RETURNING VALUE(r) TYPE abap_bool.
     "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
     "! Which package of the installation descriptor the root package is or lies below (empty: none)
@@ -4215,7 +4219,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " run records nothing: it names what a real run would use
     IF p_trkorr IS NOT INITIAL.
       r = |{ COND string( WHEN p_test = abap_true THEN `Test run, nothing recorded - a real run would use: ` ) }| &&
-          |Workbench request { p_trkorr }|.
+          |Workbench request { p_trkorr }{ COND string( WHEN request_open( ) = abap_false THEN ` (not open)` ) }|.
     ELSEIF p_test = abap_true.
       r = `Workbench request: none (test run)`.
     ELSEIF tree_recording( ) = abap_true.
@@ -5028,7 +5032,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `so every step needs a request. Without one the package API and abapGit fail late with ` &&
                                  `misleading messages ("already exists in the buffer") and abapGit creates missing ` &&
                                  `packages itself (without parent, component HOME); an uninstall leaves abapGit's object locks behind ` &&
-                                 `("is open or being edited by a user"). Enter a workbench request in P_TRKORR. A test run shows it as a warning.`
+                                 `("is open or being edited by a user"). Enter an open workbench request in P_TRKORR (a released ` &&
+                                 `one stops the run as well). A test run shows it as a warning.`
       WHEN 'FAC_MISSING'    THEN `Stops the run: Fiori and authorization content (service group G4BA, SU22 values SUSH, ` &&
                                  `catalog, app) lies in a repository package, and the installation descriptor names no ` &&
                                  `package for it ("fioriAuthContent": {"AC": ..., "NAC": ...}). abapGit ` &&
@@ -5099,7 +5104,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'UNINST_REQUEST' THEN `The deletions are recorded in this open request. CTS records an object in one request ` &&
                                  `only, so a new installation with another request is blocked until this one is released ` &&
                                  `(SE09). Entries without directory entry or with an inactive version left can stop the ` &&
-                                 `release: delete the left version (ADT), or remove the entry from the request (SE09).`
+                                 `release: delete the left version (ADT), or remove the entry from the request (SE09). For deleted objects SE09 ` &&
+                                 `may ask whether to release although they have no directory entry: confirm it. ADT can refuse the release ` &&
+                                 `without asking, so use SE09.`
       WHEN 'UNINST_IGNORED' THEN `Warning - objects outside the project use this repository, and the uninstall deletes it ` &&
                                  `anyway because the run got the deliberate go S_GO = UNINST_USED (SUBMIT or job, never ` &&
                                  `"Run all steps"). The row names every such object: after the uninstall they cannot be ` &&
@@ -7357,6 +7364,22 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD request_open.
+    SELECT SINGLE @abap_true FROM e070 WHERE trkorr = @p_trkorr AND ( trstatus = 'D' OR trstatus = 'L' ) INTO @r.
+  ENDMETHOD.
+
+
+  METHOD find_closed_request.
+    " without this check the run stops half-way: every step that records fails
+    CHECK p_trkorr IS NOT INITIAL AND request_open( ) = abap_false.
+    add( i_prio = COND #( WHEN p_test = abap_true THEN 2 ELSE 0 ) i_kind = i_kind i_category = 'NO_REQUEST'
+         i_object = 'DEVC' i_name = CONV #( p_all ) i_warn = p_test
+         i_info = |Request { p_trkorr } is released or does not exist: | &&
+                  COND string( WHEN p_test = abap_true THEN `the real run stops with it - ` ) &&
+                  |enter an open workbench request in P_TRKORR (field "Record changes in request")| ).
+  ENDMETHOD.
+
+
   METHOD check_root.
     " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
     DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
@@ -7434,6 +7457,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " (without parent, component HOME). Any recording package of the tree counts - new packages
     " inherit the recording of the root
     " A test run shows it as a warning and plans on, so it predicts the real run
+    find_closed_request( c_struct ).
     IF p_trkorr IS INITIAL AND lv_root_exists = abap_true.
       DATA lr_tree TYPE RANGE OF devclass.
       lr_tree = VALUE #( FOR lv_pack IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pack ) ).
@@ -11975,6 +11999,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " released only on success) - the lock stays for the rest of the job and the next round's purge
     " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
     " A test run shows it as a warning and plans on, so it predicts the real run
+    find_closed_request( c_uninst ).
+    DATA(lv_no_request) = xsdbool( line_exists( mt_issues[ prio = 0 category = 'NO_REQUEST' ] ) ).
     IF p_trkorr IS INITIAL.
       DATA lr_record TYPE RANGE OF devclass.
       lr_record = VALUE #( FOR lv_rec IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
@@ -11994,7 +12020,7 @@ CLASS lcl_kit IMPLEMENTATION.
                         |or start a test run| ).
           " the other blockers too (used outside, locks, routes - read only), so the user fixes them
           " together, not one after the other; nothing is deleted
-          DATA(lv_no_request) = abap_true.
+          lv_no_request = abap_true.
         ENDIF.
       ENDIF.
     ENDIF.
@@ -14908,8 +14934,7 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |You may develop in { p_all }| ).
     ENDIF.
     IF p_trkorr IS NOT INITIAL AND NOT line_exists( mt_issues[ category = 'NO_REQUEST' ] ).
-      SELECT SINGLE @abap_true FROM e070 WHERE trkorr = @p_trkorr AND ( trstatus = 'D' OR trstatus = 'L' ) INTO @DATA(lv_open).
-      IF lv_open = abap_true.
+      IF request_open( ) = abap_true.
         add( i_kind = c_install i_category = 'PRE_REQUEST' i_object = 'TRKO' i_name = CONV #( p_trkorr ) i_ok = abap_true
              i_info = |Request { p_trkorr } open| ).
       ENDIF.
