@@ -1418,6 +1418,19 @@ CLASS lcl_kit DEFINITION FINAL.
     "! @parameter it_repos | names of the selected repositories, upper case
     CLASS-METHODS repositories_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
                                   RETURNING VALUE(rt) TYPE tt_issue.
+    "! The findings about its packages, with the packages IT_TEXTS in the repositories
+    CLASS-METHODS packages_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
+                                        it_texts TYPE tt_repo_text OPTIONAL
+                              RETURNING VALUE(rt) TYPE tt_issue.
+    "! The plan above the findings IT_ISSUES
+    CLASS-METHODS plan_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
+                                    it_issues TYPE tt_issue OPTIONAL
+                          RETURNING VALUE(rt) TYPE tt_issue.
+    "! The repositories of a descriptor in the order they are installed
+    CLASS-METHODS order_of IMPORTING i_json TYPE string RETURNING VALUE(rt) TYPE tt_repo.
+    "! A run for tests: descriptor, selection and abapGit given, nothing is read from GitHub
+    CLASS-METHODS run_with IMPORTING io_git TYPE REF TO lif_git OPTIONAL i_json TYPE string it_repos TYPE string_table OPTIONAL
+                           RETURNING VALUE(ro) TYPE REF TO lcl_kit.
     "! The rows of a list from its findings, in the order of the list
     CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
                                     is_run TYPE ty_list_run
@@ -4558,14 +4571,45 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD run_with.
+    ro = NEW #( ).
+    IF zcl_aik_descriptor=>load( i_url = `` i_json = i_json ) = abap_false.
+      RETURN.
+    ENDIF.
+    ro->mo_git             = io_git.
+    ro->mv_pool            = 'DOUBLE'.
+    ro->mt_repo_sel        = it_repos.
+    ro->mv_repo_texts_read = abap_true.
+  ENDMETHOD.
+
+
   METHOD repositories_of.
-    CHECK zcl_aik_descriptor=>load( i_url = `` i_json = i_json ) = abap_true.
-    DATA(lo_run) = NEW lcl_kit( ).
-    lo_run->mo_git      = io_git.
-    lo_run->mv_pool     = 'DOUBLE'.
-    lo_run->mt_repo_sel = it_repos.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
     lo_run->find_repositories( ).
     rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+
+  METHOD packages_of.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
+    lo_run->mt_repo_texts = it_texts.
+    lo_run->find_missing_packages( ).
+    lo_run->find_package_attributes( ).
+    lo_run->find_obsolete_packages( ).
+    rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+
+  METHOD plan_of.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
+    lo_run->mt_issues = it_issues.
+    lo_run->add_plan( ).
+    rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+
+  METHOD order_of.
+    rt = run_with( i_json = i_json )->repo_install_order( ).
   ENDMETHOD.
 
 
@@ -17287,6 +17331,235 @@ CLASS ltc_repositories IMPLEMENTATION.
     DATA(ls_row) = lt_rows[ category = 'REPO_PINNED' ].
     cl_abap_unit_assert=>assert_initial( ls_row-action ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*fixed to commit 1234567 *` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_folders DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    DATA mt_files TYPE zcl_aik_descriptor=>tt_git_file.
+    DATA mt_texts TYPE lcl_kit=>tt_repo_text.
+    METHODS add IMPORTING i_file TYPE string i_text TYPE string DEFAULT `x`.
+    "! package<parent of every folder with a file
+    METHODS tree IMPORTING i_package TYPE string DEFAULT `ZREPO` RETURNING VALUE(r) TYPE string.
+    METHODS prefix_is_the_default FOR TESTING.
+    METHODS full_is_the_folder_name FOR TESTING.
+    METHODS full_of_a_local_package FOR TESTING.
+    METHODS mixed_has_no_levels FOR TESTING.
+    METHODS other_starting_folder FOR TESTING.
+    METHODS short_text_is_unescaped FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_folders IMPLEMENTATION.
+  METHOD add.
+    DATA(lv_split) = find( val = i_file sub = `/` occ = -1 ) + 1.
+    APPEND VALUE #( path     = substring( val = i_file len = lv_split )
+                    filename = substring( val = i_file off = lv_split )
+                    data     = cl_abap_codepage=>convert_to( i_text ) ) TO mt_files.
+  ENDMETHOD.
+
+  METHOD tree.
+    lcl_kit=>add_folder_packages( EXPORTING it_files = mt_files i_package = i_package CHANGING ct_texts = mt_texts ).
+    r = REDUCE #( INIT t = `` FOR ls_text IN mt_texts NEXT t = |{ t }{ ls_text-devclass }<{ ls_text-parentcl } | ).
+  ENDMETHOD.
+
+  METHOD prefix_is_the_default.
+    add( `/src/zcl_a.clas.abap` ).
+    add( `/src/core/zcl_b.clas.abap` ).
+    add( `/src/core/sub/zcl_c.clas.abap` ).
+    add( `/README.md` ).
+    cl_abap_unit_assert=>assert_equals( act = tree( ) exp = `ZREPO< ZREPO_CORE<ZREPO ZREPO_CORE_SUB<ZREPO_CORE ` ).
+  ENDMETHOD.
+
+  METHOD full_is_the_folder_name.
+    add( i_file = `/.abapgit.xml` i_text = `<STARTING_FOLDER>/src/</STARTING_FOLDER><FOLDER_LOGIC>FULL</FOLDER_LOGIC>` ).
+    add( `/src/zother/zcl_a.clas.abap` ).
+    add( `/src/#dmo#x/zcl_b.clas.abap` ).
+    cl_abap_unit_assert=>assert_equals( act = tree( ) exp = `/DMO/X<ZREPO ZOTHER<ZREPO ` ).
+  ENDMETHOD.
+
+  METHOD full_of_a_local_package.
+    " a local tree stays local: $ in front of the folder
+    add( i_file = `/.abapgit.xml` i_text = `<FOLDER_LOGIC>FULL</FOLDER_LOGIC>` ).
+    add( `/src/zother/zcl_a.clas.abap` ).
+    cl_abap_unit_assert=>assert_equals( act = tree( `$REPO` ) exp = `$ZOTHER<$REPO ` ).
+  ENDMETHOD.
+
+  METHOD mixed_has_no_levels.
+    add( i_file = `/.abapgit.xml` i_text = `<FOLDER_LOGIC>MIXED</FOLDER_LOGIC>` ).
+    add( `/src/core/sub/zcl_c.clas.abap` ).
+    cl_abap_unit_assert=>assert_equals( act = tree( ) exp = `ZREPO_CORE<ZREPO ZREPO_SUB<ZREPO_CORE ` ).
+  ENDMETHOD.
+
+  METHOD other_starting_folder.
+    add( i_file = `/.abapgit.xml` i_text = `<STARTING_FOLDER>/abap/</STARTING_FOLDER>` ).
+    add( `/src/no/zcl_a.clas.abap` ).
+    add( `/abap/yes/zcl_b.clas.abap` ).
+    cl_abap_unit_assert=>assert_equals( act = tree( ) exp = `ZREPO_YES<ZREPO ` ).
+  ENDMETHOD.
+
+  METHOD short_text_is_unescaped.
+    add( i_file = `/src/core/package.devc.xml` i_text = `<CTEXT>A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos;</CTEXT>` ).
+    lcl_kit=>add_folder_packages( EXPORTING it_files = mt_files i_package = `ZREPO` CHANGING ct_texts = mt_texts ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( mt_texts[ devclass = 'ZREPO_CORE' ]-ctext ) exp = `A & B <C> "D" 'E'` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_plan DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS setup.
+    METHODS teardown.
+    METHODS json RETURNING VALUE(r) TYPE string.
+    METHODS findings IMPORTING it_repos TYPE string_table OPTIONAL
+                     RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS plan IMPORTING it_repos TYPE string_table OPTIONAL
+                 RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS order_follows_depends_on FOR TESTING.
+    METHODS order_of_the_descriptor_stays FOR TESTING.
+    METHODS missing_packages_are_created FOR TESTING.
+    METHODS unselected_has_no_package FOR TESTING.
+    METHODS other_release_has_no_package FOR TESTING.
+    METHODS template_missing_is_a_hint FOR TESTING.
+    METHODS plan_names_the_installation FOR TESTING.
+    METHODS plan_leaves_out_unselected FOR TESTING.
+    METHODS plan_of_an_empty_uninstall FOR TESTING.
+    METHODS plan_of_a_real_run FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_plan IMPLEMENTATION.
+  METHOD setup.
+    p_test = abap_true.
+    p_all = 'ZAIK_UT'.
+    p_url = `https://github.com/o/entry`.
+    CLEAR: p_branch, p_uninst, p_role, p_fac, p_facnac.
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_all, p_url.
+  ENDMETHOD.
+
+  METHOD json.
+    r = `{"schemaVersion":1,"packages":[` &&
+        `{"name":"ZAIK_UT_NAC","parent":"ROOT","languageVersion":"NAC"},` &&
+        `{"name":"ZAIK_UT_DEMO_SUB","parent":"ZAIK_UT_DEMO"},` &&
+        `{"name":"ZAIK_UT_CLOUD","parent":"ROOT","stacks":["CLOUD"]}],"repositories":[` &&
+        `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE"},` &&
+        `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","optional":true,"dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD findings.
+    rt = lcl_kit=>packages_of( io_git = NEW ltd_git( ) i_json = json( )
+      it_repos = COND #( WHEN it_repos IS INITIAL THEN VALUE #( ( `CORE` ) ( `DEMO` ) ) ELSE it_repos ) ).
+  ENDMETHOD.
+
+  METHOD plan.
+    rt = lcl_kit=>plan_of( io_git = NEW ltd_git( ) i_json = json( )
+      it_repos = COND #( WHEN it_repos IS INITIAL THEN VALUE #( ( `CORE` ) ( `DEMO` ) ) ELSE it_repos ) ).
+  ENDMETHOD.
+
+  METHOD order_follows_depends_on.
+    DATA(lt_order) = lcl_kit=>order_of(
+      `{"schemaVersion":1,"packages":[],"repositories":[` &&
+      `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","dependsOn":["Core","Tools"]},` &&
+      `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE","dependsOn":["Tools"]},` &&
+      `{"name":"Extra","url":"https://github.com/o/extra","package":"ZAIK_UT_EXTRA"},` &&
+      `{"name":"Tools","url":"https://github.com/o/tools","package":"ZAIK_UT_TOOLS"}]}` ).
+    cl_abap_unit_assert=>assert_equals( act = REDUCE string( INIT t = `` FOR ls_repo IN lt_order NEXT t = |{ t }{ ls_repo-step }{ ls_repo-name } | ) exp = `1Extra 2Tools 3Core 4Demo ` ).
+  ENDMETHOD.
+
+  METHOD order_of_the_descriptor_stays.
+    DATA(lt_order) = lcl_kit=>order_of( json( ) ).
+    cl_abap_unit_assert=>assert_equals( act = REDUCE string( INIT t = `` FOR ls_repo IN lt_order NEXT t = |{ t }{ ls_repo-step }{ ls_repo-name } | ) exp = `1Core 2Demo ` ).
+  ENDMETHOD.
+
+  METHOD missing_packages_are_created.
+    DATA(lt_rows) = findings( ).
+    DATA(ls_row) = lt_rows[ category = 'PKG_MISSING' obj_name = 'ZAIK_UT_CORE' ].
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `Package ZAIK_UT_CORE below ZAIK_UT:*` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( ls_row-action ) exp = `Create (ABAP Cloud)` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'PKG_MISSING' obj_name = 'ZAIK_UT_NAC' ]-action ) exp = `Create (Standard ABAP)` ).
+  ENDMETHOD.
+
+  METHOD unselected_has_no_package.
+    " the package of a repository that is left out, and what lies below it, is not created
+    DATA(lt_rows) = findings( VALUE #( ( `CORE` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ obj_name = 'ZAIK_UT_CORE' ] ) ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ obj_name = 'ZAIK_UT_DEMO' ] ) ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ obj_name = 'ZAIK_UT_DEMO_SUB' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD other_release_has_no_package.
+    DATA(lt_rows) = findings( ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ obj_name = 'ZAIK_UT_CLOUD' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD template_missing_is_a_hint.
+    p_tplac = 'ZAIK_UT_NO_TPL'.
+    p_tplnac = 'ZAIK_UT_NO_TPN'.
+    DATA(lt_rows) = findings( ).
+    CLEAR: p_tplac, p_tplnac.
+    cl_abap_unit_assert=>assert_initial( lt_rows[ category = 'PKG_ATTR' obj_name = 'ZAIK_UT_NO_TPL' ]-action ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'PKG_ATTR' obj_name = 'ZAIK_UT_NO_TPN' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD plan_names_the_installation.
+    DATA(lt_rows) = plan( ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-category exp = 'PLAN_WHAT' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-info ) exp = `Would install: repository Core, repository Demo` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'PLAN_REPO' obj_name = 'ZAIK_UT_CORE' ]-info ) exp = `Core (required): to be installed` ).
+  ENDMETHOD.
+
+  METHOD plan_leaves_out_unselected.
+    DATA(lt_rows) = plan( VALUE #( ( `CORE` ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-info ) exp = `Would install: repository Core` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'PLAN_REPO' obj_name = 'ZAIK_UT_DEMO' ]-info ) exp = `Demo (optional): not selected, not installed` ).
+  ENDMETHOD.
+
+  METHOD plan_of_an_empty_uninstall.
+    p_uninst = abap_true.
+    DATA(lt_rows) = plan( ).
+    CLEAR p_uninst.
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-info ) exp = `Nothing to delete: nothing of the project is installed` ).
+  ENDMETHOD.
+
+  METHOD plan_of_a_real_run.
+    CLEAR p_test.
+    DATA(lt_rows) = plan( ).
+    p_test = abap_true.
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info ) exp = `Planned to install: *` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_finding DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    "! the finding as the list shows it
+    METHODS shown IMPORTING i_info TYPE string RETURNING VALUE(r) TYPE string.
+    METHODS long_finding_is_cut_at_a_dash FOR TESTING.
+    METHODS short_finding_stays FOR TESTING.
+    METHODS medium_finding_stays FOR TESTING.
+    METHODS long_finding_is_cut_at_a_word FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_finding IMPLEMENTATION.
+  METHOD shown.
+    DATA(lt_rows) = lcl_kit=>list_of( it_issues = VALUE #( ( prio = 3 category = 'VERIFY_ATC' status = '@AH@' info = i_info ) )
+                                      is_run    = VALUE #( light = 'G' ) ).
+    r = lt_rows[ category = 'VERIFY_ATC' ]-short.
+  ENDMETHOD.
+
+  METHOD long_finding_is_cut_at_a_dash.
+    cl_abap_unit_assert=>assert_equals( act = shown( `Three objects of the repository differ from GitHub - ZCL_A, ZCL_B, ZCL_C and nine more objects` ) exp = `Three objects of the repository differ from GitHub …` ).
+  ENDMETHOD.
+
+  METHOD short_finding_stays.
+    cl_abap_unit_assert=>assert_equals( act = shown( `Three objects differ (details)` ) exp = `Three objects differ (details)` ).
+  ENDMETHOD.
+
+  METHOD medium_finding_stays.
+    cl_abap_unit_assert=>assert_equals( act = shown( `A text of eighty characters without any separator has to stay in one piece here` ) exp = `A text of eighty characters without any separator has to stay in one piece here` ).
+  ENDMETHOD.
+
+  METHOD long_finding_is_cut_at_a_word.
+    cl_abap_unit_assert=>assert_equals( act = shown( `A text of more than eighty-five characters without any separator is cut at the last blank before that` ) exp = `A text of more than eighty-five characters without any separator is cut at the last …` ).
   ENDMETHOD.
 ENDCLASS.
 
