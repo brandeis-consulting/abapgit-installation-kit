@@ -843,6 +843,8 @@ CLASS lcl_kit DEFINITION FINAL.
                              RETURNING VALUE(r) TYPE abap_bool.
     "! Error of a call to GitHub; a certificate the system does not trust names the way out first
     CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Text of NO_DESCRIPTOR; I_ASK = the repository may be private (no destination set, not read without login)
+    CLASS-METHODS no_descriptor_text IMPORTING i_error TYPE csequence i_ask TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! Repositories a run could not compare with GitHub, for verdict and title (empty for 0)
     CLASS-METHODS not_compared IMPORTING i_count TYPE i RETURNING VALUE(r) TYPE string.
     CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
@@ -1812,7 +1814,7 @@ CLASS lcl_kit IMPLEMENTATION.
         MESSAGE `No installation descriptor in this repository - enter the entry repository of the project ` &&
                 `(it holds installer/installation-descriptor.json)` TYPE 'S' DISPLAY LIKE 'W'.
       ELSE.
-        MESSAGE zcl_aik_descriptor=>gv_error TYPE 'S' DISPLAY LIKE 'W'.
+        MESSAGE lcl_kit=>github_error( zcl_aik_descriptor=>gv_error ) TYPE 'S' DISPLAY LIKE 'W'.
       ENDIF.
     ENDIF.
     " a project that is not uninstalled with the kit (descriptor uninstallable false): install mode only
@@ -2625,7 +2627,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " the line is short: the full technical reason goes to the status bar
       t_kitnew = |@0S@ GitHub: not checked - see status bar|.
       b_kitupd = '@2L@Update kit anyway'.
-      gv_kit_reason = |Kit version not checked: { lo_kit->mv_kit_error }|.
+      gv_kit_reason = |Kit version not checked: { lcl_kit=>github_error( lo_kit->mv_kit_error ) }|.
     ELSE.
       gv_kit_state = 'C'.
       t_kitnew = '@01@ GitHub: up to date'.
@@ -3188,9 +3190,8 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_loaded = abap_false.
       " not readable without login: the next step first, also for a job
       add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = COND string( WHEN p_gitdst IS INITIAL AND descriptor_missing( ) = abap_false
-                              THEN |Private repository? Enter the SM59 destination (P_GITDST, F1) - { zcl_aik_descriptor=>gv_error }|
-                            ELSE zcl_aik_descriptor=>gv_error ) ).
+           i_info = no_descriptor_text( i_error = zcl_aik_descriptor=>gv_error
+                                        i_ask   = xsdbool( p_gitdst IS INITIAL AND descriptor_missing( ) = abap_false ) ) ).
       add_summary( ).
       save( ).
       IF p_nodisp = abap_false.
@@ -6283,7 +6284,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                               CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
     DATA(lv_no_display) = display_missing( lt_files ).
     IF lv_error IS NOT INITIAL.
-      r = fail( |ERROR: { lv_error }| ).
+      r = fail( |ERROR: { github_error( lv_error ) }| ).
     ELSEIF lv_no_display IS NOT INITIAL.
       r = fail( |ERROR: { i_package } not readable, so not compared - no display authorization (S_DEVELOP 03): { lv_no_display }| ).
     ELSEIF lv_count > 0.
@@ -6309,7 +6310,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                    ELSE |update it first: "Update kit" on the selection screen (it restarts the kit)| ) ).
       ELSEIF mv_kit_error IS NOT INITIAL.
         add( i_kind = c_install i_category = 'KIT_CHECK' i_object = 'PROG' i_name = CONV #( sy-repid ) i_warn = abap_true
-             i_info = |Version on GitHub not readable ({ mv_kit_error }) - not compared| ).
+             i_info = |Version on GitHub not readable ({ github_error( mv_kit_error ) }) - not compared| ).
       ENDIF.
     ENDIF.
     " KIT_UPDATE: the kit's tools (repositories of its own descriptor) in local packages below $TMP
@@ -6319,7 +6320,7 @@ CLASS lcl_kit IMPLEMENTATION.
     IF mv_tools_error IS NOT INITIAL.
       add( i_prio = 3 i_kind = c_install i_category = 'KIT_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_kitpkg )
            i_warn = abap_true
-           i_info = |Descriptor of the kit not readable ({ mv_tools_error }) - only { kit_url( ) } is updated| ).
+           i_info = |Descriptor of the kit not readable ({ github_error( mv_tools_error ) }) - only { kit_url( ) } is updated| ).
     ENDIF.
     LOOP AT lt_tools INTO DATA(ls_tool).
       DATA(lv_tool_package) = CONV devclass( ls_tool-package ).
@@ -6558,7 +6559,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                                           CHANGING lv_error.
       ENDIF.
       IF lv_error IS NOT INITIAL.
-        r = fail( |{ r }ERROR: not registered: { lv_error }| ).
+        r = fail( |{ r }ERROR: not registered: { github_error( lv_error ) }| ).
         RETURN.
       ENDIF.
       r = |{ r }registered{ COND string( WHEN lv_branch <> `main` THEN | (branch { lv_branch })| ) } / |.
@@ -6571,7 +6572,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_reg_found = abap_true AND lv_reg_branch IS NOT INITIAL AND lv_reg_branch <> lv_branch.
         PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING i_package lv_branch CHANGING lv_error.
         IF lv_error IS NOT INITIAL.
-          r = fail( |{ r }ERROR: branch { lv_branch } not set: { lv_error }| ).
+          r = fail( |{ r }ERROR: branch { lv_branch } not set: { github_error( lv_error ) }| ).
           RETURN.
         ENDIF.
         r = |{ r }branch { lv_reg_branch } -> { lv_branch } / |.
@@ -6593,7 +6594,7 @@ CLASS lcl_kit IMPLEMENTATION.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_error IS NOT INITIAL.
-      r = fail( |{ r }ERROR: pull: { lv_error }| ).
+      r = fail( |{ r }ERROR: pull: { github_error( lv_error ) }| ).
       RETURN.
     ENDIF.
     DATA lt_errors TYPE string_table.
@@ -9790,7 +9791,7 @@ CLASS lcl_kit IMPLEMENTATION.
              |(SE01), run again| ) && | - abapGit: { lv_mix_error }|.
     ENDIF.
     r = COND #( WHEN lv_error IS INITIAL THEN |Registered in abapGit (branch { lv_branch })|
-                ELSE fail( |ERROR: { lv_error }| ) ).
+                ELSE fail( |ERROR: { github_error( lv_error ) }| ) ).
   ENDMETHOD.
 
 
@@ -9843,7 +9844,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error) = ``.
     PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING ls_repo-package lv_branch CHANGING lv_error.
     r = COND #( WHEN lv_error IS INITIAL THEN |Switched to branch { lv_branch }|
-                ELSE fail( |ERROR: { lv_error }| ) ).
+                ELSE fail( |ERROR: { github_error( lv_error ) }| ) ).
   ENDMETHOD.
 
 
@@ -10190,9 +10191,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDIF.
     r = COND #( WHEN lv_unpin_error IS NOT INITIAL
-                  THEN fail( |ERROR: { COND string( WHEN lv_error IS NOT INITIAL THEN |{ lv_error }; | ) }the repository stays fixed to | &&
+                  THEN fail( |ERROR: { COND string( WHEN lv_error IS NOT INITIAL THEN |{ github_error( lv_error ) }; | ) }the repository stays fixed to | &&
                              |commit { substring( val = mv_desc_sha len = 7 ) } ({ lv_unpin_error }) - the next round or run releases it (REPO_PINNED)| )
-                WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
+                WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { github_error( lv_error ) }| )
                 WHEN lv_status = 'E' AND lv_errors > 0
                                              THEN fail( |ERROR: pulled with errors ({ lv_errors } error(s), see PULL_LOG)| )
                 WHEN lv_status = 'E'         THEN |Pulled (only known harmless translation messages)|
@@ -11804,6 +11805,15 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN i_error CS `CERT_UNTRUSTED`
                   THEN |the system does not trust GitHub's certificate - STRUST, SSL client (Anonymous): import | &&
                        |ISRG Root X1. { i_error }|
+                ELSE i_error ).
+  ENDMETHOD.
+
+
+  METHOD no_descriptor_text.
+    " an untrusted certificate says nothing about a private repository: a destination does not help
+    r = COND #( WHEN i_error CS `CERT_UNTRUSTED` THEN github_error( i_error )
+                WHEN i_ask = abap_true
+                  THEN |Private repository? Enter the SM59 destination (P_GITDST, F1) - { i_error }|
                 ELSE i_error ).
   ENDMETHOD.
 
@@ -14464,6 +14474,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS login_error_found FOR TESTING.
     METHODS untrusted_names_the_root FOR TESTING.
     METHODS other_error_stays_as_it_is FOR TESTING.
+    METHODS untrusted_is_not_private FOR TESTING.
     METHODS not_compared_is_counted FOR TESTING.
     METHODS other_error_is_no_login FOR TESTING.
     METHODS diff_row_found_by_its_start FOR TESTING.
@@ -14536,6 +14547,15 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_text) = lcl_kit=>github_error( `HTTP error 421 (SSSLERR_PEER_CERT_UNTRUSTED)` ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `*STRUST*ISRG Root X1*SSSLERR_PEER_CERT_UNTRUSTED*` ).
     cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( lv_text ) ).
+  ENDMETHOD.
+
+  METHOD untrusted_is_not_private.
+    " #256: the first run asked for a destination although the certificate was the cause
+    DATA(lv_text) = lcl_kit=>no_descriptor_text( i_error = `SSSLERR_PEER_CERT_UNTRUSTED` i_ask = abap_true ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `*STRUST*ISRG Root X1*` ).
+    cl_abap_unit_assert=>assert_char_np( act = lv_text exp = `*Private repository*` ).
+    cl_abap_unit_assert=>assert_char_cp( act = lcl_kit=>no_descriptor_text( i_error = `HTTP 404` i_ask = abap_true )
+                                         exp = `Private repository*HTTP 404` ).
   ENDMETHOD.
 
   METHOD other_error_stays_as_it_is.
