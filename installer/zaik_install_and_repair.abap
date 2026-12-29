@@ -1410,6 +1410,10 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS rounds_end IMPORTING it_issues TYPE tt_issue it_history TYPE tt_issue
                                        i_finished TYPE abap_bool i_rounds TYPE i
                              RETURNING VALUE(rt) TYPE tt_issue.
+    "! The findings about the repositories of a descriptor, with abapGit as IO_GIT shows it
+    "! @parameter it_repos | names of the selected repositories, upper case
+    CLASS-METHODS repositories_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
+                                  RETURNING VALUE(rt) TYPE tt_issue.
     "! The rows of a list from its findings, in the order of the list
     CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
                                     is_run TYPE ty_list_run
@@ -4547,6 +4551,17 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_run->judge( is_run ).
     rs = VALUE #( light = lo_run->mv_light errors = lo_run->mv_errors warnings = lo_run->mv_warnings
                   open = lo_run->mv_open text = lo_run->mv_verdict head = lo_run->mv_head ).
+  ENDMETHOD.
+
+
+  METHOD repositories_of.
+    CHECK zcl_aik_descriptor=>load( i_url = `` i_json = i_json ) = abap_true.
+    DATA(lo_run) = NEW lcl_kit( ).
+    lo_run->mo_git      = io_git.
+    lo_run->mv_pool     = 'DOUBLE'.
+    lo_run->mt_repo_sel = it_repos.
+    lo_run->find_repositories( ).
+    rt = lo_run->mt_issues.
   ENDMETHOD.
 
 
@@ -17028,6 +17043,236 @@ CLASS ltc_verdict IMPLEMENTATION.
     DATA(lt_rows) = lcl_kit=>rounds_end( i_finished = abap_false i_rounds = 1 it_history = VALUE #( )
       it_issues = VALUE #( ( category = 'REPO_TAKEOVER' obj_name = 'ZA' status = c_open action = 'Pull' result = 'GO NEEDED' ) ) ).
     cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'NOT_FINISHED' ] ) ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+"! abapGit of a test: what it answers stands in its attributes
+CLASS ltd_git DEFINITION FINAL FOR TESTING.
+  PUBLIC SECTION.
+    INTERFACES lif_git PARTIALLY IMPLEMENTED.
+    TYPES: BEGIN OF ty_repo,
+             package TYPE devclass,
+             url     TYPE string,
+             branch  TYPE string,
+           END OF ty_repo.
+    DATA mt_repos      TYPE STANDARD TABLE OF ty_repo WITH EMPTY KEY.
+    DATA mt_offline    TYPE string_table.
+    DATA mt_elsewhere  TYPE string_table.
+    DATA mv_pinned     TYPE string.
+    DATA mv_error      TYPE string.    " of the comparison with GitHub
+    " differences of the first package only
+    DATA mt_files      TYPE string_table.
+    DATA mt_local      TYPE string_table.
+    DATA mt_unread     TYPE string_table.
+    DATA mt_takeover   TYPE string_table.
+    DATA mt_held_names TYPE string_table.
+    DATA mt_held_files TYPE string_table.
+    DATA mt_held_texts TYPE string_table.
+ENDCLASS.
+
+CLASS ltd_git IMPLEMENTATION.
+  METHOD lif_git~repo_info.
+    READ TABLE mt_repos INTO DATA(ls_repo) WITH KEY package = i_package.
+    c_found = xsdbool( sy-subrc = 0 ).
+    c_url = ls_repo-url.
+    c_branch = ls_repo-branch.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_offline.
+    c_found = xsdbool( line_exists( mt_offline[ table_line = i_package ] ) ).
+  ENDMETHOD.
+
+  METHOD lif_git~repo_url_packages.
+    ct_packages = mt_elsewhere.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pinned.
+    c_sha = mv_pinned.
+  ENDMETHOD.
+
+  METHOD lif_git~remote_branch_head.
+    c_sha = `abc`.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_changes.
+    CLEAR: c_count, c_i18n, ct_files, ct_local, ct_unread, ct_i18n.
+    c_error = mv_error.
+    CHECK i_package = mt_repos[ 1 ]-package.
+    ct_files = mt_files.
+    ct_local = mt_local.
+    ct_unread = mt_unread.
+    c_count = lines( mt_files ).
+  ENDMETHOD.
+
+  METHOD lif_git~repo_tables_held.
+    ct_names = mt_held_names.
+    ct_files = mt_held_files.
+    ct_texts = mt_held_texts.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_takeover.
+    ct_items = mt_takeover.
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_repositories DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS c_core TYPE devclass VALUE 'ZAIK_UT_CORE'.
+    CONSTANTS c_demo TYPE devclass VALUE 'ZAIK_UT_DEMO'.
+    DATA mo_git TYPE REF TO ltd_git.
+    METHODS setup.
+    METHODS teardown.
+    "! both repositories are in abapGit, on main
+    METHODS installed.
+    "! the findings of a test run without the details of the run log
+    METHODS rows RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS not_registered_is_installed FOR TESTING.
+    METHODS up_to_date_has_no_step FOR TESTING.
+    METHODS new_files_are_pulled FOR TESTING.
+    METHODS own_change_needs_a_go FOR TESTING.
+    METHODS table_with_loss_stays_out FOR TESTING.
+    METHODS other_owner_is_left_alone FOR TESTING.
+    METHODS offline_is_left_alone FOR TESTING.
+    METHODS other_branch_is_switched FOR TESTING.
+    METHODS error_of_github_is_named FOR TESTING.
+    METHODS unreadable_object_needs_a_go FOR TESTING.
+    METHODS source_only_in_the_system FOR TESTING.
+    METHODS registered_twice_is_named FOR TESTING.
+    METHODS pinned_by_someone_is_a_hint FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_repositories IMPLEMENTATION.
+  METHOD setup.
+    mo_git = NEW #( ).
+    p_test = abap_true.
+    p_all = 'ZAIK_UT'.
+    p_url = `https://github.com/o/entry`.
+    CLEAR p_branch.
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_all, p_url.
+  ENDMETHOD.
+
+  METHOD installed.
+    mo_git->mt_repos = VALUE #( branch = `refs/heads/main` ( package = c_core url = `https://github.com/o/core.git` )
+                                                            ( package = c_demo url = `https://github.com/o/demo` ) ).
+  ENDMETHOD.
+
+  METHOD rows.
+    rt = lcl_kit=>repositories_of(
+      io_git   = mo_git
+      it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) )
+      i_json   = `{"schemaVersion":1,"packages":[],"repositories":[` &&
+                 `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE"},` &&
+                 `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","dependsOn":["Core"]}]}` ).
+    DELETE rt WHERE category = 'LOG_DETAIL'.
+  ENDMETHOD.
+
+  METHOD not_registered_is_installed.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_MISSING' ]-obj_name exp = c_core ).
+    cl_abap_unit_assert=>assert_not_initial( lt_rows[ category = 'REPO_MISSING' ]-action ).
+    " the demos need the core: they wait for it
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_WAITING' ]-obj_name exp = c_demo ).
+  ENDMETHOD.
+
+  METHOD up_to_date_has_no_step.
+    installed( ).
+    cl_abap_unit_assert=>assert_initial( rows( ) ).
+  ENDMETHOD.
+
+  METHOD new_files_are_pulled.
+    installed( ).
+    mo_git->mt_files = VALUE #( ( `zcl_x.clas.abap` ) ).
+    DATA(ls_row) = rows( )[ category = 'REPO_PULL' ].
+    cl_abap_unit_assert=>assert_equals( act = CONV string( ls_row-action ) exp = `Pull` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `Core: 1 file(s) differ*zcl_x.clas.abap*` ).
+  ENDMETHOD.
+
+  METHOD own_change_needs_a_go.
+    installed( ).
+    mo_git->mt_files = VALUE #( ( `zcl_x.clas.abap` ) ).
+    mo_git->mt_takeover = VALUE #( ( `overwrite CLAS ZCL_X` ) ( `delete CLAS ZCL_Y` ) ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REPO_TAKEOVER' ]-info )
+                                         exp = `*would delete 1, overwrite 1 object(s)*` ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'REPO_PULL' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD table_with_loss_stays_out.
+    " the only change is a table that would lose data: nothing to pull, but a warning
+    installed( ).
+    mo_git->mt_files = VALUE #( ( `zx_tab.tabl.xml` ) ).
+    mo_git->mt_held_names = VALUE #( ( `ZX_TAB` ) ).
+    mo_git->mt_held_files = VALUE #( ( `zx_tab.tabl.xml` ) ).
+    mo_git->mt_held_texts = VALUE #( ( `ZX_TAB: field A removed` ) ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REPO_DATALOSS' ]-info ) exp = `*ZX_TAB*` ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'REPO_PULL' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD other_owner_is_left_alone.
+    installed( ).
+    mo_git->mt_repos[ package = c_core ]-url = `https://github.com/other/core`.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_FOREIGN' ]-obj_name exp = c_core ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ category = 'REPO_FOREIGN' ]-action ).
+  ENDMETHOD.
+
+  METHOD offline_is_left_alone.
+    mo_git->mt_offline = VALUE #( ( CONV string( c_core ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = rows( )[ category = 'REPO_FOREIGN' ]-obj_name exp = c_core ).
+  ENDMETHOD.
+
+  METHOD other_branch_is_switched.
+    installed( ).
+    mo_git->mt_repos[ package = c_core ]-branch = `refs/heads/old`.
+    mo_git->mt_files = VALUE #( ( `zcl_x.clas.abap` ) ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ category = 'REPO_BRANCH' ]-action ) exp = `Switch to main` ).
+    " no pull before the switch, and the demos wait
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'REPO_PULL' ] ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_WAITING' ]-obj_name exp = c_demo ).
+  ENDMETHOD.
+
+  METHOD error_of_github_is_named.
+    installed( ).
+    mo_git->mv_error = `HTTP 500`.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REPO_ERROR' ]-info ) exp = `Core*HTTP 500*` ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'REPO_PULL' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD unreadable_object_needs_a_go.
+    installed( ).
+    mo_git->mt_files  = VALUE #( ( `zcl_x.clas.abap` ) ).
+    mo_git->mt_unread = VALUE #( ( `CLAS ZCL_X` ) ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'REPO_UNREAD' ] ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'REPO_TAKEOVER' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD source_only_in_the_system.
+    installed( ).
+    mo_git->mt_local = VALUE #( ( `zcl_x.clas.abap` ) ).
+    DATA(ls_row) = rows( )[ category = 'REPO_LOCAL' ].
+    cl_abap_unit_assert=>assert_initial( ls_row-action ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*in the system only, no pull changes them*` ).
+  ENDMETHOD.
+
+  METHOD registered_twice_is_named.
+    installed( ).
+    mo_git->mt_elsewhere = VALUE #( ( `ZOLD` ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( rows( )[ category = 'REPO_TWICE' ]-info ) exp = `*for package ZOLD*` ).
+  ENDMETHOD.
+
+  METHOD pinned_by_someone_is_a_hint.
+    installed( ).
+    mo_git->mv_pinned = `1234567890`.
+    DATA(ls_row) = rows( )[ category = 'REPO_PINNED' ].
+    cl_abap_unit_assert=>assert_initial( ls_row-action ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*fixed to commit 1234567 *` ).
   ENDMETHOD.
 ENDCLASS.
 
