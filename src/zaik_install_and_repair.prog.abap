@@ -1471,6 +1471,11 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the steps of one round as a test run
     CLASS-METHODS round_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_steps TYPE tt_issue
                            RETURNING VALUE(rt) TYPE tt_issue.
+    "! one read-only phase of a test run on the given rows (DETECT, OBJECTS, RECORD, INIT, SHARED, SUMMARY, DEFAULTS)
+    CLASS-METHODS phase_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
+                                     i_phase TYPE csequence it_issues TYPE tt_issue OPTIONAL
+                                     it_record TYPE string_table OPTIONAL
+                           RETURNING VALUE(rt) TYPE tt_issue.
     CLASS-METHODS order_of IMPORTING i_json TYPE string RETURNING VALUE(rt) TYPE tt_repo.
     "! A run for tests: descriptor, selection and abapGit given, nothing is read from GitHub
     CLASS-METHODS run_with IMPORTING io_git TYPE REF TO lif_git OPTIONAL i_json TYPE string it_repos TYPE string_table OPTIONAL
@@ -4700,6 +4705,45 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lo_run) = run_with( io_git = io_git i_json = i_json ).
     lo_run->mt_issues = it_steps.
     lo_run->fix_all( ).
+    rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+  METHOD phase_of.
+    p_test = abap_true.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
+    lo_run->mt_issues = it_issues.
+    lo_run->mt_record_pkgs = it_record.
+    CASE i_phase.
+      WHEN 'DETECT'.
+        lo_run->detect( ).
+      WHEN 'OBJECTS'.
+        lo_run->find_foreign_locks( ).
+        lo_run->find_deletion_flag( ).
+        lo_run->find_inactive( ).
+        lo_run->find_orphan_tadir( ).
+        lo_run->find_drafts_without_tadir( ).
+        lo_run->find_no_package( ).
+        lo_run->find_language_dash( ).
+        lo_run->find_worklist( ).
+        lo_run->find_g4ba_without_hash( ).
+        lo_run->find_orphan_locks( ).
+        lo_run->find_srvb_without_g4ba( ).
+        lo_run->find_g4ba_not_published( ).
+        lo_run->find_su24_empty( ).
+        lo_run->find_content( ).
+        lo_run->find_app_auth( ).
+        lo_run->find_to_worklist( ).
+      WHEN 'RECORD'.
+        lo_run->find_record_packages( ).
+      WHEN 'INIT'.
+        lo_run->run_init_classes( ).
+      WHEN 'SHARED'.
+        lo_run->find_shared_request( ).
+      WHEN 'SUMMARY'.
+        lo_run->add_summary( ).
+      WHEN 'DEFAULTS'.
+        apply_defaults( abap_true ).
+    ENDCASE.
     rt = lo_run->mt_issues.
   ENDMETHOD.
 
@@ -17930,6 +17974,212 @@ CLASS ltc_steps IMPLEMENTATION.
       ( category = 'UNINST_REPO' obj_name = 'ZAIK_UT_LEFT' ) ) ).
     cl_abap_unit_assert=>assert_initial( calls( ) ).
     cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( status = c_tested ) NEXT n = n + 1 ) exp = 3 ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_phases DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS: c_open TYPE c LENGTH 4 VALUE '@5C@',
+               c_warn TYPE c LENGTH 4 VALUE '@AH@'.
+    METHODS setup.
+    METHODS teardown.
+    METHODS json RETURNING VALUE(r) TYPE string.
+    METHODS phase IMPORTING i_phase   TYPE csequence
+                            it_issues TYPE lcl_kit=>tt_issue OPTIONAL
+                            it_record TYPE string_table OPTIONAL
+                  RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS missing_root_stops_everything FOR TESTING.
+    METHODS no_root_names_the_field FOR TESTING.
+    METHODS foreign_content_package_stops FOR TESTING.
+    METHODS empty_tree_has_no_findings FOR TESTING.
+    METHODS unknown_names_no_findings FOR TESTING.
+    METHODS missing_recording_needs_req FOR TESTING.
+    METHODS recording_below_local_root FOR TESTING.
+    METHODS init_class_after_a_change FOR TESTING.
+    METHODS init_class_without_a_change FOR TESTING.
+    METHODS init_class_switched_off FOR TESTING.
+    METHODS init_class_on_request FOR TESTING.
+    METHODS optional_in_one_request FOR TESTING.
+    METHODS summary_is_the_last_row FOR TESTING.
+    METHODS summary_names_the_request FOR TESTING.
+    METHODS summary_names_the_role FOR TESTING.
+    METHODS kit_rows_come_last FOR TESTING.
+    METHODS defaults_of_the_descriptor FOR TESTING.
+    METHODS entered_values_stay FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_phases IMPLEMENTATION.
+  METHOD setup.
+    p_test = abap_true.
+    p_inst = abap_true.
+    p_init = abap_true.
+    p_lpdev = abap_true.
+    p_all = 'ZAIK_UT'.
+    p_url = `https://github.com/o/entry`.
+    CLEAR: p_branch, p_trkorr, p_uninst, p_fac, p_facnac, p_role, p_rolds, p_bcat, p_rltrk, p_tplac, p_tplnac,
+           p_kitchk, p_kitupd, p_kitonl, p_wl, s_pref, s_pref[], s_go, s_go[].
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_all, p_url, p_trkorr, p_fac, p_facnac, p_role, p_rolds, p_bcat, p_tplac, p_tplnac, p_kitonl, p_wl,
+           s_pref, s_pref[], s_go, s_go[].
+    p_init = abap_true.
+    p_lpdev = abap_true.
+  ENDMETHOD.
+
+  METHOD json.
+    r = `{"schemaVersion":1,"templates":{"AC":"ZAIK_UT_TPL","NAC":"ZAIK_UT_TPN"},"packages":[],"repositories":[` &&
+        `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE","initClass":"ZCL_AIK_UT_INIT"},` &&
+        `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","optional":true,"dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD phase.
+    DATA(lo_git) = NEW ltd_git( ).
+    lo_git->mt_offline = VALUE #( ( `ZAIK_UT_OTHER` ) ).
+    rt = lcl_kit=>phase_of( io_git = lo_git i_json = json( ) it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) )
+                            i_phase = i_phase it_issues = it_issues it_record = it_record ).
+  ENDMETHOD.
+
+  METHOD missing_root_stops_everything.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-category exp = 'ROOT_MISSING' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-prio exp = 0 ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info ) exp = `Root package ZAIK_UT does not exist*` ).
+    " no step: nothing would run
+    LOOP AT lt_rows TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL.
+      cl_abap_unit_assert=>fail( `a step in spite of the missing root` ).
+    ENDLOOP.
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'POSTPONED' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD no_root_names_the_field.
+    CLEAR p_all.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'ROOT_MISSING' ]-info ) exp = `No root package chosen*` ).
+  ENDMETHOD.
+
+  METHOD foreign_content_package_stops.
+    p_fac = 'ZAIK_UT_OTHER'.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    DATA(ls_row) = lt_rows[ category = 'REPO_FOREIGN' ].
+    cl_abap_unit_assert=>assert_equals( act = ls_row-obj_name exp = 'ZAIK_UT_OTHER' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_row-prio exp = 0 ).
+  ENDMETHOD.
+
+  METHOD empty_tree_has_no_findings.
+    " no package and no name: never the objects of the whole system
+    p_wl = abap_true.
+    cl_abap_unit_assert=>assert_initial( phase( 'OBJECTS' ) ).
+  ENDMETHOD.
+
+  METHOD unknown_names_no_findings.
+    s_pref[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'ZAIK_UT_NO_SUCH_OBJECT' ) ).
+    cl_abap_unit_assert=>assert_initial( phase( 'OBJECTS' ) ).
+  ENDMETHOD.
+
+  METHOD missing_recording_needs_req.
+    DATA(lt_rows) = phase( i_phase = 'RECORD' it_record = VALUE #( ( `ZAIK_UT_SUB|ZAIK_UT_CORE` ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-obj_name exp = 'ZAIK_UT_SUB' ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ 1 ]-action ).
+  ENDMETHOD.
+
+  METHOD recording_below_local_root.
+    " not registered yet: a recording package now would make abapGit refuse the registration
+    p_trkorr = 'ZZZK900000'.
+    DATA(lt_rows) = phase( i_phase = 'RECORD' it_record = VALUE #( ( `ZAIK_UT_SUB|ZAIK_UT_CORE` ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info ) exp = `*is not registered yet*` ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ 1 ]-action ).
+  ENDMETHOD.
+
+  METHOD init_class_after_a_change.
+    DATA(lt_rows) = phase( i_phase = 'INIT' it_issues = VALUE #(
+      ( prio = 2 category = 'REPO_PULL' obj_name = 'ZAIK_UT_CORE' action = 'Pull' status = c_open ) ) ).
+    DATA(ls_row) = lt_rows[ category = 'REPO_INITCLASS' ].
+    cl_abap_unit_assert=>assert_equals( act = CONV string( ls_row-action ) exp = `Run init class` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-result ) exp = `Would run ZCL_AIK_UT_INIT*` ).
+  ENDMETHOD.
+
+  METHOD init_class_without_a_change.
+    DATA(lt_rows) = phase( 'INIT' ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info ) exp = `Core: init class ZCL_AIK_UT_INIT not needed*` ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ 1 ]-action ).
+  ENDMETHOD.
+
+  METHOD init_class_switched_off.
+    CLEAR p_init.
+    DATA(lt_rows) = phase( 'INIT' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-info ) exp = `*not run (switched off for this run)` ).
+  ENDMETHOD.
+
+  METHOD init_class_on_request.
+    s_go[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'REPO_INITCLASS' ) ).
+    DATA(lt_rows) = phase( 'INIT' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-action ) exp = `Run init class` ).
+  ENDMETHOD.
+
+  METHOD optional_in_one_request.
+    p_trkorr = 'ZZZK900000'.
+    DATA(lt_rows) = phase( i_phase = 'SHARED' it_issues = VALUE #( category = 'REPO_MISSING'
+      ( obj_name = 'ZAIK_UT_CORE' ) ( obj_name = 'ZAIK_UT_DEMO' ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REQUEST_SHARED' ]-info )
+                                         exp = `Same request ZZZK900000 for Demo (optional) and Core*` ).
+    " only one of them is new: nothing to separate
+    lt_rows = phase( i_phase = 'SHARED' it_issues = VALUE #( ( category = 'REPO_MISSING' obj_name = 'ZAIK_UT_CORE' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+  ENDMETHOD.
+
+  METHOD summary_is_the_last_row.
+    " an older summary (before a click in the list) is replaced
+    DATA(lt_rows) = phase( i_phase = 'SUMMARY' it_issues = VALUE #(
+      ( prio = 9 category = 'SUMMARY' info = 'old' )
+      ( prio = 2 category = 'REPO_PULL' obj_name = 'ZAIK_UT_CORE' action = 'Pull' status = c_open ) ) ).
+    DATA(ls_last) = lt_rows[ lines( lt_rows ) ].
+    cl_abap_unit_assert=>assert_equals( act = ls_last-category exp = 'SUMMARY' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_last-info ) exp = `TEST RUN: 1 step(s) would run*` ).
+    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( category = 'SUMMARY' ) NEXT n = n + 1 ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ lines( lt_rows ) - 1 ]-category exp = 'SUMMARY_MORE' ).
+  ENDMETHOD.
+
+  METHOD summary_names_the_request.
+    DATA(lt_rows) = phase( 'SUMMARY' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'SUMMARY_MORE' ]-info ) exp = `*Workbench request: none (test run)*repositories CORE, DEMO*` ).
+    p_trkorr = 'ZZZK900000'.
+    lt_rows = phase( 'SUMMARY' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'SUMMARY_MORE' ]-info )
+                                         exp = `*a real run would use: Workbench request ZZZK900000 (not open)*` ).
+  ENDMETHOD.
+
+  METHOD summary_names_the_role.
+    CLEAR p_lpdev.
+    p_role = 'ZAIK_UT_ROLE'.
+    DATA(lt_rows) = phase( 'SUMMARY' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'SUMMARY_MORE' ]-info )
+                                         exp = `*role ZAIK_UT_ROLE: no customizing request (test run)*` ).
+  ENDMETHOD.
+
+  METHOD kit_rows_come_last.
+    DATA(lt_rows) = phase( i_phase = 'SUMMARY' it_issues = VALUE #( status = c_warn
+      ( prio = 3 category = 'KIT_OUTDATED' ) ( prio = 3 category = 'REPO_ERROR' obj_name = 'ZAIK_UT_CORE' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ lines( lt_rows ) - 2 ]-category exp = 'KIT_OUTDATED' ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ lines( lt_rows ) - 2 ]-kind ) exp = `Kit itself` ).
+  ENDMETHOD.
+
+  METHOD defaults_of_the_descriptor.
+    phase( 'DEFAULTS' ).
+    cl_abap_unit_assert=>assert_equals( act = p_tplac exp = 'ZAIK_UT_TPL' ).
+    cl_abap_unit_assert=>assert_equals( act = p_tplnac exp = 'ZAIK_UT_TPN' ).
+    cl_abap_unit_assert=>assert_equals( act = p_all exp = 'ZAIK_UT' ).
+  ENDMETHOD.
+
+  METHOD entered_values_stay.
+    p_tplac = 'ZAIK_UT_MINE'.
+    CLEAR p_all.
+    phase( 'DEFAULTS' ).
+    cl_abap_unit_assert=>assert_equals( act = p_tplac exp = 'ZAIK_UT_MINE' ).
+    " not installed anywhere: no root is guessed
+    cl_abap_unit_assert=>assert_initial( p_all ).
   ENDMETHOD.
 ENDCLASS.
 
