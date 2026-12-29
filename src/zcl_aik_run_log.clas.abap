@@ -1,6 +1,7 @@
 "! Run log of the abapGit Installation Kit: one row per run in ZAIK_RUN, one row per finding in
 "! ZAIK_RUN_ITEM. Written dynamically: a run that pulls these tables (KIT_UPDATE with a new
-"! field) holds the old row type in its session - that table is then skipped, the next run writes it
+"! field) holds the old row type in its session - the result of the run is then written field by field
+"! into its row of ZAIK_RUN; the rows of ZAIK_RUN_ITEM are skipped when that table changed
 CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
     TYPES: BEGIN OF ty_run,
@@ -137,18 +138,20 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
     ENDLOOP.
     " a run that pulls the run log tables themselves (KIT_UPDATE with a new field) holds a type in this
     " session whose length differs from the runtime dictionary: INSERT would dump
-    " (DDIC_TYPELENG_INCONSISTENT, not catchable). Then that table is not written in this run - the
-    " next run writes it again
+    " (DDIC_TYPELENG_INCONSISTENT, not catchable). Then the rows of ZAIK_RUN_ITEM are not written, and the
+    " row of ZAIK_RUN, which exists since the start of the run, gets its result field by field: without
+    " an end time the next run would mark a good update as stopped
     DATA(lv_head_ok) = log_type_ok( i_tab = c_run_tab
                                     i_length = cl_abap_typedescr=>describe_by_data( <ls_head> )->length ).
     DATA(lo_items) = CAST cl_abap_tabledescr( cl_abap_typedescr=>describe_by_data( <lt_items> ) ).
     DATA(lv_items_ok) = log_type_ok( i_tab = c_item_tab i_length = lo_items->get_table_line_type( )->length ).
-    CHECK lv_head_ok = abap_true.
+    DATA(lv_summary) = is_run-summary.
     IF lv_items_ok = abap_false.
       ASSIGN COMPONENT 'SUMMARY' OF STRUCTURE <ls_head> TO FIELD-SYMBOL(<lv_summary>).
       IF sy-subrc = 0.
-        <lv_summary> = |{ c_item_tab } changed during this run (kit update): its rows are not saved, the next | &&
+        lv_summary = |{ c_item_tab } changed during this run (kit update): its rows are not saved, the next | &&
                        |run saves them. { is_run-summary }|.
+        <lv_summary> = lv_summary.
       ENDIF.
     ENDIF.
     TRY.
@@ -156,8 +159,16 @@ CLASS zcl_aik_run_log IMPLEMENTATION.
         IF lv_items_ok = abap_true.
           DELETE FROM (c_item_tab) WHERE run_id = @is_run-run_id.
         ENDIF.
-        DELETE FROM (c_run_tab) WHERE run_id = @is_run-run_id.
-        INSERT (c_run_tab) FROM @<ls_head>.
+        IF lv_head_ok = abap_true.
+          DELETE FROM (c_run_tab) WHERE run_id = @is_run-run_id.
+          INSERT (c_run_tab) FROM @<ls_head>.
+        ELSE.
+          UPDATE (c_run_tab) SET finished_at = @is_run-finished_at, verdict = @is_run-verdict, errors = @is_run-errors,
+                                 warnings = @is_run-warnings, open_steps = @is_run-open_steps, summary = @lv_summary,
+                                 root_package = @is_run-root_package, repos = @is_run-repos, version = @is_run-version,
+                                 branch = @is_run-branch, commit_sha = @is_run-commit_sha
+            WHERE run_id = @is_run-run_id.
+        ENDIF.
         IF lv_items_ok = abap_true.
           INSERT (c_item_tab) FROM TABLE @<lt_items>.
         ENDIF.
