@@ -437,7 +437,7 @@
 *& INFO = what is wrong and why it matters, ACTION = the repair the
 *& report offers, RESULT = result of test run or repair, DURATION_MS =
 *& run time of an executed step). The rows are the ones of the list:
-*& PART and SEQ = place in the list (SEQ 0: only in the log, PARENT_NO =
+*& LIST_PART and SEQ = place in the list (SEQ 0: only in the log, PARENT_NO =
 *& LINE_NO of the row that shows it), ROUND, SHORT_TEXT and FULL_TEXT as
 *& shown; rows of the list only (PART_*, RUN_*, rows that stand for
 *& several) have no object. Written during the run: the head at
@@ -929,6 +929,11 @@ CLASS lcl_kit DEFINITION FINAL.
                              RETURNING VALUE(r) TYPE abap_bool.
     "! Error of a call to GitHub; a certificate the system does not trust names the way out first
     CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! First error of the dictionary logs abapGit wrote since then (DDPRH/DDPRS), with the object and the log name;
+    "! empty = none. "Activation cancelled. Check the inactive objects." names neither, and no worklist shows them
+    CLASS-METHODS ddic_error IMPORTING i_date TYPE d i_time TYPE t RETURNING VALUE(r) TYPE string.
+    "! First error in the lines of a dictionary log, behind the heading of its object
+    CLASS-METHODS ddic_error_text IMPORTING it_lines TYPE string_table RETURNING VALUE(r) TYPE string.
     "! Text of NO_DESCRIPTOR; I_ASK = the repository may be private (no destination set, not read without login)
     CLASS-METHODS no_descriptor_text IMPORTING i_error TYPE csequence i_ask TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! Packages of a descriptor that are not for the release of year I_YEAR: only key stacks decides
@@ -2403,7 +2408,7 @@ CLASS lcl_kit IMPLEMENTATION.
                           WHEN ls_item-category = 'SUMMARY'      THEN clean_text( CONV #( ls_run-summary ) )
                           WHEN ls_item-category = 'SUMMARY_MORE' THEN clean_text( CONV #( ls_item-info ) )
                           ELSE lo_list->explain( ls_item-category ) )
-        part = ls_item-part seq = ls_item-seq round = ls_item-round line_no = ls_item-line_no
+        part = ls_item-list_part seq = ls_item-seq round = ls_item-round line_no = ls_item-line_no
         parent_no = ls_item-parent_no short = ls_item-short_text ).
       APPEND ls_row TO lo_list->mt_log.
       APPEND CORRESPONDING #( ls_row ) TO lo_list->mt_issues.
@@ -6920,10 +6925,14 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_messages TYPE string_table.
     DATA lv_status   TYPE sy-msgty.
     DATA lv_trkorr   TYPE trkorr.
+    GET TIME.
+    DATA(lv_date) = sy-datum.
+    DATA(lv_time) = sy-uzeit.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true
                                            CHANGING lt_messages lv_status lv_error.
     IF lv_error IS NOT INITIAL.
-      r = fail( |{ r }ERROR: pull: { github_error( lv_error ) }| ).
+      DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
+      r = fail( |{ r }ERROR: pull: { COND string( WHEN lv_ddic IS NOT INITIAL THEN |{ lv_ddic }. | ) }{ github_error( lv_error ) }| ).
       RETURN.
     ENDIF.
     DATA lt_errors TYPE string_table.
@@ -10620,8 +10629,17 @@ CLASS lcl_kit IMPLEMENTATION.
       PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package mv_desc_sha CHANGING lv_pin_error.
     ENDIF.
     DATA(lv_keep) = keep_package( ls_repo-package ).
+    GET TIME.
+    DATA(lv_date) = sy-datum.
+    DATA(lv_time) = sy-uzeit.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep
                                            CHANGING lt_messages lv_status lv_error.
+    IF lv_error IS NOT INITIAL.
+      DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
+      IF lv_ddic IS NOT INITIAL.
+        lv_error = |{ lv_ddic }. { lv_error }|.
+      ENDIF.
+    ENDIF.
     IF lv_pin = abap_true.
       " back to the branch head: abapGit and the next run follow the branch again
       PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package `` CHANGING lv_unpin_error.
@@ -12332,6 +12350,54 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD ddic_error.
+    DATA lt_lines TYPE string_table.
+    SELECT protname FROM ddprh
+      WHERE protname LIKE 'ABAPGIT%' AND as4user = @sy-uname
+        AND ( as4date > @i_date OR ( as4date = @i_date AND as4time >= @i_time ) )
+      ORDER BY as4date, as4time
+      INTO TABLE @DATA(lt_logs).
+    LOOP AT lt_logs INTO DATA(ls_log).
+      SELECT line FROM ddprs WHERE protname = @ls_log-protname ORDER BY ddposition INTO TABLE @DATA(lt_db).
+      lt_lines = VALUE #( FOR ls_db IN lt_db ( CONV string( ls_db-line ) ) ).
+      r = ddic_error_text( lt_lines ).
+      IF r IS NOT INITIAL.
+        r = |{ r } (dictionary log { ls_log-protname })|.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD ddic_error_text.
+    " a line starts with level, severity, language and message: `3EEDT205 text`, with a long message class
+    " `A3EEDD_ABAP_LANG_VERS 013 text`. An X behind the number opens a new object (`3 EDT012XActivate table "T"`)
+    DATA lv_heading TYPE string.
+    DATA lv_more    TYPE i.
+    LOOP AT it_lines INTO DATA(lv_line).
+      FIND PCRE `(?-x)^(?:\d(.).\S\S\d{3}|A\d(.).\S+ \d{3})(.)(.*)$` IN lv_line
+           SUBMATCHES DATA(lv_short) DATA(lv_long) DATA(lv_flag) DATA(lv_text).
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      IF lv_short = `E` OR lv_short = `A` OR lv_long = `E` OR lv_long = `A`.
+        IF r IS INITIAL.
+          r = |{ COND string( WHEN lv_heading IS NOT INITIAL THEN |{ lv_heading }: | ) }{ condense( lv_text ) }|.
+        ELSE.
+          lv_more += 1.
+        ENDIF.
+      ELSEIF lv_flag = `X`.
+        " lines of asterisks separate the phases
+        lv_heading = COND #( WHEN lv_text CS `***` THEN `` ELSE condense( lv_text ) ).
+      ENDIF.
+    ENDLOOP.
+    r = replace( val = r sub = `"` with = `` occ = 0 ).
+    IF lv_more > 0.
+      r = |{ r } - and { lv_more } more error(s)|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD no_descriptor_text.
     " an untrusted certificate says nothing about a private repository: a destination does not help
     r = COND #( WHEN i_error CS `CERT_UNTRUSTED` THEN github_error( i_error )
@@ -13632,7 +13698,7 @@ CLASS lcl_kit IMPLEMENTATION.
         risk        = ls_log-risk
         duration_ms = COND #( WHEN ls_log-status = c_done OR ls_log-status = c_failed
                               THEN VALUE #( mt_durations[ key = |{ ls_log-category } { ls_log-obj_name }| ]-duration OPTIONAL ) )
-        part        = ls_log-part
+        list_part   = ls_log-part
         seq         = ls_log-seq
         round       = ls_log-round
         parent_no   = ls_log-parent_no
@@ -15624,6 +15690,9 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS caches_are_announced FOR TESTING.
     METHODS names_are_cut FOR TESTING.
     METHODS stacks_decide_the_release FOR TESTING.
+    METHODS ddic_log_names_the_object FOR TESTING.
+    METHODS ddic_log_of_a_view FOR TESTING.
+    METHODS ddic_log_without_error FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
@@ -15693,6 +15762,33 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = lo_count->mv_passed   exp = 1 ).
     cl_abap_unit_assert=>assert_equals( act = lo_count->mv_skipped  exp = 2 ).
     cl_abap_unit_assert=>assert_equals( act = lo_count->mv_failures exp = 2 ).
+  ENDMETHOD.
+
+  METHOD ddic_log_names_the_object.
+    " lines of a log on 2023 (#261)
+    cl_abap_unit_assert=>assert_equals(
+      act = lcl_kit=>ddic_error_text( VALUE #( ( `1 EDO533X*** Activate objects at level "1"` )
+                                               ( `3 EDT012XActivate table "ZAIK_RUN"` )
+                                               ( `3 EDT037 Table "ZAIK_RUN" was activated` )
+                                               ( `3 EDT012XActivate table "ZAIK_RUN_ITEM"` )
+                                               ( `3EEDT205 "PART" is a reserved word (choose another field name)` )
+                                               ( `3 EDT013 Table "ZAIK_RUN_ITEM" was not activated` ) ) )
+      exp = `Activate table ZAIK_RUN_ITEM: PART is a reserved word (choose another field name)` ).
+  ENDMETHOD.
+
+  METHOD ddic_log_of_a_view.
+    cl_abap_unit_assert=>assert_equals(
+      act = lcl_kit=>ddic_error_text( VALUE #( ( `A3 EDDLS 030XActivate DDL source "ZI_X"` )
+                                               ( `A1EESDDL_PARSER_MSG 010 The column "SIMULATION" is unknown` )
+                                               ( `A1EESDDL_PARSER_MSG 010 The column "TEST" is unknown` ) ) )
+      exp = `Activate DDL source ZI_X: The column SIMULATION is unknown - and 1 more error(s)` ).
+  ENDMETHOD.
+
+  METHOD ddic_log_without_error.
+    cl_abap_unit_assert=>assert_initial(
+      lcl_kit=>ddic_error_text( VALUE #( ( `1 ED0314` )
+                                         ( `3 EDT012XActivate table "ZAIK_RUN"` )
+                                         ( `3 EDT037 Table "ZAIK_RUN" was activated` ) ) ) ).
   ENDMETHOD.
 
   METHOD skip_reasons_with_number.
