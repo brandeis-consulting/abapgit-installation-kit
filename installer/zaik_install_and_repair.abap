@@ -89,6 +89,9 @@
 *&  NO_DESCRIPTOR installation descriptor not readable or invalid
 *&  NO_UNINSTALL  uninstall requested, but the descriptor says
 *&                uninstallable false: stop, nothing changed
+*&  REPO_UNNAMED  uninstall in a job without S_REPO (e.g. of a variant: its
+*&                check boxes do not count there), or S_REPO with an empty
+*&                name only: stop, nothing changed
 *&  ROOT_MISSING  root package P_ALL does not exist (the customer creates
 *&                it with the descriptor's rootLanguageVersion; new
 *&                packages take its
@@ -1140,6 +1143,13 @@ CLASS lcl_kit DEFINITION FINAL.
              init_class TYPE seoclsname,
            END OF ty_repo,
            tt_repo     TYPE STANDARD TABLE OF ty_repo WITH EMPTY KEY.
+    "! an uninstall that names no repository although it would remove all of them unasked: a job without
+    "! P_NODISP (a variant's check boxes do not count there), or S_REPO rows without a name
+    CLASS-METHODS repositories_unnamed IMPORTING i_uninst   TYPE abap_bool
+                                                 i_batch    TYPE abap_bool
+                                                 i_nodisp   TYPE abap_bool
+                                                 it_names   TYPE string_table
+                                       RETURNING VALUE(r)   TYPE abap_bool.
     "! Rule of foreign_namespace without database: the namespace of the package when its role is C
     "! (received) and no repository of the entry URL has its package in it
     CLASS-METHODS namespace_verdict IMPORTING i_package   TYPE csequence
@@ -3853,6 +3863,21 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
+    " an uninstall that would remove every repository although nobody asked for all of them: stop
+    IF repositories_unnamed( i_uninst = p_uninst
+                             i_batch  = sy-batch
+                             i_nodisp = p_nodisp
+                             it_names = VALUE #( FOR ls_repo_row IN s_repo[] ( CONV string( ls_repo_row-low ) ) ) ) = abap_true.
+      add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_UNNAMED' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_info = |No repository named (S_REPO): the uninstall would remove all of them. A job does not read the | &&
+                    |check boxes of the screen or of a variant - name the repositories in S_REPO, * = all. Nothing was changed| ).
+      add_summary( ).
+      save( ).
+      IF p_nodisp = abap_false.
+        display( ).
+      ENDIF.
+      RETURN.
+    ENDIF.
     IF lv_loaded = abap_false.
       " not readable without login: the next step first, also for a job
       add( i_prio = 0 i_kind = c_install i_category = 'NO_DESCRIPTOR' i_object = 'DEVC' i_name = CONV #( p_all )
@@ -4204,6 +4229,16 @@ CLASS lcl_kit IMPLEMENTATION.
       r = package_exists( CONV #( to_upper( condense( ls_repo-package ) ) ) ).
       RETURN.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD repositories_unnamed.
+    CHECK i_uninst = abap_true.
+    LOOP AT it_names TRANSPORTING NO FIELDS WHERE table_line IS NOT INITIAL.
+      RETURN.
+    ENDLOOP.
+    " P_NODISP without S_REPO is the documented way to uninstall everything; P_NODISP is in no variant
+    r = xsdbool( it_names IS NOT INITIAL OR ( i_batch = abap_true AND i_nodisp = abap_false ) ).
   ENDMETHOD.
 
 
@@ -5370,6 +5405,10 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'NO_UNINSTALL'   THEN `Stop: the installation descriptor declares the project as not uninstallable with ` &&
                                  `the kit (uninstallable false) - the uninstall mode is not offered on the screen, a ` &&
                                  `SUBMIT with P_UNINST stops here. Nothing was checked or changed.`
+      WHEN 'REPO_UNNAMED'   THEN `Stop: an uninstall in a background job that names no repository would remove every one of ` &&
+                                 `the project with the data in its tables. The check boxes of the screen count only in a ` &&
+                                 `dialog, also when a variant holds them. Start the kit with SUBMIT ... VIA JOB and S_REPO: ` &&
+                                 `the names from the descriptor, or the pattern * for all. Nothing was checked or changed.`
       WHEN 'GIT_DEST'       THEN `Stop: private repositories go through the SM59 destination P_GITDST - type G, host ` &&
                                  `github.com, port 443, SSL active (certificate ANONYM), basic authentication with the ` &&
                                  `GitHub user and a token with read access (fine-grained, read-only, expiry date) as ` &&
@@ -16471,6 +16510,49 @@ CLASS ltc_foreign_namespace IMPLEMENTATION.
   METHOD customer_package_is_kept.
     cl_abap_unit_assert=>assert_initial( lcl_kit=>namespace_verdict(
       i_package = `ZPROJECT_SUB` i_role = `C` i_entry_url = `https://github.com/a/b` it_own = VALUE #( ) ) ).
+  ENDMETHOD.
+ENDCLASS.
+
+
+CLASS ltc_unnamed DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS job_of_a_variant_stops FOR TESTING.
+    METHODS empty_name_stops FOR TESTING.
+    METHODS named_or_all_runs FOR TESTING.
+    METHODS documented_submit_runs FOR TESTING.
+    METHODS dialog_and_install_run FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_unnamed IMPLEMENTATION.
+  METHOD job_of_a_variant_stops.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_true i_nodisp = abap_false it_names = VALUE #( ) ) ).
+  ENDMETHOD.
+
+  METHOD empty_name_stops.
+    " WITH s_repo = lv_name and LV_NAME empty: never "all"
+    cl_abap_unit_assert=>assert_true( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_false i_nodisp = abap_true it_names = VALUE #( ( `` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD named_or_all_runs.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_true i_nodisp = abap_false it_names = VALUE #( ( `` ) ( `Demos` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_true i_nodisp = abap_false it_names = VALUE #( ( `*` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD documented_submit_runs.
+    " also the run of a referenced project (UNINST_REF)
+    cl_abap_unit_assert=>assert_false( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_true i_nodisp = abap_true it_names = VALUE #( ) ) ).
+  ENDMETHOD.
+
+  METHOD dialog_and_install_run.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_true i_batch = abap_false i_nodisp = abap_false it_names = VALUE #( ) ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>repositories_unnamed(
+      i_uninst = abap_false i_batch = abap_true i_nodisp = abap_false it_names = VALUE #( ) ) ).
   ENDMETHOD.
 ENDCLASS.
 
