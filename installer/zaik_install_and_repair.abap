@@ -901,6 +901,12 @@ CLASS lcl_kit DEFINITION FINAL.
                                                i_branch TYPE csequence
                                                it_other TYPE string_table
                                      RETURNING VALUE(r) TYPE string.
+    "! Installation: this run creates the launchpad catalog
+    "! @parameter i_used | an app that is in the system belongs to it
+    "! @parameter i_all | every repository is selected
+    "! @parameter i_new | a selected repository is not installed yet: its apps are not known before the pull
+    CLASS-METHODS catalog_comes IMPORTING i_used TYPE abap_bool i_all TYPE abap_bool i_new TYPE abap_bool
+                                RETURNING VALUE(r) TYPE abap_bool.
     "! another step of the run (priority 1-2, with an action, not done) that is still open; empty = none.
     "! An empty package that waits for its go (PKG_OBSOLETE) holds nothing up
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
@@ -4214,6 +4220,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " the headline, so the result is not overwhelming: what the run
     " installs or deletes, in one row above the plan
     DATA lt_what TYPE string_table.
+    DATA lt_not_here TYPE string_table.    " catalogs nothing in this run creates
+    DATA(lv_new_repo) = abap_false.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       " install: complete only with package and registration; uninstall: gone only without either
       DATA(lv_installed) = COND abap_bool( WHEN lv_want = abap_true
@@ -4244,6 +4252,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                           ELSE plan_word( i_uninst = p_uninst i_exists = lv_installed i_want = lv_want
                                                           i_noun = `installed` i_verb = `installed` ) )
                       explain = ls_repo-url ) TO lt_plan.
+      IF ls_repo-selected = abap_true AND lv_installed = abap_false.
+        lv_new_repo = abap_true.
+      ENDIF.
       " a package another abapGit repository holds is left as it is: nothing to install or delete
       IF ls_repo-selected = abap_true AND lv_installed <> lv_want AND repo_foreign( ls_repo-package ) IS INITIAL
          AND ( lv_want = abap_true OR foreign_namespace( ls_repo-package ) IS INITIAL ).
@@ -4267,10 +4278,26 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDLOOP.
         lv_cat_want = xsdbool( lv_cat_part = abap_false OR lv_cat_rest = abap_true ).
       ENDIF.
+      " installation without every repository: a catalog comes with its first app. No app of it here means
+      " it belongs to a repository that is not selected (the descriptor does not say to which)
+      DATA(lv_cat_other) = abap_false.
+      IF lv_want = abap_true AND lv_cat_exists = abap_false.
+        DATA(lv_cat_used) = abap_false.
+        LOOP AT mt_descriptors TRANSPORTING NO FIELDS WHERE descriptor-launchpad_app-catalog = ls_catalog-id.
+          lv_cat_used = abap_true.
+          EXIT.
+        ENDLOOP.
+        IF catalog_comes( i_used = lv_cat_used i_all = all_selected( ) i_new = lv_new_repo ) = abap_false.
+          lv_cat_other = abap_true.
+          lv_cat_want = abap_false.
+          APPEND |catalog { ls_catalog-id }| TO lt_not_here.
+        ENDIF.
+      ENDIF.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_CATALOG' object = 'UIAC' obj_name = ls_catalog-id
                       status = COND #( WHEN lv_cat_exists = lv_cat_want THEN c_ok ELSE c_hint )
                       info = |Catalog "{ VALUE #( ls_catalog-titles[ 1 ]-title OPTIONAL ) }": | &&
-                             plan_word( i_uninst = p_uninst i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` )
+                             plan_word( i_uninst = p_uninst i_exists = lv_cat_exists i_want = lv_cat_want i_noun = `exists` i_verb = `created` ) &&
+                             COND string( WHEN lv_cat_other = abap_true THEN ` - no app of the selected repositories uses it` )
                       explain = |Technical catalog { ls_catalog-id }| ) TO lt_plan.
       " an uninstall of a part keeps the catalog: missing is nothing it would delete
       IF lv_cat_exists <> lv_cat_want AND ( lv_want = abap_true OR lv_cat_exists = abap_true ).
@@ -4392,6 +4419,9 @@ CLASS lcl_kit IMPLEMENTATION.
     IF p_test = abap_false AND mt_what_start IS NOT INITIAL.
       DATA(lt_done) = mt_what_start.
       LOOP AT lt_what INTO DATA(lv_open).
+        DELETE lt_done WHERE table_line = lv_open.
+      ENDLOOP.
+      LOOP AT lt_not_here INTO lv_open.
         DELETE lt_done WHERE table_line = lv_open.
       ENDLOOP.
       " application logs deleted by UNINST_APPLOG ("Deleted N application log(s) ...")
@@ -9051,6 +9081,11 @@ CLASS lcl_kit IMPLEMENTATION.
     SELECT (lv_columns) FROM (lv_from) WHERE (lv_where) ORDER BY (lv_order)
       INTO CORRESPONDING FIELDS OF TABLE @lt_at UP TO 1 ROWS.
     r = VALUE #( lt_at[ 1 ]-started_at OPTIONAL ).
+  ENDMETHOD.
+
+
+  METHOD catalog_comes.
+    r = xsdbool( i_used = abap_true OR i_all = abap_true OR i_new = abap_true ).
   ENDMETHOD.
 
 
@@ -15975,6 +16010,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS diff_row_fits_the_log FOR TESTING.
     METHODS own_state_is_read_back FOR TESTING.
     METHODS failed_activation_stays FOR TESTING.
+    METHODS catalog_of_unselected FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
     METHODS unknown_type_is_no_loss FOR TESTING.
     METHODS newest_pull_counts FOR TESTING.
@@ -16234,6 +16270,14 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD catalog_of_unselected.
+    " K10 of #196: installed repositories selected, the optional one with its catalog not
+    cl_abap_unit_assert=>assert_false( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_false i_new = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_true i_all = abap_false i_new = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_true i_new = abap_false ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_false i_new = abap_true ) ).
   ENDMETHOD.
 
   METHOD failed_activation_stays.
