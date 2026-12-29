@@ -17185,7 +17185,8 @@ CLASS ltc_repositories IMPLEMENTATION.
   METHOD new_files_are_pulled.
     installed( ).
     mo_git->mt_files = VALUE #( ( `zcl_x.clas.abap` ) ).
-    DATA(ls_row) = rows( )[ category = 'REPO_PULL' ].
+    DATA(lt_rows) = rows( ).
+    DATA(ls_row) = lt_rows[ category = 'REPO_PULL' ].
     cl_abap_unit_assert=>assert_equals( act = CONV string( ls_row-action ) exp = `Pull` ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `Core: 1 file(s) differ*zcl_x.clas.abap*` ).
   ENDMETHOD.
@@ -17222,7 +17223,8 @@ CLASS ltc_repositories IMPLEMENTATION.
 
   METHOD offline_is_left_alone.
     mo_git->mt_offline = VALUE #( ( CONV string( c_core ) ) ).
-    cl_abap_unit_assert=>assert_equals( act = rows( )[ category = 'REPO_FOREIGN' ]-obj_name exp = c_core ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_FOREIGN' ]-obj_name exp = c_core ).
   ENDMETHOD.
 
   METHOD other_branch_is_switched.
@@ -17256,7 +17258,8 @@ CLASS ltc_repositories IMPLEMENTATION.
   METHOD source_only_in_the_system.
     installed( ).
     mo_git->mt_local = VALUE #( ( `zcl_x.clas.abap` ) ).
-    DATA(ls_row) = rows( )[ category = 'REPO_LOCAL' ].
+    DATA(lt_rows) = rows( ).
+    DATA(ls_row) = lt_rows[ category = 'REPO_LOCAL' ].
     cl_abap_unit_assert=>assert_initial( ls_row-action ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*in the system only, no pull changes them*` ).
   ENDMETHOD.
@@ -17264,13 +17267,15 @@ CLASS ltc_repositories IMPLEMENTATION.
   METHOD registered_twice_is_named.
     installed( ).
     mo_git->mt_elsewhere = VALUE #( ( `ZOLD` ) ).
-    cl_abap_unit_assert=>assert_char_cp( act = CONV string( rows( )[ category = 'REPO_TWICE' ]-info ) exp = `*for package ZOLD*` ).
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REPO_TWICE' ]-info ) exp = `*for package ZOLD*` ).
   ENDMETHOD.
 
   METHOD pinned_by_someone_is_a_hint.
     installed( ).
     mo_git->mv_pinned = `1234567890`.
-    DATA(ls_row) = rows( )[ category = 'REPO_PINNED' ].
+    DATA(lt_rows) = rows( ).
+    DATA(ls_row) = lt_rows[ category = 'REPO_PINNED' ].
     cl_abap_unit_assert=>assert_initial( ls_row-action ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*fixed to commit 1234567 *` ).
   ENDMETHOD.
