@@ -862,7 +862,12 @@ CLASS lcl_kit DEFINITION FINAL.
              risk     TYPE c LENGTH 8,      " SAFE / CRITICAL (only with an action)
              explain  TYPE string,          " what, transport, long-term effect, reversible
            END OF ty_issue,
-           tt_issue TYPE STANDARD TABLE OF ty_issue WITH EMPTY KEY.
+           tt_issue TYPE STANDARD TABLE OF ty_issue WITH EMPTY KEY,
+           BEGIN OF ty_act_failed,
+             package TYPE devclass,
+             text    TYPE string,
+           END OF ty_act_failed,
+           tt_act_failed TYPE SORTED TABLE OF ty_act_failed WITH UNIQUE KEY package.
     "! Rules of the init class without database: needed when the run installs, pulls or takes over
     "! the repository (a row REPO_MISSING, REPO_PULL or REPO_TAKEOVER of its package), when it is still
     "! pending from an earlier run (I_PENDING, from the run log), when forced, or when the repository waits
@@ -916,6 +921,14 @@ CLASS lcl_kit DEFINITION FINAL.
     "! detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
     "! branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
     CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
+    "! a failed dictionary activation stays an error of the run, also when a later round pulled the rest
+    CLASS-METHODS activation_stays IMPORTING it_failed TYPE tt_act_failed CHANGING ct_issues TYPE tt_issue.
+    "! only types that cannot be read hold these tables back, no field that goes or gets shorter
+    CLASS-METHODS types_unknown IMPORTING it_texts TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
+    "! a finished pull settles a failed activation - unless it left that table out
+    "! @parameter i_failed | text of the failed activation, names the table
+    CLASS-METHODS activation_settled IMPORTING i_failed TYPE string it_messages TYPE string_table
+                                     RETURNING VALUE(r) TYPE abap_bool.
     "! run log rows of a finished pull: the files the system writes differently from GitHub, with their hash.
     "! The first row counts them - it is there without any such file, too, and makes the rows of older pulls void
     "! @parameter i_at | UTC time of the pull, 14 digits
@@ -1602,6 +1615,8 @@ CLASS lcl_kit DEFINITION FINAL.
              logged  TYPE abap_bool,
            END OF ty_pull_seen.
     DATA mt_pull_seen TYPE SORTED TABLE OF ty_pull_seen WITH UNIQUE KEY package.
+    " pulls of this run whose dictionary activation failed, with table and reason
+    DATA mt_act_failed TYPE tt_act_failed.
     " repositories this run switched to another branch: nobody has seen yet what their pull overwrites
     DATA mt_switched TYPE string_table.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
@@ -1726,6 +1741,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! Installed projects other than this one and I_URL whose descriptor names I_URL (empty: none)
     METHODS reference_users IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS find_inactive.
+    "! tables, data elements and domains with an inactive version that the worklist does not know
+    "! (left by a failed dictionary activation)
+    METHODS inactive_ddic RETURNING VALUE(rt) TYPE tt_inactive.
     "! packages of the repositories not selected in this run (without a selected repository below them)
     METHODS unselected_tree RETURNING VALUE(rt) TYPE tt_devclass.
     " IT_PACKAGES: these packages instead of the installation tree (the kit's own tool packages)
@@ -3713,6 +3731,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     INSERT LINES OF lt_history INTO mt_issues INDEX 1.
+    activation_stays( EXPORTING it_failed = mt_act_failed CHANGING ct_issues = mt_issues ).
 
     " log rows of several rounds: each message once
     DATA lt_seen TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
@@ -3935,7 +3954,7 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND |sources in { ls_issue-obj_name } still differ after the pull - see REPO_OLDSRC| TO lt_skipped.
       ELSEIF ls_issue-category = 'REPO_DATALOSS'.
         lv_open += 1.
-        APPEND |tables in { ls_issue-obj_name } not pulled, the change can lose data - see REPO_DATALOSS| TO lt_skipped.
+        APPEND |tables in { ls_issue-obj_name } not pulled to protect their data - see REPO_DATALOSS| TO lt_skipped.
       ELSEIF ls_issue-category = 'REPO_ERROR' AND ls_issue-status = c_warn.
         " never "all fine": nobody knows whether there is something to do
         lv_open += 1.
@@ -5096,7 +5115,9 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'INACTIVE_OTHER' THEN `Hint: these objects belong to a repository you did not select. The run neither activates ` &&
                                  `them nor waits for them. Select the repository to activate them, or ask the user named.`
       WHEN 'INACTIVE'       THEN `Records inactive objects in P_TRKORR (RS_CORR_INSERT) and activates them in passes. ` &&
-                                 `Long-term: the objects run. Reversible: version management.`
+                                 `Long-term: the objects run. Reversible: version management. A warning for one table, data element or domain: ` &&
+                                 `its activation failed, SAP kept the new version beside the active one. The check in SE11 names the reason. ` &&
+                                 `Correct it on GitHub and pull again; activate it yourself only if no field you need goes.`
       WHEN 'ORPHAN_TADIR'   THEN `Removes the object directory entry of an object that no longer exists ` &&
                                  `(TR_TADIR_INTERFACE). No object, so nothing to transport; blocks new imports otherwise. Not needed to undo.`
       WHEN 'NO_PACKAGE'     THEN `Assigns the object to P_TARGET via TR_TADIR_INTERFACE. Long-term: the object belongs ` &&
@@ -8912,6 +8933,49 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD activation_stays.
+    LOOP AT it_failed INTO DATA(ls_failed).
+      DATA(lv_name) = CONV sobj_name( ls_failed-package ).
+      DATA(lv_found) = abap_false.
+      LOOP AT ct_issues ASSIGNING FIELD-SYMBOL(<ls_issue>)
+           WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' ) AND obj_name = lv_name.
+        lv_found = abap_true.
+        CHECK <ls_issue>-status <> c_failed.
+        <ls_issue>-status = c_failed.
+        <ls_issue>-result = |ERROR: { ls_failed-text } - a later pull of this run brought the rest only|.
+      ENDLOOP.
+      CHECK lv_found = abap_false.
+      APPEND VALUE #( prio = 2 kind = c_install category = 'REPO_ERROR' object = 'DEVC' obj_name = lv_name status = c_failed
+                      info = |Pulled, but not everything is active: { ls_failed-text }|
+                      explain = |{ ls_failed-text }. Correct the table on GitHub (or in the system), then run again.| ) TO ct_issues.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD types_unknown.
+    " TABLE_LOSS of ZCL_AIK_ABAPGIT: "TABLE: field F: type of data element E not known"
+    r = xsdbool( it_texts IS NOT INITIAL ).
+    LOOP AT it_texts TRANSPORTING NO FIELDS WHERE table_line NS 'not known' OR table_line CS ' removed' OR table_line CS ' to '.
+      r = abap_false.
+      RETURN.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD activation_settled.
+    r = abap_true.
+    LOOP AT it_messages INTO DATA(lv_message).
+      FIND PCRE `(?-x)^W TABL (\S+) skipped: data loss` IN lv_message SUBMATCHES DATA(lv_table).
+      CHECK sy-subrc = 0.
+      FIND PCRE |(?-x)(^\|[^\\w/]){ lv_table }([^\\w/]\|$)| IN i_failed.
+      IF sy-subrc = 0.
+        r = abap_false.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD own_rows.
     DATA(lv_start) = |{ c_own_row }{ i_at }: |.
     APPEND |{ lv_start }{ lines( it_files ) } file(s) this system writes differently from GitHub| TO r.
@@ -10001,7 +10065,9 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDLOOP.
         IF lt_held_texts IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_DATALOSS' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
-               i_info = |{ ls_repo-name }: { lines( lt_held_texts ) } table(s) not pulled, the change can lose data: { file_list( lt_held_texts ) }| ).
+               i_info = |{ ls_repo-name }: { lines( lt_held_texts ) } table(s) not pulled, | &&
+                        |{ COND string( WHEN types_unknown( lt_held_texts ) = abap_true THEN `the kit cannot tell whether the change loses data` ELSE `the change can lose data` ) }| &&
+                        |: { file_list( lt_held_texts ) }| ).
           LOOP AT lt_held_texts INTO DATA(lv_held_text).
             add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
                  i_info = |table not pulled: { lv_held_text }| ).
@@ -10234,6 +10300,34 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD inactive_ddic.
+    DATA lr_tree TYPE RANGE OF devclass.
+    DATA(lt_skip) = release_tree( ).
+    APPEND LINES OF unselected_tree( ) TO lt_skip.
+    LOOP AT root_tree( ) INTO DATA(lv_pack) WHERE table_line IS NOT INITIAL AND table_line <> p_all.
+      CHECK NOT line_exists( lt_skip[ table_line = lv_pack ] ).
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_pack ) TO lr_tree.
+    ENDLOOP.
+    CHECK lr_tree IS NOT INITIAL.
+    SELECT t~object, t~obj_name, d~as4user AS uname FROM tadir AS t INNER JOIN dd02l AS d ON d~tabname = t~obj_name
+      WHERE t~pgmid = 'R3TR' AND t~object = 'TABL' AND t~devclass IN @lr_tree AND t~delflag = @space AND d~as4local = 'N'
+      INTO CORRESPONDING FIELDS OF TABLE @rt.
+    SELECT t~object, t~obj_name, d~as4user AS uname FROM tadir AS t INNER JOIN dd04l AS d ON d~rollname = t~obj_name
+      WHERE t~pgmid = 'R3TR' AND t~object = 'DTEL' AND t~devclass IN @lr_tree AND t~delflag = @space AND d~as4local = 'N'
+      APPENDING CORRESPONDING FIELDS OF TABLE @rt.
+    SELECT t~object, t~obj_name, d~as4user AS uname FROM tadir AS t INNER JOIN dd01l AS d ON d~domname = t~obj_name
+      WHERE t~pgmid = 'R3TR' AND t~object = 'DOMA' AND t~devclass IN @lr_tree AND t~delflag = @space AND d~as4local = 'N'
+      APPENDING CORRESPONDING FIELDS OF TABLE @rt.
+    LOOP AT rt INTO DATA(ls_ddic).
+      " in the worklist: INACTIVE activates it (a table is there with its definition, too)
+      SELECT SINGLE @abap_true FROM dwinactiv WHERE obj_name = @ls_ddic-obj_name INTO @DATA(lv_listed) ##NEEDED.
+      IF sy-subrc = 0.
+        DELETE rt.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD unselected_tree.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo) WHERE selected = abap_false AND package IS NOT INITIAL.
       CHECK package_exists( ls_repo-package ) = abap_true.
@@ -10290,6 +10384,14 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |{ lines( lt_other ) } inactive object(s) in repositories not selected - not activated, no | &&
                     |effect on this run (e.g. { lt_other[ 1 ]-object } { lt_other[ 1 ]-obj_name } of { lt_other[ 1 ]-uname })| ).
     ENDIF.
+
+    " never activated by the kit: the table may have been left out of the pull because it would lose data
+    LOOP AT inactive_ddic( ) INTO DATA(ls_ddic).
+      add( i_prio = 2 i_kind = c_install i_category = 'INACTIVE' i_object = ls_ddic-object i_name = CONV #( ls_ddic-obj_name )
+           i_warn = abap_true
+           i_info = |{ ls_ddic-object } { ls_ddic-obj_name } has an inactive version of { ls_ddic-uname } that is not in the | &&
+                    |worklist (an activation failed) - the active version stays in use, the kit does not activate it| ).
+    ENDLOOP.
 
     DATA(lt_inactive) = inactive_objects( ).
     CHECK lt_inactive IS NOT INITIAL.
@@ -10795,6 +10897,12 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
       IF lv_ddic IS NOT INITIAL.
         lv_error = |{ lv_ddic }. { lv_error }|.
+        DELETE mt_act_failed WHERE package = ls_repo-package.
+        INSERT VALUE #( package = ls_repo-package text = lv_ddic ) INTO TABLE mt_act_failed.
+      ENDIF.
+    ELSEIF line_exists( mt_act_failed[ package = ls_repo-package ] ).
+      IF activation_settled( i_failed = mt_act_failed[ package = ls_repo-package ]-text it_messages = lt_messages ) = abap_true.
+        DELETE mt_act_failed WHERE package = ls_repo-package.
       ENDIF.
     ENDIF.
     IF lv_pin = abap_true.
@@ -15842,6 +15950,9 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS diff_row_found_by_its_start FOR TESTING.
     METHODS diff_row_fits_the_log FOR TESTING.
     METHODS own_state_is_read_back FOR TESTING.
+    METHODS failed_activation_stays FOR TESTING.
+    METHODS left_out_is_not_settled FOR TESTING.
+    METHODS unknown_type_is_no_loss FOR TESTING.
     METHODS newest_pull_counts FOR TESTING.
     METHODS long_own_row_is_left_out FOR TESTING.
     METHODS own_state_needs_no_go FOR TESTING.
@@ -16099,6 +16210,39 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD failed_activation_stays.
+    " #269: the second pull of the run had no error, the table of the first one is still not active
+    DATA(lt_issues) = VALUE lcl_kit=>tt_issue( ( category = 'REPO_TAKEOVER' obj_name = 'ZPKG' status = '@5B@' result = 'Pulled (status S)' )
+                                               ( category = 'REPO_PULL' obj_name = 'ZOTHER' status = '@5B@' ) ).
+    DATA(lt_failed) = VALUE lcl_kit=>tt_act_failed( ( package = 'ZPKG' text = `Table ZKEEP: PART is a reserved word` ) ).
+    lcl_kit=>activation_stays( EXPORTING it_failed = lt_failed CHANGING ct_issues = lt_issues ).
+    cl_abap_unit_assert=>assert_equals( exp = '@03@' act = lt_issues[ 1 ]-status ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `ERROR: Table ZKEEP: PART is a reserved word*` act = lt_issues[ 1 ]-result ).
+    cl_abap_unit_assert=>assert_equals( exp = '@5B@' act = lt_issues[ 2 ]-status ).
+    " no pull row left in the list: a row of its own
+    CLEAR lt_issues.
+    lcl_kit=>activation_stays( EXPORTING it_failed = lt_failed CHANGING ct_issues = lt_issues ).
+    cl_abap_unit_assert=>assert_equals( exp = 'REPO_ERROR' act = lt_issues[ 1 ]-category ).
+    cl_abap_unit_assert=>assert_equals( exp = '@03@' act = lt_issues[ 1 ]-status ).
+  ENDMETHOD.
+
+  METHOD left_out_is_not_settled.
+    DATA(lv_failed) = `Activate table ZKEEP: PART is a reserved word`.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>activation_settled( i_failed = lv_failed
+      it_messages = VALUE #( ( `W TABL ZKEEP skipped: data loss - field A removed` ) ) ) ).
+    " another table, also one whose name is part of it
+    cl_abap_unit_assert=>assert_true( lcl_kit=>activation_settled( i_failed = lv_failed
+      it_messages = VALUE #( ( `W TABL ZKEE skipped: data loss - field A removed` ) ) ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>activation_settled( i_failed = lv_failed it_messages = VALUE #( ) ) ).
+  ENDMETHOD.
+
+  METHOD unknown_type_is_no_loss.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>types_unknown( VALUE #( ( `ZKEEP: field CODE: type of data element ZCODE not known` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>types_unknown( VALUE #(
+      ( `ZKEEP: field CODE: type of data element ZCODE not known, field A removed` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>types_unknown( VALUE #( ( `ZKEEP: field CODE: CHAR 000010,000000 to CHAR 000005,000000` ) ) ) ).
   ENDMETHOD.
 
   METHOD own_state_is_read_back.
