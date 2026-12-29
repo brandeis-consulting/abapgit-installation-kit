@@ -11419,16 +11419,22 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_pass) = 0.
     WHILE lv_count > 0 AND lv_pass < 5.
       lv_pass += 1.
-      CALL FUNCTION 'RS_WORKING_OBJECTS_ACTIVATE'
-        EXPORTING
-          activate_ddic_objects = abap_true
-          with_popup            = abap_false
-          ui_decoupled          = abap_true
-        TABLES
-          objects               = lt_objects
-        EXCEPTIONS
-          OTHERS                = 1.
-      COMMIT WORK.
+      " the function module activates either dictionary objects or the others and drops the rest of the
+      " list without a message: dictionary first, then classes, programs, ... (it changes its table)
+      DO 2 TIMES.
+        DATA(lv_ddic) = xsdbool( sy-index = 1 ).
+        DATA(lt_activate) = lt_objects.
+        CALL FUNCTION 'RS_WORKING_OBJECTS_ACTIVATE'
+          EXPORTING
+            activate_ddic_objects = lv_ddic
+            with_popup            = abap_false
+            ui_decoupled          = abap_true
+          TABLES
+            objects               = lt_activate
+          EXCEPTIONS
+            OTHERS                = 1.
+        COMMIT WORK.
+      ENDDO.
       lt_objects = inactive_objects( ).
       IF lines( lt_objects ) >= lv_count.
         lv_count = lines( lt_objects ).
