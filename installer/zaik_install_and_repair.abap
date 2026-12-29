@@ -1471,6 +1471,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the steps of one round as a test run
     CLASS-METHODS round_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_steps TYPE tt_issue
                            RETURNING VALUE(rt) TYPE tt_issue.
+    "! destination and private repositories of this run for the kit's exit (ABAP memory)
+    CLASS-METHODS git_login_memory IMPORTING i_dest TYPE rfcdest it_urls TYPE string_table.
     "! one read-only phase of a test run on the given rows (DETECT, OBJECTS, RECORD, INIT, SHARED, SUMMARY, DEFAULTS)
     CLASS-METHODS phase_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
                                      i_phase TYPE csequence it_issues TYPE tt_issue OPTIONAL
@@ -2141,8 +2143,6 @@ CLASS lcl_kit DEFINITION FINAL.
                           RETURNING VALUE(r) TYPE string.
     "! repositories the kit's exit routes through the destination (loaded version of the class)
     METHODS git_exit_source RETURNING VALUE(rt) TYPE string_table.
-    "! destination and private repositories of this run for the kit's exit (ABAP memory)
-    CLASS-METHODS git_login_memory IMPORTING i_dest TYPE rfcdest it_urls TYPE string_table.
     METHODS create_git_exit IMPORTING i_test TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! the system has an abapGit user exit the kit did not write: only its owner can make it use the destination
     DATA mv_own_git_exit TYPE abap_bool.
@@ -4746,6 +4746,15 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_run->find_content( ).
         lo_run->find_app_auth( ).
         lo_run->find_to_worklist( ).
+      WHEN 'TOOLS'.
+        " the tools of the kit without reading its descriptor from GitHub
+        lo_run->mv_tools_read = abap_true.
+        lo_run->mt_tools = VALUE #( url = `https://github.com/o/tool` ( name = `Tool` package = `$ZAIK_UT_TOOL` )
+                                                                      ( name = `Wrong` package = `ZAIK_UT_TOOL` ) ).
+        lo_run->find_kit( ).
+        LOOP AT lo_run->mt_issues ASSIGNING FIELD-SYMBOL(<ls_tool_row>) WHERE action IS NOT INITIAL.
+          lo_run->fix( EXPORTING i_test = abap_true CHANGING cs_issue = <ls_tool_row> ).
+        ENDLOOP.
       WHEN 'RECORD'.
         lo_run->find_record_packages( ).
       WHEN 'INIT'.
@@ -17762,8 +17771,8 @@ CLASS ltc_steps IMPLEMENTATION.
     DATA(lt_rows) = step( 'REPO_PULL' ).
     cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_failed ).
     cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `ERROR: pulled with errors (* error(s), see PULL_LOG)` ).
-    " the same message twice is one row
-    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( category = 'PULL_LOG' ) NEXT n = n + 1 ) exp = 2 ).
+    " one row for the list, the messages behind it - the same one only once
+    cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( category = 'LOG_DETAIL' ) NEXT n = n + 1 ) exp = 2 ).
   ENDMETHOD.
 
   METHOD harmless_messages_are_counted.
@@ -17803,7 +17812,7 @@ CLASS ltc_steps IMPLEMENTATION.
     mo_git->mv_pin_error = `no such commit`.
     DATA(lt_rows) = step( i_category = 'REPO_PULL' i_sha = `1234567890` ).
     cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-status exp = c_done ).
-    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'PULL_LOG' ]-info ) exp = `*pulled at the head of its branch*no such commit*` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'LOG_DETAIL' ]-info ) exp = `*pulled at the head of its branch*no such commit*` ).
   ENDMETHOD.
 
   METHOD test_run_pulls_nothing.
@@ -18167,7 +18176,7 @@ CLASS ltc_phases IMPLEMENTATION.
       ( prio = 2 category = 'REPO_PULL' obj_name = 'ZAIK_UT_CORE' action = 'Pull' status = c_open ) ) ).
     DATA(ls_last) = lt_rows[ lines( lt_rows ) ].
     cl_abap_unit_assert=>assert_equals( act = ls_last-category exp = 'SUMMARY' ).
-    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_last-info ) exp = `TEST RUN: 1 step(s) would run*` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_last-info ) exp = `TEST RUN (nothing changed)*(1 step(s))*` ).
     cl_abap_unit_assert=>assert_equals( act = REDUCE i( INIT n = 0 FOR ls_row IN lt_rows WHERE ( category = 'SUMMARY' ) NEXT n = n + 1 ) exp = 1 ).
     cl_abap_unit_assert=>assert_equals( act = lt_rows[ lines( lt_rows ) - 1 ]-category exp = 'SUMMARY_MORE' ).
   ENDMETHOD.
@@ -18322,6 +18331,197 @@ CLASS ltc_pages IMPLEMENTATION.
     DATA(lv_page) = lcl_kit=>detail_of( i_category = 'REPO_ERROR' is_run = VALUE #( light = 'Y' ) it_issues = VALUE #(
       ( prio = 2 category = 'REPO_ERROR' obj_name = 'ZAIK_UT_CORE' status = c_warn info = '<script>' ) ) ).
     cl_abap_unit_assert=>assert_char_np( act = lv_page exp = `*<script>*` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_installed DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
+  " a real package tree, read only: two small packages every system has play an installed project. abapGit is
+  " the double and P_TEST is on, so nothing can change
+  PRIVATE SECTION.
+    CONSTANTS: c_root TYPE devclass VALUE 'SABP_UNIT_SHARED',
+               c_core TYPE devclass VALUE 'SABP_UNIT_TYPES',
+               c_demo TYPE devclass VALUE 'SABP_UNIT_EXCEPTIONS'.
+    DATA mo_git TYPE REF TO ltd_git.
+    METHODS setup.
+    METHODS teardown.
+    METHODS json IMPORTING i_core   TYPE csequence DEFAULT c_core
+                 RETURNING VALUE(r) TYPE string.
+    METHODS phase IMPORTING i_phase   TYPE csequence
+                  RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS uninstall IMPORTING i_core    TYPE csequence DEFAULT c_core
+                      RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    METHODS steps IMPORTING it_rows  TYPE lcl_kit=>tt_issue
+                  RETURNING VALUE(r) TYPE string.
+    METHODS nothing_to_install FOR TESTING.
+    METHODS recording_needs_a_request FOR TESTING.
+    METHODS only_objects_of_the_tree FOR TESTING.
+    METHODS wrong_language_of_the_root FOR TESTING.
+    METHODS other_root_is_named FOR TESTING.
+    METHODS used_outside_is_not_deleted FOR TESTING.
+    METHODS go_names_what_breaks FOR TESTING.
+    METHODS foreign_part_stops_uninstall FOR TESTING.
+    METHODS purge_test_counts_objects FOR TESTING.
+    METHODS missing_tool_is_installed FOR TESTING.
+    METHODS tool_is_never_transported FOR TESTING.
+    METHODS login_reaches_the_exit FOR TESTING.
+    METHODS no_destination_no_login FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_installed IMPLEMENTATION.
+  METHOD setup.
+    SELECT COUNT(*) FROM tdevc WHERE devclass IN ( @c_root, @c_core, @c_demo ) AND korrflag = @abap_true INTO @DATA(lv_count).
+    IF lv_count < 3.
+      cl_abap_unit_assert=>skip( msg = `packages of ABAP Unit not as expected on this release` ).
+    ENDIF.
+    mo_git = NEW #( ).
+    mo_git->mt_repos = VALUE #( branch = `refs/heads/main` ( package = c_core url = `https://github.com/o/core` )
+                                                            ( package = c_demo url = `https://github.com/o/demo` ) ).
+    p_test = abap_true.
+    p_inst = abap_true.
+    p_lpdev = abap_true.
+    p_all = c_root.
+    p_url = `https://github.com/o/entry`.
+    CLEAR: p_uninst, p_branch, p_role, p_rolds, p_bcat, p_fac, p_facnac, p_tplac, p_tplnac, p_trkorr, p_rltrk,
+           p_kitchk, p_kitupd, p_kitonl, p_wl, s_pref, s_pref[], s_go, s_go[].
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_uninst, p_all, p_url, p_kitonl, p_wl, s_go, s_go[].
+    p_test = abap_true.
+  ENDMETHOD.
+
+  METHOD json.
+    r = `{"schemaVersion":1,"rootLanguageVersion":"NAC","packages":[],"repositories":[` &&
+        `{"name":"Core","url":"https://github.com/o/core","package":"` && i_core && `"},` &&
+        `{"name":"Demo","url":"https://github.com/o/demo","package":"` && c_demo && `","dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD phase.
+    rt = lcl_kit=>phase_of( io_git = mo_git i_json = json( ) it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) ) i_phase = i_phase ).
+  ENDMETHOD.
+
+  METHOD uninstall.
+    p_uninst = abap_true.
+    rt = lcl_kit=>uninstall_of( io_git = mo_git i_json = json( i_core ) it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) ) ).
+  ENDMETHOD.
+
+  METHOD steps.
+    r = REDUCE #( INIT t = `` FOR ls_row IN it_rows WHERE ( action IS NOT INITIAL ) NEXT t = |{ t }{ ls_row-category } { ls_row-obj_name } | ).
+  ENDMETHOD.
+
+  METHOD nothing_to_install.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    LOOP AT lt_rows INTO DATA(ls_row) WHERE category = 'REPO_MISSING' OR category = 'REPO_PULL' OR category = 'PKG_CREATE' OR prio = 0.
+      cl_abap_unit_assert=>fail( |{ ls_row-category } { ls_row-obj_name }: { ls_row-info }| ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD recording_needs_a_request.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'NO_REQUEST' ]-info )
+                                         exp = `Package SABP_UNIT_* records changes: the real run needs a workbench request*` ).
+  ENDMETHOD.
+
+  METHOD only_objects_of_the_tree.
+    p_wl = abap_true.
+    LOOP AT phase( 'OBJECTS' ) INTO DATA(ls_row) WHERE devclass IS NOT INITIAL.
+      cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-devclass ) exp = `SABP_UNIT_*`
+                                           msg = |{ ls_row-category } { ls_row-obj_name }| ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD wrong_language_of_the_root.
+    " the root is Standard ABAP, the descriptor wants ABAP Cloud (default)
+    DATA(lt_rows) = lcl_kit=>phase_of( io_git = mo_git it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) ) i_phase = 'DETECT'
+                                       i_json = replace( val = json( ) sub = `"rootLanguageVersion":"NAC",` with = `` ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'ROOT_LANG' ]-prio exp = 0 ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD other_root_is_named.
+    p_all = 'SABP_UNIT_LEGACY'.
+    DATA(lt_rows) = phase( 'DETECT' ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'ROOT_PARENTS' ]-info )
+                                         exp = `Installed below another root than SABP_UNIT_LEGACY: *` && c_core && ` below ` && c_root && `*` ).
+  ENDMETHOD.
+
+  METHOD used_outside_is_not_deleted.
+    " only where SAP's where-used index is filled
+    SELECT COUNT(*) FROM wbcrossgt WHERE otype = 'TY' AND name = 'CX_AUNIT_UNCAUGHT_MESSAGE' INTO @DATA(lv_index).
+    IF lv_index = 0.
+      cl_abap_unit_assert=>skip( msg = `no where-used index for SAP objects` ).
+    ENDIF.
+    DATA(lt_rows) = uninstall( ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'UNINST_USED' obj_name = c_demo ]-info )
+                                         exp = `*object(s) outside the project use it*` ).
+    " one used part stops the whole uninstall
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD go_names_what_breaks.
+    s_go[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'UNINST_USED' ) ).
+    DATA(lt_rows) = uninstall( ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'UNINST_USED' ] ) ) ).
+    " the demo first, the core waits for it
+    cl_abap_unit_assert=>assert_char_cp( act = steps( lt_rows ) exp = `*UNINST_OBJ ` && c_demo && `*` ).
+    cl_abap_unit_assert=>assert_char_np( act = steps( lt_rows ) exp = `*UNINST_OBJ ` && c_core && `*` ).
+  ENDMETHOD.
+
+  METHOD foreign_part_stops_uninstall.
+    " below the package of the core lies a package another repository holds: a purge would take it along
+    p_all = 'SABP_UNIT'.
+    mo_git->mt_repos = VALUE #( branch = `refs/heads/main` ( package = c_root url = `https://github.com/o/core` )
+                                                            ( package = c_core url = `https://github.com/other/tool` ) ).
+    s_go[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'UNINST_USED' ) ).
+    DATA(lt_rows) = uninstall( c_root ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'REPO_NAMESPACE' ]-info )
+                                         exp = `*below ` && c_root && ` lies ` && c_core && `*nothing is uninstalled*` ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD purge_test_counts_objects.
+    p_uninst = abap_true.
+    DATA(lt_rows) = lcl_kit=>steps_of( io_git = mo_git i_json = json( ) i_test = abap_true i_safe = abap_false i_go = `*` it_steps = VALUE #(
+      object = 'DEVC' obj_name = c_demo action = 'x' ( category = 'UNINST_OBJ' ) ( category = 'UNINST_PKG' ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 1 ]-result ) exp = `*abapGit purge of + object(s) and their packages*` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ 2 ]-result ) exp = `*Delete 1 package(s) bottom-up*` ).
+    cl_abap_unit_assert=>assert_initial( mo_git->mt_calls ).
+  ENDMETHOD.
+
+  METHOD missing_tool_is_installed.
+    p_kitonl = abap_true.
+    DATA(lt_rows) = phase( 'TOOLS' ).
+    DATA(ls_row) = lt_rows[ category = 'KIT_UPDATE' ].
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-info ) exp = `*package $ZAIK_UT_TOOL missing*` ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( ls_row-result ) exp = `*Create local package $ZAIK_UT_TOOL below $TMP*pull (no request*` ).
+    cl_abap_unit_assert=>assert_initial( mo_git->mt_calls ).
+  ENDMETHOD.
+
+  METHOD tool_is_never_transported.
+    p_kitonl = abap_true.
+    DATA(lt_rows) = phase( 'TOOLS' ).
+    DATA(ls_row) = lt_rows[ category = 'KIT_DESCRIPTOR' ].
+    cl_abap_unit_assert=>assert_equals( act = ls_row-obj_name exp = 'ZAIK_UT_TOOL' ).
+    cl_abap_unit_assert=>assert_initial( ls_row-action ).
+  ENDMETHOD.
+
+  METHOD login_reaches_the_exit.
+    DATA lv_dest TYPE rfcdest.
+    DATA lt_repos TYPE string_table.
+    lcl_kit=>git_login_memory( i_dest = 'zaik_ut_dest' it_urls = VALUE #( ( `https://github.com/O/Core.git` ) ( ` https://github.com/o/demo/ ` ) ) ).
+    IMPORT destination = lv_dest repos = lt_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN'.
+    lcl_kit=>git_login_memory( i_dest = '' it_urls = VALUE #( ) ).
+    cl_abap_unit_assert=>assert_equals( act = lv_dest exp = 'ZAIK_UT_DEST' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_repos exp = VALUE string_table( ( `https://github.com/o/core` ) ( `https://github.com/o/demo` ) ) ).
+  ENDMETHOD.
+
+  METHOD no_destination_no_login.
+    DATA lt_repos TYPE string_table.
+    lcl_kit=>git_login_memory( i_dest = 'ZAIK_UT_DEST' it_urls = VALUE #( ( `https://github.com/o/core` ) ) ).
+    " a later run without a destination: the earlier one is gone
+    lcl_kit=>git_login_memory( i_dest = '' it_urls = VALUE #( ( `https://github.com/o/core` ) ) ).
+    IMPORT repos = lt_repos FROM MEMORY ID 'ZAIK_GIT_LOGIN'.
+    cl_abap_unit_assert=>assert_differs( act = sy-subrc exp = 0 ).
   ENDMETHOD.
 ENDCLASS.
 
