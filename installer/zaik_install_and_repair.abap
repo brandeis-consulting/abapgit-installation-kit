@@ -1446,6 +1446,10 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS plan_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
                                     it_issues TYPE tt_issue OPTIONAL
                           RETURNING VALUE(rt) TYPE tt_issue.
+    "! The findings of an uninstall; I_END: what is left when it has ended
+    CLASS-METHODS uninstall_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string it_repos TYPE string_table
+                                         i_end TYPE abap_bool DEFAULT abap_false
+                               RETURNING VALUE(rt) TYPE tt_issue.
     "! The repositories of a descriptor in the order they are installed
     CLASS-METHODS order_of IMPORTING i_json TYPE string RETURNING VALUE(rt) TYPE tt_repo.
     "! A run for tests: descriptor, selection and abapGit given, nothing is read from GitHub
@@ -4604,6 +4608,17 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
     lo_run->mt_issues = it_issues.
     lo_run->add_plan( ).
+    rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+
+  METHOD uninstall_of.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json it_repos = it_repos ).
+    IF i_end = abap_true.
+      lo_run->uninstall_left( ).
+    ELSE.
+      lo_run->detect_uninstall( ).
+    ENDIF.
     rt = lo_run->mt_issues.
   ENDMETHOD.
 
@@ -17560,6 +17575,153 @@ CLASS ltc_finding IMPLEMENTATION.
 
   METHOD long_finding_is_cut_at_a_word.
     cl_abap_unit_assert=>assert_equals( act = shown( `A text of more than eighty-five characters without any separator is cut at the last blank before that` ) exp = `A text of more than eighty-five characters without any separator is cut at the last …` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_uninstall DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    DATA mo_git TYPE REF TO ltd_git.
+    METHODS setup.
+    METHODS teardown.
+    METHODS json RETURNING VALUE(r) TYPE string.
+    "! the findings of an uninstall, both repositories selected unless IT_REPOS says otherwise
+    METHODS rows IMPORTING it_repos TYPE string_table OPTIONAL RETURNING VALUE(rt) TYPE lcl_kit=>tt_issue.
+    "! the objects with a step
+    METHODS steps IMPORTING it_rows TYPE lcl_kit=>tt_issue RETURNING VALUE(r) TYPE string.
+    METHODS dependent_goes_first FOR TESTING.
+    METHODS then_the_core FOR TESTING.
+    METHODS used_repository_stays FOR TESTING.
+    METHODS no_selection_deletes_nothing FOR TESTING.
+    METHODS empty_selection_stops FOR TESTING.
+    METHODS foreign_repository_stays FOR TESTING.
+    METHODS root_of_the_project_stops FOR TESTING.
+    METHODS content_package_as_root_stops FOR TESTING.
+    METHODS unknown_request_stops_real_run FOR TESTING.
+    METHODS unknown_request_in_test_run FOR TESTING.
+    METHODS nothing_installed_no_rows FOR TESTING.
+    METHODS what_is_left_is_an_error FOR TESTING.
+    METHODS foreign_is_not_left FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_uninstall IMPLEMENTATION.
+  METHOD setup.
+    " registered in abapGit, the packages are gone: the end of an uninstall
+    mo_git = NEW #( ).
+    mo_git->mt_repos = VALUE #( branch = `refs/heads/main` ( package = 'ZAIK_UT_CORE' url = `https://github.com/o/core` )
+                                                            ( package = 'ZAIK_UT_DEMO' url = `https://github.com/o/demo` ) ).
+    p_test = abap_true.
+    p_uninst = abap_true.
+    p_all = 'ZAIK_UT'.
+    p_url = `https://github.com/o/entry`.
+    CLEAR: p_branch, p_role, p_fac, p_facnac, p_trkorr, p_kitchk, p_kitupd, p_kitonl.
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_uninst, p_all, p_url, p_fac, p_trkorr.
+    p_test = abap_true.
+  ENDMETHOD.
+
+  METHOD json.
+    r = `{"schemaVersion":1,"packages":[],"repositories":[` &&
+        `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE"},` &&
+        `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD rows.
+    rt = lcl_kit=>uninstall_of( io_git = mo_git i_json = json( )
+      it_repos = COND #( WHEN it_repos IS INITIAL THEN VALUE #( ( `CORE` ) ( `DEMO` ) ) ELSE it_repos ) ).
+  ENDMETHOD.
+
+  METHOD steps.
+    r = REDUCE #( INIT t = `` FOR ls_row IN it_rows WHERE ( action IS NOT INITIAL ) NEXT t = |{ t }{ ls_row-obj_name } | ).
+  ENDMETHOD.
+
+  METHOD dependent_goes_first.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = steps( lt_rows ) exp = `ZAIK_UT_DEMO ` ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ obj_name = 'ZAIK_UT_CORE' ]-category exp = 'UNINST_WAITING' ).
+  ENDMETHOD.
+
+  METHOD then_the_core.
+    DELETE mo_git->mt_repos WHERE package = 'ZAIK_UT_DEMO'.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = steps( lt_rows ) exp = `ZAIK_UT_CORE ` ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-action ) exp = `Unregister in abapGit` ).
+  ENDMETHOD.
+
+  METHOD used_repository_stays.
+    " Demo is left out and needs Core: nothing is deleted
+    DATA(lt_rows) = rows( VALUE #( ( `CORE` ) ) ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ obj_name = 'ZAIK_UT_DEMO' ]-category exp = 'UNINST_KEPT' ).
+  ENDMETHOD.
+
+  METHOD no_selection_deletes_nothing.
+    DATA(lt_rows) = rows( VALUE #( ( `NONE` ) ) ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD empty_selection_stops.
+    DATA(lt_rows) = lcl_kit=>uninstall_of( io_git = mo_git i_json = json( ) it_repos = VALUE #( ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-category exp = 'UNINST_NONE' ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-prio exp = 0 ).
+  ENDMETHOD.
+
+  METHOD foreign_repository_stays.
+    mo_git->mt_repos[ package = 'ZAIK_UT_DEMO' ]-url = `https://github.com/other/demo`.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'REPO_FOREIGN' ]-obj_name exp = 'ZAIK_UT_DEMO' ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ category = 'REPO_FOREIGN' ]-action ).
+  ENDMETHOD.
+
+  METHOD root_of_the_project_stops.
+    p_all = 'ZAIK_UT_CORE'.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'ROOT_IN_DESC' prio = 0 ]-info ) exp = `*package of the project (repository Core)*` ).
+  ENDMETHOD.
+
+  METHOD content_package_as_root_stops.
+    p_fac = 'ZAIK_UT'.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'ROOT_IN_DESC' prio = 0 ]-info ) exp = `*P_FAC*` ).
+  ENDMETHOD.
+
+  METHOD unknown_request_stops_real_run.
+    p_trkorr = 'ZUTK999999'.
+    CLEAR p_test.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_initial( steps( lt_rows ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'NO_REQUEST' prio = 0 ] ) ) ).
+  ENDMETHOD.
+
+  METHOD unknown_request_in_test_run.
+    " the test run warns and shows the steps anyway
+    p_trkorr = 'ZUTK999999'.
+    DATA(lt_rows) = rows( ).
+    cl_abap_unit_assert=>assert_equals( act = steps( lt_rows ) exp = `ZAIK_UT_DEMO ` ).
+    cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ category = 'NO_REQUEST' prio = 2 ] ) ) ).
+  ENDMETHOD.
+
+  METHOD nothing_installed_no_rows.
+    CLEAR mo_git->mt_repos.
+    cl_abap_unit_assert=>assert_initial( rows( ) ).
+  ENDMETHOD.
+
+  METHOD what_is_left_is_an_error.
+    DATA(lt_rows) = lcl_kit=>uninstall_of( io_git = mo_git i_json = json( ) i_end = abap_true
+                                           it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'NOT_FINISHED' ]-info ) exp = `Uninstall not complete: Core, Demo still installed*` ).
+  ENDMETHOD.
+
+  METHOD foreign_is_not_left.
+    mo_git->mt_repos[ package = 'ZAIK_UT_DEMO' ]-url = `https://github.com/other/demo`.
+    DELETE mo_git->mt_repos WHERE package = 'ZAIK_UT_CORE'.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>uninstall_of( io_git = mo_git i_json = json( ) i_end = abap_true
+                                                                it_repos = VALUE #( ( `CORE` ) ( `DEMO` ) ) ) ).
   ENDMETHOD.
 ENDCLASS.
 
