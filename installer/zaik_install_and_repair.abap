@@ -1017,6 +1017,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the same files as local classes; empty = no report in the files
     CLASS-METHODS kit_check_source IMPORTING it_files  TYPE zcl_aik_descriptor=>tt_git_file
                                    RETURNING VALUE(rt) TYPE string_table.
+    "! the first object of the kit's source on GitHub that this system does not have yet; empty = none
+    CLASS-METHODS kit_new_object IMPORTING it_files TYPE zcl_aik_descriptor=>tt_git_file
+                                 RETURNING VALUE(r) TYPE string.
 
     CLASS-METHODS set_texts.
     " selection screen: defaults from the installation descriptor, fields of the mode, F1, request check
@@ -6713,12 +6716,32 @@ CLASS lcl_kit IMPLEMENTATION.
                                              IMPORTING et_files = DATA(lt_files)
                                                        e_error  = DATA(lv_error) ).
     CHECK lv_error IS INITIAL.
+    " a version with a new interface, class or table cannot be checked before it is pulled: the source
+    " uses objects this system does not have yet and would look broken - the kit could never update to it
+    CHECK kit_new_object( lt_files ) IS INITIAL.
     DATA(lt_check) = kit_check_source( lt_files ).
     CHECK lt_check IS NOT INITIAL.
     DATA(lv_prog) = CONV program( c_kit ).
     SYNTAX-CHECK FOR lt_check MESSAGE lv_msg LINE lv_line WORD lv_word PROGRAM lv_prog.
     CHECK sy-subrc = 4.
     r = |{ lv_msg } ({ condense( VALUE string( lt_check[ lv_line ] OPTIONAL ) ) })|.
+  ENDMETHOD.
+
+
+  METHOD kit_new_object.
+    LOOP AT it_files INTO DATA(ls_file) WHERE path = `/src/`.
+      FIND PCRE `^([^.]+)\.([a-z]{4})\.` IN to_lower( ls_file-filename ) SUBMATCHES DATA(lv_name) DATA(lv_type).
+      CHECK sy-subrc = 0 AND lv_type <> `devc`.
+      DATA(lv_object) = CONV trobjtype( to_upper( lv_type ) ).
+      DATA(lv_obj_name) = CONV sobj_name( to_upper( lv_name ) ).
+      SELECT SINGLE @abap_true FROM tadir
+        WHERE pgmid = 'R3TR' AND object = @lv_object AND obj_name = @lv_obj_name
+        INTO @DATA(lv_exists) ##NEEDED.
+      IF sy-subrc <> 0.
+        r = |{ lv_object } { lv_obj_name }|.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -17067,6 +17090,7 @@ CLASS ltc_kit_check_source DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURA
     METHODS classes_become_local FOR TESTING.
     METHODS other_files_are_left_out FOR TESTING.
     METHODS no_report_no_source FOR TESTING.
+    METHODS new_object_is_found FOR TESTING.
     METHODS file IMPORTING i_path   TYPE string DEFAULT `/src/`
                            i_name   TYPE string
                            i_source TYPE string
@@ -17109,5 +17133,15 @@ CLASS ltc_kit_check_source IMPLEMENTATION.
   METHOD no_report_no_source.
     cl_abap_unit_assert=>assert_initial( lcl_kit=>kit_check_source( VALUE #(
       ( file( i_name = `zcl_aik_x.clas.abap` i_source = `CLASS zcl_aik_x DEFINITION PUBLIC FINAL.` ) ) ) ) ).
+  ENDMETHOD.
+
+  METHOD new_object_is_found.
+    " SAP objects every system has; the package file is no object of its own here
+    DATA(lt_files) = VALUE zcl_aik_descriptor=>tt_git_file( ( file( i_name = `package.devc.xml` i_source = `` ) )
+                                                            ( file( i_name = `t000.tabl.xml` i_source = `` ) )
+                                                            ( file( i_path = `/installer/` i_name = `zif_aik_none.intf.abap` i_source = `` ) ) ).
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>kit_new_object( lt_files ) ).
+    APPEND file( i_name = `zif_aik_none.intf.abap` i_source = `` ) TO lt_files.
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>kit_new_object( lt_files ) exp = `INTF ZIF_AIK_NONE` ).
   ENDMETHOD.
 ENDCLASS.
