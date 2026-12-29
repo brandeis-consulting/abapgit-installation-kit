@@ -45,6 +45,13 @@ CLASS zcl_aik_run_log DEFINITION PUBLIC FINAL CREATE PUBLIC.
              result_text TYPE c LENGTH 255,
              risk     TYPE c LENGTH 8,
              duration_ms TYPE i,
+             " how the list shows the row: a run opened later looks as it did after the run
+             part     TYPE c LENGTH 1,     " P prerequisites, R run, O result and open points, D done
+             seq      TYPE i,              " place in the list, 0: not a row of its own (see PARENT_NO)
+             round    TYPE i,              " round that executed the step, 99: a click in the list
+             parent_no TYPE i,             " LINE_NO of the row that shows this one
+             short_text TYPE c LENGTH 255, " the finding as shown
+             full_text TYPE string,        " explanation and details as shown
            END OF ty_run_item,
            tt_run_item TYPE STANDARD TABLE OF ty_run_item WITH EMPTY KEY,
            "! a project installed with the kit: its last real installation and its last real run

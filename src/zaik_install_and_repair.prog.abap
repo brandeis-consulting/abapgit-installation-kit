@@ -101,6 +101,10 @@
 *&  ROOT_IN_DESC  root package is or lies below a package of the
 *&                descriptor or P_FAC / P_FACNAC: stop, in every mode
 *&  ABAPGIT_ABSENT abapGit developer version not installed
+*&  PRE_*         what is fine before the first change (abapGit, GitHub,
+*&                authorization, request)
+*& Rows of the list only, no findings: PART_* headings, RUN_ROUND one
+*& row per round, RUN_CHECKS init classes, unit tests and ATC
 *&  NO_REQUEST    real run (also uninstall) without P_TRKORR, but a package of the root
 *&                tree records changes (new packages inherit the root's
 *&                recording): stop before anything is changed
@@ -427,7 +431,11 @@
 *& OPEN/HINT/TESTED/DONE/ERROR/WARNING, KIND, CATEGORY, object, package,
 *& INFO = what is wrong and why it matters, ACTION = the repair the
 *& report offers, RESULT = result of test run or repair, DURATION_MS =
-*& run time of an executed step). Written during the run: the head at
+*& run time of an executed step). The rows are the ones of the list:
+*& PART and SEQ = place in the list (SEQ 0: only in the log, PARENT_NO =
+*& LINE_NO of the row that shows it), ROUND, SHORT_TEXT and FULL_TEXT as
+*& shown; rows of the list only (PART_*, RUN_*, rows that stand for
+*& several) have no object. Written during the run: the head at
 *& the start, the rows after every round - a run without FINISHED_AT
 *& that no longer runs stopped there (dump). Evaluated by
 *& SQL, e.g. by an AI assistant. The findings are also exported to memory ID
@@ -915,9 +923,59 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS repo_box_ref IMPORTING i_index TYPE i RETURNING VALUE(r) TYPE REF TO abap_bool.
     "! the repository check boxes as 8 characters (X checked, - not), for the run log
     CLASS-METHODS repo_flags IMPORTING it_sel TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE char8.
-    "! the list on the screen: fine rows of a category as one row, the verdict on top - the
-    "! run log keeps every row (saved before)
-    METHODS compact_list.
+    "! list row = run log row: a finding plus what the list shows of it. The findings table itself stays
+    "! the contract for callers
+    TYPES: BEGIN OF ty_row.
+             INCLUDE TYPE ty_issue.
+    TYPES:   part      TYPE c LENGTH 1,      " part of the list (C_PART_*), empty: only in the run log
+             seq       TYPE i,               " place in the list, 0: not a row of its own
+             round     TYPE i,               " round of a real run that executed the step
+             line_no   TYPE i,               " number in the run log; findings: index in MT_ISSUES
+             parent_no TYPE i,               " the row that shows this one
+             short     TYPE c LENGTH 255,    " the finding as the list shows it
+             icon      TYPE c LENGTH 4,      " from here on: derived from the fields above
+             topic     TYPE c LENGTH 16,
+             click     TYPE c LENGTH 30,
+             about     TYPE c LENGTH 40,
+             t_color   TYPE lvc_t_scol,
+           END OF ty_row,
+           tt_row TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY,
+           tt_line_no TYPE SORTED TABLE OF i WITH UNIQUE KEY table_line,
+           "! an executed step ("CATEGORY NAME"; the last execution counts): milliseconds and round
+           BEGIN OF ty_duration,
+             key      TYPE string,
+             duration TYPE i,
+             round    TYPE i,
+           END OF ty_duration,
+           tt_duration TYPE HASHED TABLE OF ty_duration WITH UNIQUE KEY key,
+           "! the run a list belongs to - for a stored run not the one on the screen
+           BEGIN OF ty_list_run,
+             test     TYPE abap_bool,
+             uninst   TYPE abap_bool,
+             root     TYPE devclass,
+             seconds  TYPE i,
+             light    TYPE c LENGTH 1,       " G/Y/R
+             warnings TYPE i,
+           END OF ty_list_run.
+    CONSTANTS: c_part_pre   TYPE c LENGTH 1 VALUE 'P',    " prerequisites
+               c_part_run   TYPE c LENGTH 1 VALUE 'R',    " what the rounds achieved
+               c_part_open  TYPE c LENGTH 1 VALUE 'O',    " result and open points
+               c_part_done  TYPE c LENGTH 1 VALUE 'D',    " done and in place
+               c_round_click TYPE i VALUE 99.             " a step run by a click in the list
+    "! The part of the list a finding belongs to
+    CLASS-METHODS list_part IMPORTING is_issue TYPE ty_issue i_test TYPE abap_bool
+                            RETURNING VALUE(r) TYPE ty_row-part.
+    "! Order within the open points: errors, open steps, what was left out, warnings, hints
+    CLASS-METHODS list_rank IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE i.
+    "! What the user can do about a finding the kit cannot repair (shown as its result); empty: nothing to add
+    CLASS-METHODS way_out IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! The rows of a list from its findings, in the order of the list
+    CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
+                                    is_run TYPE ty_list_run
+                          RETURNING VALUE(rt) TYPE tt_row.
+    "! All rows of the run log, also those another row stands for
+    CLASS-METHODS log_of IMPORTING it_issues TYPE tt_issue is_run TYPE ty_list_run
+                         RETURNING VALUE(rt) TYPE tt_row.
     "! F4 on P_GITDST: HTTP destinations to an external server (type G), GitHub first
     CLASS-METHODS f4_git_destination.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
@@ -1080,21 +1138,18 @@ CLASS lcl_kit DEFINITION FINAL.
     " result prefix of an error of an earlier round whose finding the last round no longer has
     CONSTANTS c_resolved TYPE string VALUE `Resolved in a later round - was:`.
 
-    " list row: finding plus cell colors (the findings table itself stays the contract for callers)
-    TYPES: BEGIN OF ty_row.
-             INCLUDE TYPE ty_issue.
-    TYPES:   topic   TYPE c LENGTH 16,    " readable label of the category
-             t_color TYPE lvc_t_scol,
-           END OF ty_row.
-
     DATA mt_issues   TYPE tt_issue.
     " a result read from the run log (Show result, Last real run): for reading - its steps would run
     " with the settings of the current screen, not those of that run
     DATA mv_read_only TYPE abap_bool.
-    DATA mt_rows     TYPE STANDARD TABLE OF ty_row WITH EMPTY KEY.
+    " one log: PREPARE_LIST builds all rows once, SAVE stores them, the list shows those with a place
+    DATA mt_log      TYPE tt_row.
+    DATA mt_rows     TYPE tt_row.
+    DATA ms_list     TYPE ty_list_run.
+    DATA mv_round    TYPE i.          " the round of a real run that executes steps now
+    DATA mv_clicked  TYPE abap_bool.  " a step of the list was run by a click
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
-    DATA mt_more     TYPE string_table.    " run details, one list row each
     DATA mt_pkg_created TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.  " created by this run
     CONSTANTS c_no_report TYPE string VALUE `Not reported by the app deployer - checked again in the next round`.
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
@@ -1104,8 +1159,6 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_warnings TYPE i.
     DATA mv_open     TYPE i.
     DATA mo_alv      TYPE REF TO cl_salv_table.
-    " single abapGit messages (LOG_DETAIL): saved with the run, not in the list - double-click the summary row
-    DATA mt_log_details TYPE tt_issue.
     DATA mt_repo_added TYPE string_table.    " uninstall: repositories added to the selection
     DATA mr_packages TYPE RANGE OF devclass.
     DATA mv_pool       TYPE program.
@@ -1295,12 +1348,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_kit_git   TYPE abap_bool.    " the kit source was compared with the branch head via abapGit
     DATA mv_kit_error TYPE string.
     DATA mv_started   TYPE timestampl.
-    " milliseconds per executed step ("CATEGORY NAME"; the last execution counts) for the run log
-    TYPES: BEGIN OF ty_duration,
-             key      TYPE string,
-             duration TYPE i,
-           END OF ty_duration.
-    DATA mt_durations TYPE HASHED TABLE OF ty_duration WITH UNIQUE KEY key.
+    DATA mt_durations TYPE tt_duration.    " for the run log
     DATA mv_run_id    TYPE sysuuid_x16.
     METHODS role_steps IMPORTING is_content TYPE ty_content
                                  i_uninst   TYPE abap_bool
@@ -1657,10 +1705,20 @@ CLASS lcl_kit DEFINITION FINAL.
                            i_round   TYPE i DEFAULT 0.
 
     METHODS display.
-    METHODS fill_rows.
+    "! MT_LOG (every row) and MT_ROWS (the list) from MT_ISSUES
+    METHODS prepare_list.
+    METHODS combine_rows.
+    METHODS add_headings.
+    METHODS order_rows.
+    METHODS row_look CHANGING cs_row TYPE ty_row.
+    METHODS round_text IMPORTING i_round TYPE i EXPORTING e_text TYPE string e_failed TYPE i e_details TYPE string.
+    "! a heading or a row that stands for the rows IT_LINES
+    METHODS add_parent IMPORTING is_row TYPE ty_row it_lines TYPE tt_line_no OPTIONAL.
+    METHODS list_title RETURNING VALUE(r) TYPE string.
+    "! what was fine before the first change, as rows of the part Prerequisites
+    METHODS add_prerequisites.
     METHODS on_link_click FOR EVENT link_click OF cl_salv_events_table IMPORTING row column.
     METHODS on_double_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row column.
-    METHODS move_log_details.
     METHODS build_list IMPORTING io_parent TYPE REF TO cl_gui_container OPTIONAL.
     METHODS show_detail IMPORTING i_row TYPE i.
     " a step clicked in the result: test it, confirm, run it, show the new state
@@ -1679,6 +1737,14 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS package_api_change IMPORTING i_pack TYPE devclass is_data TYPE scompkdtln is_sign TYPE scompksign
                                RETURNING VALUE(r) TYPE string.
     METHODS count_objects RETURNING VALUE(r) TYPE i.
+    TYPES: BEGIN OF ty_level,
+             step    TYPE c LENGTH 3,
+             missing TYPE string,
+           END OF ty_level,
+           tt_level TYPE HASHED TABLE OF ty_level WITH UNIQUE KEY step.
+    "! which levels (Developer, Basis, My user) the user cannot run: from the deployer's NO_AUTH rows
+    METHODS keep_levels IMPORTING it_rows TYPE tt_d_row.
+    CLASS-METHODS level_text IMPORTING i_step TYPE csequence i_text TYPE string RETURNING VALUE(r) TYPE string.
     "! object types of the given abapGit files the user may not display (S_DEVELOP 03), comma-separated
     CLASS-METHODS display_missing IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
     CLASS-METHODS file_list IMPORTING it_files TYPE string_table RETURNING VALUE(r) TYPE string.
@@ -1790,6 +1856,7 @@ CLASS lcl_kit IMPLEMENTATION.
       p_test = abap_true.
       p_safe = abap_false.
       p_full = abap_false.
+      MESSAGE `Back on "Test run" after the real run - choose the mode again for the next one` TYPE 'S'.
     ENDIF.
     " back from the result list or restarted by "Update kit", the screen keeps the URL but not the read
     " descriptor: the first PBO reads it again, as Load would - otherwise the screen looks loaded and
@@ -1865,6 +1932,9 @@ CLASS lcl_kit IMPLEMENTATION.
       t_lpbas = '... and Basis: role with the catalogs, business catalog'.
       t_lpusr = '... and My user: assign the role to the user'.
     ENDIF.
+    t_lpdev = level_text( i_step = 'DEV' i_text = CONV #( t_lpdev ) ).
+    t_lpbas = level_text( i_step = 'BAS' i_text = CONV #( t_lpbas ) ).
+    t_lpusr = level_text( i_step = 'USR' i_text = CONV #( t_lpusr ) ).
     IF gv_mode_click = abap_true.
       gv_mode_click = abap_false.
       p_lpdev = xsdbool( p_uninst = abap_false ).
@@ -2203,7 +2273,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " the run log is read dynamically everywhere in this report: a kit update may change its tables while
     " this session holds the old ones, a static access then dumps (LOAD_PROGRAM_TABLE_MISMATCH)
     DATA lt_runs TYPE STANDARD TABLE OF zcl_aik_run_log=>ty_run WITH EMPTY KEY.
-    SELECT run_id, started_at, finished_at, summary, verdict, errors, warnings, open_steps, test_run, run_mode, repo_url
+    SELECT run_id, started_at, finished_at, summary, verdict, errors, warnings, open_steps, test_run, run_mode, repo_url, root_package
       FROM (zcl_aik_run_log=>c_run_tab)
       WHERE run_id IN @lr_run
       ORDER BY started_at DESCENDING
@@ -2239,25 +2309,42 @@ CLASS lcl_kit IMPLEMENTATION.
                                                                                    WHEN 'Y' THEN c_yellow
                                                                                    ELSE c_green )
                                       ELSE c_open ).
-      APPEND VALUE #( prio = ls_item-prio status = lv_status kind = ls_item-kind category = ls_item-category
-                      object = ls_item-object obj_name = ls_item-obj_name devclass = ls_item-devclass
-                      info = clean_text( CONV #( ls_item-info ) ) action = ls_item-action
-                      result = clean_text( CONV #( ls_item-result_text ) ) risk = ls_item-risk
-                      explain = lo_list->explain( ls_item-category ) ) TO lo_list->mt_issues.
+      DATA(ls_row) = VALUE ty_row(
+        prio = ls_item-prio status = lv_status kind = ls_item-kind category = ls_item-category
+        object = ls_item-object obj_name = ls_item-obj_name devclass = ls_item-devclass
+        info = clean_text( CONV #( ls_item-info ) ) action = ls_item-action
+        result = clean_text( CONV #( ls_item-result_text ) ) risk = ls_item-risk
+        explain = COND #( WHEN ls_item-full_text IS NOT INITIAL     THEN ls_item-full_text
+                          WHEN ls_item-category = 'SUMMARY'      THEN clean_text( CONV #( ls_run-summary ) )
+                          WHEN ls_item-category = 'SUMMARY_MORE' THEN clean_text( CONV #( ls_item-info ) )
+                          ELSE lo_list->explain( ls_item-category ) )
+        part = ls_item-part seq = ls_item-seq round = ls_item-round line_no = ls_item-line_no
+        parent_no = ls_item-parent_no short = ls_item-short_text ).
+      APPEND ls_row TO lo_list->mt_log.
+      APPEND CORRESPONDING #( ls_row ) TO lo_list->mt_issues.
     ENDLOOP.
     lo_list->mv_read_only = abap_true.
-    " the run details from the row SUMMARY_MORE (the run log keeps them, cut at 255 characters)
-    READ TABLE lo_list->mt_issues INTO DATA(ls_more) WITH KEY category = 'SUMMARY_MORE'.
-    IF sy-subrc = 0.
-      SPLIT ls_more-info AT `; ` INTO TABLE lo_list->mt_more.
-      APPEND |Errors { ls_run-errors }, warnings { ls_run-warnings }, open steps { ls_run-open_steps }| TO lo_list->mt_more.
-    ENDIF.
+    lo_list->ms_list = VALUE #( test = ls_run-test_run uninst = xsdbool( ls_run-run_mode = 'UNINSTALL' ) root = ls_run-root_package
+                                light = ls_run-verdict warnings = ls_run-warnings
+                                seconds = CONV i( cl_abap_tstmp=>subtract( tstmp1 = ls_run-finished_at tstmp2 = ls_run-started_at ) ) ).
     " runs saved before 4754559 keep the old verdict text: shown without it; the title is the verdict
     " without the row counts that follow it
-    DATA(lv_sum) = clean_text( CONV #( ls_run-summary ) ).
-    lo_list->mv_verdict = lv_sum.
-    lo_list->mv_warnings = ls_run-warnings.
-    lo_list->mv_head = |{ lv_date DATE = USER } { lv_time TIME = USER } { segment( val = lv_sum sep = `. ` index = 1 ) }|.
+    lo_list->mv_verdict = clean_text( CONV #( ls_run-summary ) ).
+    lo_list->mv_head = segment( val = lo_list->mv_verdict sep = `. ` index = 1 ).
+    " the rows as the run showed them; a run of kit 0.3 or older has no places: prepared now
+    DATA(lt_shown) = lo_list->mt_log.
+    DELETE lt_shown WHERE seq = 0.
+    IF lt_shown IS INITIAL.
+      lo_list->prepare_list( ).
+    ELSE.
+      SORT lt_shown BY seq.
+      LOOP AT lt_shown INTO ls_row.
+        lo_list->row_look( CHANGING cs_row = ls_row ).
+        APPEND ls_row TO lo_list->mt_rows.
+      ENDLOOP.
+      lo_list->mv_head = VALUE #( lt_shown[ category = 'SUMMARY' ]-short DEFAULT lo_list->mv_head ).
+    ENDIF.
+    lo_list->mv_head = |{ lv_date DATE = USER } { lv_time TIME = USER } { lo_list->mv_head }|.
     lo_list->display( ).
   ENDMETHOD.
 
@@ -3253,7 +3340,7 @@ CLASS lcl_kit IMPLEMENTATION.
            i_info = |No authorization S_DEVELOP (activity 02, object type DEVC) for the root package | &&
                     |{ p_all }: { COND string( WHEN p_test = abap_true THEN `a real run would stop here`
                                             ELSE `nothing checked or changed` ) }. | &&
-                    |Ask your role administration for it| ).
+                    |Hand this over to someone who has it| ).
       IF p_test = abap_false.
         add_summary( ).
         save( ).
@@ -3271,7 +3358,7 @@ CLASS lcl_kit IMPLEMENTATION.
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
            i_info = |An uninstall needs S_TABU_DIS (activity 02, for the groups of TADIR, DD02L, DDDDLSRC in TDDAT) for its last steps - | &&
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
-                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+                                    ELSE `nothing checked or changed` ) }. Hand the uninstall over to someone who has it| ).
     ENDIF.
     " the same for the launchpad part: a real run of the deployer skips a step it lacks authorizations
     " for and runs the others - the catalog went, the app stayed (kit auth test A5, 2025). Its test run
@@ -3287,14 +3374,14 @@ CLASS lcl_kit IMPLEMENTATION.
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
            i_info = |Deleting the objects needs { lv_obj_missing } - | &&
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
-                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+                                    ELSE `nothing checked or changed` ) }. Hand the uninstall over to someone who has it| ).
     ENDIF.
     IF lv_lp_missing IS NOT INITIAL.
       add( i_prio = COND #( WHEN p_test = abap_true THEN 1 ELSE 0 ) i_kind = c_install i_category = 'NO_AUTH_DEV'
            i_object = 'DEVC' i_name = CONV #( p_all ) i_error = abap_true
            i_info = |Removing the launchpad content (app deployer): { lv_lp_missing } - | &&
                     |{ COND string( WHEN p_test = abap_true THEN `a real uninstall would stop here`
-                                    ELSE `nothing checked or changed` ) }. Ask your role administration for it| ).
+                                    ELSE `nothing checked or changed` ) }. Hand the uninstall over to someone who has it| ).
     ENDIF.
     IF p_uninst = abap_true AND p_test = abap_false
        AND ( direct_tables_allowed( ) = abap_false OR lv_lp_denied = abap_true ).
@@ -3348,6 +3435,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     WHILE lv_round < lv_rounds.
       lv_round += 1.
+      mv_round = lv_round.
       IF lv_round > 1.
         " keep what the previous round repaired or tried
         " RUN_STALE: found once before the first round, no result - it was lost with round 2
@@ -3404,6 +3492,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       lv_last_signature = lv_signature.
     ENDWHILE.
+    CLEAR mv_round.
     " a real run that stopped before the detection found nothing open (no progress, round limit) or
     " repeated the same step without lasting effect is not complete - say so instead of green
     IF mv_executed = abap_true.
@@ -3654,7 +3743,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD add_summary.
-    " last row: what happened in this run - for a human at a glance and for an AI via SQL
+    " last row: what happened in this run - for a human at a glance and for an AI via SQL. Again after a
+    " step clicked in the list: the verdict follows the click
+    DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR category CP 'PRE_*'.
+    add_prerequisites( ).
     DATA(lv_done)  = 0.
     DATA(lv_open)  = 0.
     DATA(lv_go)    = 0.
@@ -3705,7 +3797,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_restart = ls_issue-info.
       ELSEIF ls_issue-category = 'NO_AUTH'.
         lv_open += 1.
-        APPEND |{ ls_issue-info } - let a user with these authorizations run the step| TO lt_skipped.
+        APPEND |{ ls_issue-info } - hand this step over to someone who has them| TO lt_skipped.
       ELSEIF ls_issue-category = 'REPO_OLDSRC'.
         lv_open += 1.
         APPEND |sources in { ls_issue-obj_name } still differ after the pull - see REPO_OLDSRC| TO lt_skipped.
@@ -3783,7 +3875,9 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
     " test or real run unmistakable at the start of title and summary
-    mv_verdict = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN (nothing changed)` ELSE `REAL RUN` ) }| &&
+    mv_verdict = |{ COND string( WHEN p_test = abap_false THEN `REAL RUN`
+                                 WHEN mv_clicked = abap_true THEN `TEST RUN, then steps run by click`
+                                 ELSE `TEST RUN (nothing changed)` ) }| &&
                  |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
                                 THEN `not complete - the row NOT_FINISHED says why` &&
@@ -3833,7 +3927,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                 THEN |; { lv_not_compared }| ) &&
                  COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
     " the list title keeps 70 characters: test or real run and the state in short
-    mv_head = |{ COND string( WHEN p_test = abap_true THEN `TEST RUN` ELSE `REAL RUN` ) }| &&
+    mv_head = |{ COND string( WHEN p_test = abap_false THEN `REAL RUN`
+                              WHEN mv_clicked = abap_true THEN `TEST RUN + clicks` ELSE `TEST RUN` ) }| &&
               |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
               COND string( WHEN lv_unfinished = abap_true THEN `not complete`
                            WHEN lv_blocked = abap_true THEN |blocked, { lv_error } error(s)|
@@ -3879,12 +3974,6 @@ CLASS lcl_kit IMPLEMENTATION.
                                       |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
                                       COND string( WHEN p_branch IS NOT INITIAL
                                                    THEN |; branch { p_branch } where it exists| ) ).
-    mt_more = COND #( WHEN p_kitonl = abap_true THEN VALUE #( ( lv_more ) )
-                      ELSE VALUE #( ( descriptor_read( ) ) ( requests_used( ) )
-                                    ( |Repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
-                                      COND string( WHEN p_branch IS NOT INITIAL
-                                                   THEN |; branch { p_branch } where it exists| ) )
-                                    ( lv_numbers ) ) ).
     " kit housekeeping last: rows about the kit itself are no part of the project's plan
     DATA lt_kit TYPE tt_issue.
     LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
@@ -4519,6 +4608,15 @@ CLASS lcl_kit IMPLEMENTATION.
     " one text per category for human and AI alike: what the repair does, how it reaches a
     " transport landscape, its long-term effect and whether it can be undone
     r = SWITCH #( i_category
+      WHEN 'PART_PRE' OR 'PRE_ABAPGIT' OR 'PRE_GITHUB' OR 'PRE_AUTH' OR 'PRE_REQUEST'
+                            THEN `Prerequisites: checked before the first change. A red row stops the run there.`
+      WHEN 'PART_RUN'       THEN `What the run did, one row per round. A round looks for open steps and runs them; the next ` &&
+                                 `one starts from the new state, until nothing is left or a step waits for you.`
+      WHEN 'RUN_ROUND'      THEN `One round of the run with the steps it executed.`
+      WHEN 'RUN_CHECKS'     THEN `After the last round: init classes, unit tests and ATC of the installed repositories. What ` &&
+                                 `they found has its own row.`
+      WHEN 'PART_DONE'      THEN `Everything done by this run or already in place. Several rows of the same kind are one row; ` &&
+                                 `the run log ZAIK_RUN_ITEM keeps each.`
       WHEN 'PLAN_WHAT'      THEN `Plan (read only): in one line what the run installs or deletes - repositories (with ` &&
                                  `their number of objects for an uninstall), launchpad apps and catalogs, business ` &&
                                  `catalog and role with their user assignments. The rows below show each part.`
@@ -4547,8 +4645,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `directly where SAP has no API (TADIR deletion flags and ghost entries, DD02L/DDDDLSRC ` &&
                                  `language version, object tables of drafts) additionally need S_TABU_DIS (activity 02, ` &&
                                  `the tables' authorization groups: as TDDAT gives them, e.g. STRW for TADIR, &NC& for tables without group). A ` &&
-                                 `test run names the missing authorization. Nothing is changed without it; ask your ` &&
-                                 `role administration. Not checked: the kit update (local package $ZAIK) and the abapGit ` &&
+                                 `test run names the missing authorization. Nothing is changed without it: run the ` &&
+                                 `kit up to the level you have and hand this step over to someone who has it. Not checked: the kit update (local package $ZAIK) and the abapGit ` &&
                                  `user exit for private repositories (local class in $TMP).`
       WHEN 'KIT_RUNNING'    THEN `Hint only: another run of the kit holds the lock on ZAIK_INSTALL_AND_REPAIR ` &&
                                  `(SM12: table RSTABLE) - a job (SM37) or a dialog run. Two runs at once disturb each other, so this run ` &&
@@ -5031,8 +5129,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'USER_WAITING'   THEN `Hint only (app deployer, P_LPUSR): the role does not exist yet - it is created by ` &&
                                  `ROLE_UPDATE, then run again.`
       WHEN 'NO_AUTH'        THEN `App deployer: a chosen step did not run, so the run is not complete. The user running the kit lacks authorizations that SAP's APIs of ` &&
-                                 `one deployer step check (named in the row) - the step is skipped. Ask the role administration for them ` &&
-                                 `or let it run the step (with the deployer on its own or the kit).`
+                                 `one deployer step check (named in the row) - the step is skipped. Run the kit up to the ` &&
+                                 `level you have and hand this step over to someone who has it (with the deployer on its own or the kit).`
       WHEN 'CAT_MISSING'    THEN `Hint only (app deployer): the technical catalog does not exist and its option "create if ` &&
                                  `missing" is off - not created by the kit itself.`
       WHEN 'LANG_DASH'      THEN `CRITICAL: sets the ABAP language version directly in the DDIC table (no SAP API for ` &&
@@ -5997,8 +6095,48 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDTRY.
     IF lv_imported = abap_false.
       e_error = |{ c_deployer } returned no result (older version? KIT_UPDATE pulls the current one)|.
+    ELSEIF i_item IS INITIAL.
+      keep_levels( et_rows ).
     ENDIF.
     FREE MEMORY ID c_deployer.
+  ENDMETHOD.
+
+
+  METHOD keep_levels.
+    " the levels this user cannot run, as the deployer said it: the screen marks them (LEVEL_TEXT).
+    " Levels this call did not check keep what an earlier one found
+    DATA lt_levels TYPE tt_level.
+    IMPORT levels = lt_levels FROM MEMORY ID 'ZAIK_LEVELS'.
+    DELETE lt_levels WHERE step = 'DEV'.
+    IF p_lpdev = abap_false.
+      DELETE lt_levels WHERE step = 'BAS'.
+    ENDIF.
+    IF p_lpusr = abap_true.
+      DELETE lt_levels WHERE step = 'USR'.
+    ENDIF.
+    LOOP AT it_rows INTO DATA(ls_row) WHERE category = 'NO_AUTH'.
+      DATA(lv_missing) = CONV string( ls_row-info ).
+      IF lv_missing CS `: `.
+        lv_missing = substring_after( val = lv_missing sub = `: ` ).
+      ENDIF.
+      INSERT VALUE #( step = ls_row-step missing = lv_missing ) INTO TABLE lt_levels.
+    ENDLOOP.
+    EXPORT levels = lt_levels TO MEMORY ID 'ZAIK_LEVELS'.
+  ENDMETHOD.
+
+
+  METHOD level_text.
+    " a level the last test run found the user has no authorization for: marked, the missing one named
+    DATA lt_levels TYPE tt_level.
+    r = i_text.
+    IMPORT levels = lt_levels FROM MEMORY ID 'ZAIK_LEVELS'.
+    CHECK sy-subrc = 0.
+    DATA(lv_missing) = VALUE string( lt_levels[ step = i_step ]-missing OPTIONAL ).
+    CHECK lv_missing IS NOT INITIAL.
+    r = |{ segment( val = i_text sep = `:` index = 1 ) } - not with your user: { lv_missing }|.
+    IF strlen( r ) > 75.    " the comment on the screen
+      r = |{ substring( val = r len = 72 ) }...|.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -8399,7 +8537,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       " CRITICAL: runs with "Run all steps", a click on the row or S_GO REPO_INITCLASS; with "Run safe
       " steps" it waits for the go (FIX sets GO NEEDED)
-      verify_progress( |Init class { lv_name } of { ls_repo-name }| ).
+      verify_progress( |Init class { lv_name }| ).
       add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
            i_devclass = ls_repo-package i_action = 'Run init class'
            i_info = |{ ls_repo-name }: init class { lv_name } (code of the repository, runs with your user)| ).
@@ -8653,7 +8791,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_classes = lo_task->add_associated_unit_tests( lt_keys ).
         IF lv_classes > 0.
           " one long step without progress of its own: say what runs and since when
-          verify_progress( |Unit tests { is_repo-name }: running, { lv_classes } test class(es)| ).
+          verify_progress( |Unit tests "{ is_repo-name }"| ).
           lo_task->run( if_aunit_task=>c_run_mode-catch_short_dump ).
         ENDIF.
       CATCH cx_root INTO DATA(lx_unit).
@@ -8690,8 +8828,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " dialog only: the progress line with the start time - unit tests and ATC run several minutes
     " without a step of their own and looked as if they hung
     CHECK sy-batch = abap_false.
-    cl_progress_indicator=>progress_indicate( i_text               = |{ i_text } (since { sy-uzeit TIME = USER }) - | &&
-                                                                     `please wait, this can take minutes`
+    cl_progress_indicator=>progress_indicate( i_text               = |{ i_text } - since { sy-uzeit(2) }:{ sy-uzeit+2(2) }|
                                               i_output_immediately = abap_true ).
   ENDMETHOD.
 
@@ -8742,7 +8879,7 @@ CLASS lcl_kit IMPLEMENTATION.
         IF lv_variant_error IS INITIAL.
           DATA(lo_set) = lo_api->create_object_set_for_list( lt_keys ).
           lv_objects = lines( lo_set->get_object_keys( ) ).
-          verify_progress( |ATC { is_repo-name }: running, { lv_objects } object(s)| ).
+          verify_progress( |ATC "{ is_repo-name }"| ).
           DATA(lo_config) = lo_api->create_run_configuration( lo_set ).
           lo_config->set_check_variant( lo_variant ).
           lo_config->set_description( CONV #( |abapGit Installation Kit: { is_repo-name }| ) ).
@@ -9639,9 +9776,12 @@ CLASS lcl_kit IMPLEMENTATION.
                  i_info = |takeover: { lv_take_line }| ).
           ENDLOOP.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_TAKEOVER' i_object = 'DEVC' i_name = lv_name
-               i_info = |{ ls_repo-name }: { lv_count } file(s) differ from GitHub ({ lv_branch }); the pull would | &&
-                        |delete { lv_take_del }, move { lv_take_mov }, overwrite { lv_take_ovw } object(s) - all of them in the | &&
-                        |details (double-click): { file_list( lt_takeover ) }|
+               " what is lost here first, then what comes: a changed class of the pull was not named
+               i_info = |{ ls_repo-name }: the pull would | &&
+                        COND string( WHEN lv_take_del > 0 THEN |delete { lv_take_del }, | ) &&
+                        COND string( WHEN lv_take_mov > 0 THEN |move { lv_take_mov }, | ) &&
+                        |overwrite { lv_take_ovw } object(s) of this system: { file_list( lt_takeover ) }; | &&
+                        |{ lv_count } file(s) from GitHub ({ lv_branch }): { file_list( lt_files ) }|
                i_action = 'Pull and overwrite' ).
         ELSE.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_PULL' i_object = 'DEVC' i_name = lv_name
@@ -10825,7 +10965,7 @@ CLASS lcl_kit IMPLEMENTATION.
       cs_issue-result = |NO_AUTH_DEV: this step changes SAP tables directly and needs S_TABU_DIS (activity 02, | &&
                         |groups of TADIR, DD02L, DDDDLSRC in TDDAT and &NC& for tables without group) - | &&
                         |{ COND string( WHEN i_test = abap_true THEN `a real run would not run it` ELSE `not run` ) }. | &&
-                        |Ask your role administration for it|.
+                        |Hand this step over to someone who has it|.
       cs_issue-status = c_failed.
       RETURN.
     ENDIF.
@@ -10970,7 +11110,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " duration apart from TY_ISSUE: its structure is the memory export others import (contract)
     DATA(ls_duration) = VALUE ty_duration(
       key      = |{ cs_issue-category } { cs_issue-obj_name }|
-      duration = CONV i( cl_abap_tstmp=>subtract( tstmp1 = lv_step_end tstmp2 = lv_step_start ) * 1000 ) ).
+      duration = CONV i( cl_abap_tstmp=>subtract( tstmp1 = lv_step_end tstmp2 = lv_step_start ) * 1000 )
+      round    = COND #( WHEN i_test = abap_false THEN mv_round ) ).
     MODIFY TABLE mt_durations FROM ls_duration.
     IF sy-subrc <> 0.
       INSERT ls_duration INTO TABLE mt_durations.
@@ -13187,6 +13328,17 @@ CLASS lcl_kit IMPLEMENTATION.
     " findings for callers (SUBMIT ... AND RETURN, e.g. from a test) - also without run log
     " RUN_ID: this run's row in ZAIK_RUN - a caller reads its own run, not the newest one
     EXPORT issues = mt_issues run_id = mv_run_id TO MEMORY ID c_memory.
+    " the rows of the list are the rows of the run log: prepared once, here (without run log as well)
+    IF i_running = abap_false.
+      DATA lv_now TYPE timestampl.
+      GET TIME STAMP FIELD lv_now.
+      ms_list = VALUE #( test = p_test uninst = p_uninst root = p_all light = mv_light warnings = mv_warnings
+                         " a click later on does not make the run longer
+                         seconds = COND #( WHEN mv_clicked = abap_true THEN ms_list-seconds
+                                           WHEN mv_started IS NOT INITIAL
+                                           THEN CONV i( cl_abap_tstmp=>subtract( tstmp1 = lv_now tstmp2 = mv_started ) ) ) ).
+      prepare_list( ).
+    ENDIF.
 
     " run log (ZCL_AIK_RUN_LOG: tables ZAIK_RUN, ZAIK_RUN_ITEM): one row per run, one item per finding
     DATA lv_name  TYPE btcjob.
@@ -13248,27 +13400,42 @@ CLASS lcl_kit IMPLEMENTATION.
                                  " for its branch switch or pull
                                  branch      = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_branch )
                                  commit_sha  = COND #( WHEN entry_current( ) = abap_true THEN mv_desc_sha ) ).
-    " single abapGit messages already moved out of the list are saved as well (after the findings)
-    DATA(lt_all) = it_before.
-    APPEND LINES OF mt_issues TO lt_all.
-    APPEND LINES OF mt_log_details TO lt_all.
-    LOOP AT lt_all INTO DATA(ls_issue).
-      DATA(lv_line) = sy-tabix.
-      APPEND VALUE zcl_aik_run_log=>ty_run_item( run_id   = mv_run_id
-                                                 line_no  = lv_line
-                                                 prio     = ls_issue-prio
-                                                 status   = status_text( ls_issue )
-                                                 kind     = ls_issue-kind
-                                                 category = ls_issue-category
-                                                 object   = ls_issue-object
-                                                 obj_name = ls_issue-obj_name
-                                                 devclass = ls_issue-devclass
-                                                 info     = ls_issue-info
-                                                 action   = ls_issue-action
-                                                 result_text = ls_issue-result
-                                                 risk     = ls_issue-risk
-                                                 duration_ms = COND #( WHEN ls_issue-status = c_done OR ls_issue-status = c_failed
-                                                                       THEN VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-duration OPTIONAL ) ) ) TO lt_items.
+    " during the run only the findings so far; at the end every row with its place in the list
+    DATA(lt_log) = mt_log.
+    IF i_running = abap_true.
+      DATA(lt_all) = it_before.
+      APPEND LINES OF mt_issues TO lt_all.
+      CLEAR lt_log.
+      LOOP AT lt_all INTO DATA(ls_issue).
+        DATA(lv_line) = sy-tabix.
+        DATA(ls_log) = CORRESPONDING ty_row( ls_issue ).
+        ls_log-line_no = lv_line.
+        APPEND ls_log TO lt_log.
+      ENDLOOP.
+    ENDIF.
+    LOOP AT lt_log INTO ls_log.
+      APPEND VALUE zcl_aik_run_log=>ty_run_item(
+        run_id      = mv_run_id
+        line_no     = ls_log-line_no
+        prio        = ls_log-prio
+        status      = status_text( CORRESPONDING #( ls_log ) )
+        kind        = ls_log-kind
+        category    = ls_log-category
+        object      = ls_log-object
+        obj_name    = ls_log-obj_name
+        devclass    = ls_log-devclass
+        info        = ls_log-info
+        action      = ls_log-action
+        result_text = ls_log-result
+        risk        = ls_log-risk
+        duration_ms = COND #( WHEN ls_log-status = c_done OR ls_log-status = c_failed
+                              THEN VALUE #( mt_durations[ key = |{ ls_log-category } { ls_log-obj_name }| ]-duration OPTIONAL ) )
+        part        = ls_log-part
+        seq         = ls_log-seq
+        round       = ls_log-round
+        parent_no   = ls_log-parent_no
+        short_text  = ls_log-short
+        full_text   = ls_log-explain ) TO lt_items.
     ENDLOOP.
     zcl_aik_run_log=>write( is_run = ls_run it_items = lt_items ).
   ENDMETHOD.
@@ -13320,232 +13487,509 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD fill_rows.
-    " same order as MT_ISSUES (the click event addresses MT_ISSUES by row index);
-    " colors: summary by its traffic light, errors red, open steps yellow, success green
-    CLEAR mt_rows.
+  METHOD list_part.
+    " single abapGit messages are details of another row, never a row of the list
+    CHECK is_issue-category <> 'LOG_DETAIL'.
+    DATA(lv_fine) = xsdbool( is_issue-status = c_done OR is_issue-status = c_ok ).
+    IF is_issue-category = 'SUMMARY'.
+      r = c_part_open.
+    ELSEIF is_issue-category = 'SUMMARY_MORE'.
+      r = c_part_done.
+    ELSEIF is_issue-category CP 'PRE_*' OR is_issue-category = 'RUN_STALE'
+        OR ( is_issue-action IS INITIAL AND is_issue-kind <> 'Kit itself'
+             AND ( is_issue-prio = 0 OR is_issue-category CP 'ROOT_*' OR is_issue-category = 'NO_AUTH_DEV'
+                   OR is_issue-category = 'NO_REQUEST' OR is_issue-category = 'NO_ROLE_REQ'
+                   OR is_issue-category = 'GIT_DEST' OR is_issue-category = 'GIT_EXIT' OR is_issue-category = 'ABAPGIT_ABSENT'
+                   OR is_issue-category = 'LOCKED_IN_REQ' OR is_issue-category = 'TRANSPORT_MIX'
+                   OR is_issue-category = 'FAC_MISSING' OR is_issue-category = 'REPO_FOREIGN' ) ).
+      r = c_part_pre.
+    ELSEIF is_issue-category CP 'PLAN_*'.
+      " a test run: the plan is what the run would do. A real run: in place, or still missing
+      r = COND #( WHEN lv_fine = abap_true OR ( is_issue-category = 'PLAN_WHAT' AND i_test = abap_false ) THEN c_part_done
+                  WHEN i_test = abap_true THEN c_part_run
+                  ELSE c_part_open ).
+    ELSEIF ( is_issue-category = 'PULL_LOG' OR is_issue-category = 'UNINST_LOG' )
+           AND is_issue-status <> c_warn AND is_issue-status <> c_failed.
+      r = c_part_run.
+    ELSE.
+      r = COND #( WHEN lv_fine = abap_true THEN c_part_done ELSE c_part_open ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD list_rank.
+    r = COND #( WHEN is_issue-category = 'SUMMARY' THEN 0
+                WHEN is_restart( is_issue ) = abap_true THEN 2
+                WHEN is_issue-status = c_failed
+                  OR ( is_issue-prio = 0 AND is_issue-status <> c_done AND is_issue-status <> c_ok ) THEN 1
+                WHEN is_issue-status = c_open OR is_issue-status = c_tested THEN 2
+                WHEN is_issue-category = 'NO_AUTH' OR is_issue-category = 'REPO_OLDSRC' OR is_issue-category = 'REPO_DATALOSS'
+                  OR is_issue-category = 'REPO_ERROR' OR is_issue-category = 'G4BA_NOPUBL' OR is_issue-category = 'REPO_WAITING' THEN 3
+                WHEN is_issue-status = c_warn THEN 4
+                ELSE 5 ).
+  ENDMETHOD.
+
+
+  METHOD way_out.
+    r = SWITCH #( i_category
+      WHEN 'REPO_FOREIGN'  THEN `Repair cannot fix this: remove the other registration in abapGit or choose another package`
+      WHEN 'ACT_FOREIGN'   THEN `Repair cannot fix this: uninstall that product, install it again after this project`
+      WHEN 'LOCKED_IN_REQ' THEN `Repair cannot fix this: release that request (SE09), then run again`
+      WHEN 'ROOT_PARENTS'  THEN `Choose the root package they lie below`
+      WHEN 'ROOT_IN_DESC' OR 'ROOT_LOCAL' OR 'ROOT_LANG'
+                           THEN `Choose another root package, then run again`
+      WHEN 'NO_REQUEST'    THEN `Enter a workbench request, then run again`
+      WHEN 'NO_AUTH_DEV' OR 'NO_AUTH'
+                           THEN `Hand this over to someone who has the authorization`
+      WHEN 'KIT_RUNNING'   THEN `Start again when the other run has ended` ).
+  ENDMETHOD.
+
+
+  METHOD list_of.
+    DATA(lo_list) = NEW lcl_kit( ).
+    lo_list->mt_issues    = it_issues.
+    lo_list->mt_durations = it_durations.
+    lo_list->ms_list      = is_run.
+    lo_list->prepare_list( ).
+    rt = lo_list->mt_rows.
+  ENDMETHOD.
+
+
+  METHOD log_of.
+    DATA(lo_list) = NEW lcl_kit( ).
+    lo_list->mt_issues = it_issues.
+    lo_list->ms_list   = is_run.
+    lo_list->prepare_list( ).
+    rt = lo_list->mt_log.
+  ENDMETHOD.
+
+
+  METHOD prepare_list.
+    " every finding is a row of the run log; the list shows them grouped in parts. The findings
+    " themselves stay as they are: callers and the next click read them
+    CLEAR: mt_log, mt_rows.
     LOOP AT mt_issues INTO DATA(ls_issue).
-      APPEND INITIAL LINE TO mt_rows ASSIGNING FIELD-SYMBOL(<ls_row>).
-      <ls_row> = CORRESPONDING #( ls_issue ).
-      " the list shows a short finding; the full text stays in the run log and in the details
-      <ls_row>-info = short_finding( ls_issue ).
-      " a plan row that the run changes is no hint to read: no icon, the text says what happens
-      IF ls_issue-category CP 'PLAN_*' AND ls_issue-status = c_hint.
-        CLEAR <ls_row>-status.
+      DATA(lv_line) = sy-tabix.
+      DATA(ls_row) = CORRESPONDING ty_row( ls_issue ).
+      ls_row-line_no = lv_line.
+      ls_row-part    = list_part( is_issue = ls_issue i_test = ms_list-test ).
+      " what repair cannot fix names its way out in the row
+      IF ls_row-result IS INITIAL AND ls_row-status <> c_done AND ls_row-status <> c_ok.
+        ls_row-result = way_out( ls_row-category ).
       ENDIF.
-      DATA(ls_color) = VALUE lvc_s_colo( ).
-      IF ls_issue-category = 'SUMMARY'.
-        " warnings make a green result yellow; the run log verdict stays G
-        DATA(lv_sum_yellow) = xsdbool( ls_issue-status = c_yellow OR ( ls_issue-status = c_green AND mv_warnings > 0 ) ).
-        ls_color = VALUE #( col = COND #( WHEN ls_issue-status = c_red THEN col_negative
-                                          WHEN lv_sum_yellow = abap_true THEN col_total
-                                          ELSE col_positive )
-                            int = 1 ).
-        " a LED, not the traffic light: that one was unreadable on the coloured row
-        <ls_row>-status = COND #( WHEN ls_issue-status = c_red THEN '@5C@'
-                                  WHEN lv_sum_yellow = abap_true THEN '@5D@'
-                                  ELSE '@5B@' ).
-      ELSEIF is_restart( ls_issue ) = abap_true.
-        " nothing broken, start again: yellow like an open step
-        ls_color = VALUE #( col = col_total ).
-        <ls_row>-status = c_waiting.
-      ELSEIF is_error( ls_issue ) = abap_true
-          OR ( ls_issue-prio = 0 AND ls_issue-status <> c_done AND ls_issue-status <> c_ok ).
-        " a blocker is an error: red with the error icon, as counted in the summary
-        ls_color = VALUE #( col = col_negative ).
-        <ls_row>-status = c_failed.
-      ELSEIF ( ls_issue-category = 'PKG_MISSING' OR ls_issue-category = 'REPO_MISSING' OR ls_issue-category = 'REPO_WAITING' )
-             AND ls_issue-result NS 'GO NEEDED'.
-        " the plan of a fresh installation, no problem: no warning color, the plan icon
-        <ls_row>-status = c_plan.
-      ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn OR ls_issue-result CS 'GO NEEDED'.
-        ls_color = VALUE #( col = col_total ).
-        " an open step waits (yellow LED); red stays for errors - display only, the status keeps C_OPEN
-        IF ls_issue-status = c_open.
-          <ls_row>-status = c_waiting.
+      ls_row-round   = VALUE #( mt_durations[ key = |{ ls_issue-category } { ls_issue-obj_name }| ]-round OPTIONAL ).
+      ls_row-short   = COND #( WHEN ls_issue-category = 'SUMMARY' AND mv_head IS NOT INITIAL THEN mv_head
+                               ELSE short_finding( ls_issue ) ).
+      APPEND ls_row TO mt_log.
+    ENDLOOP.
+    combine_rows( ).
+    add_headings( ).
+    order_rows( ).
+  ENDMETHOD.
+
+
+  METHOD add_parent.
+    DATA(ls_row) = is_row.
+    ls_row-line_no = lines( mt_log ) + 1.
+    " prio 0 is a blocker for every reader of the run log
+    ls_row-prio = nmax( val1 = 1 val2 = ls_row-prio ).
+    LOOP AT mt_log ASSIGNING FIELD-SYMBOL(<ls_child>) WHERE parent_no = 0.
+      CHECK line_exists( it_lines[ table_line = <ls_child>-line_no ] ).
+      <ls_child>-parent_no = ls_row-line_no.
+    ENDLOOP.
+    APPEND ls_row TO mt_log.
+  ENDMETHOD.
+
+
+  METHOD combine_rows.
+    " "nothing to do" buried the few rows that matter under ~60 green ones: three or more fine rows of
+    " one category, or five or more executed steps (e.g. 28 PKG_ATTR on a fresh installation), are one
+    " row. It lists them, the run log keeps each. Rows with something to do or to read always stand alone
+    TYPES: BEGIN OF ty_group,
+             category TYPE ty_issue-category,
+             acted    TYPE abap_bool,
+             count    TYPE i,
+           END OF ty_group.
+    DATA lt_group TYPE SORTED TABLE OF ty_group WITH UNIQUE KEY category acted.
+    LOOP AT mt_log INTO DATA(ls_row) WHERE part = c_part_done AND ( status = c_ok OR status = c_done )
+                                       AND category <> 'PLAN_WHAT' AND category <> 'REPO_I18N' AND category <> 'REPO_PULL'.
+      DATA(ls_new) = VALUE ty_group( category = ls_row-category acted = xsdbool( ls_row-action IS NOT INITIAL ) ).
+      READ TABLE lt_group ASSIGNING FIELD-SYMBOL(<ls_group>) WITH TABLE KEY category = ls_new-category acted = ls_new-acted.
+      IF sy-subrc <> 0.
+        INSERT ls_new INTO TABLE lt_group ASSIGNING <ls_group>.
+      ENDIF.
+      <ls_group>-count += 1.
+    ENDLOOP.
+    LOOP AT lt_group INTO DATA(ls_group) WHERE count >= 3.
+      CHECK ls_group-acted = abap_false OR ls_group-count >= 5.
+      DATA(lt_lines) = VALUE tt_line_no( ).
+      DATA(ls_keep)  = VALUE ty_row( ).
+      DATA(lv_list)  = ``.
+      LOOP AT mt_log INTO ls_row WHERE part = c_part_done AND category = ls_group-category AND ( status = c_ok OR status = c_done ).
+        CHECK xsdbool( ls_row-action IS NOT INITIAL ) = ls_group-acted.
+        IF lt_lines IS INITIAL.
+          ls_keep = ls_row.
         ENDIF.
-      ELSEIF ls_issue-status = c_done.
-        " green only where the run created, changed or fixed something; "already there" stays neutral,
-        " so the rows that changed stand out (replaces "success is success")
-        ls_color = VALUE #( col = col_positive ).
+        INSERT ls_row-line_no INTO TABLE lt_lines.
+        IF ls_row-status = c_done.
+          ls_keep-status = c_done.    " one of them changed: the row is green
+        ENDIF.
+        lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
+                  |{ condense( CONV string( ls_row-obj_name ) ) }: | &&
+                  condense( COND string( WHEN ls_group-acted = abap_true THEN ls_row-result ELSE ls_row-info ) ).
+      ENDLOOP.
+      DATA(lv_info) = COND string(
+        WHEN ls_group-acted = abap_true
+          THEN |{ ls_group-count } done: { ls_keep-action }| &&
+               |{ COND string( WHEN ls_group-category = 'FIORI_AUTH' THEN ` (service bindings the repositories ship)` ) }|
+        WHEN ms_list-uninst = abap_true AND ls_group-category CP 'PLAN_*'
+          THEN |{ ls_group-count } | && SWITCH string( ls_group-category
+                 WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values removed`
+                 WHEN 'PLAN_REPO'    THEN `repositories: uninstalled`
+                 WHEN 'PLAN_CATALOG' THEN `catalogs: removed`
+                 WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values removed`
+                 ELSE |rows { ls_group-category }: gone| )
+        ELSE |{ ls_group-count } | && SWITCH string( ls_group-category
+                 WHEN 'APP_AUTH'     THEN `apps and job catalogs: the user has all authorizations`
+                 WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values as wanted`
+                 WHEN 'PLAN_REPO'    THEN `repositories: as wanted`
+                 WHEN 'PLAN_CATALOG' THEN `catalogs: as wanted`
+                 WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
+                 ELSE |rows { ls_group-category }: fine| ) ).
+      " no object of its own: readers of the run log look for a category with a name (LAST_DONE), they
+      " must never take this row for the step on the root package
+      CLEAR: ls_keep-object, ls_keep-obj_name, ls_keep-devclass.
+      ls_keep-info     = lv_info.
+      ls_keep-short    = lv_info.
+      ls_keep-explain  = |{ lv_list }. { explain( ls_group-category ) }|.
+      CLEAR: ls_keep-result, ls_keep-round.
+      add_parent( is_row = ls_keep it_lines = lt_lines ).
+    ENDLOOP.
+    " translations: one row with the count per repository
+    CLEAR: lt_lines, ls_keep, lv_list.
+    DATA(lv_i18n) = ``.
+    LOOP AT mt_log INTO ls_row WHERE category = 'REPO_I18N'.
+      IF lt_lines IS INITIAL.
+        ls_keep = ls_row.
       ENDIF.
-      <ls_row>-topic = topic( ls_issue-category ).
-      " the root package on almost every row says nothing: the object only where it informs
-      IF ls_issue-obj_name = p_all AND ls_issue-category NP 'ROOT_*'.
-        CLEAR <ls_row>-obj_name.
-      ENDIF.
-      IF ls_color IS NOT INITIAL.
-        <ls_row>-t_color = VALUE #( ( color = ls_color ) ).
+      INSERT ls_row-line_no INTO TABLE lt_lines.
+      FIND PCRE `^(.+?): (\d+) translation` IN ls_row-info SUBMATCHES DATA(lv_repo) DATA(lv_files).
+      lv_i18n = |{ lv_i18n }{ COND string( WHEN lv_i18n IS NOT INITIAL THEN `, ` ) }| &&
+                COND string( WHEN sy-subrc = 0 THEN |{ lv_repo } { lv_files }| ELSE condense( CONV string( ls_row-obj_name ) ) ).
+      lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }{ condense( CONV string( ls_row-info ) ) }|.
+    ENDLOOP.
+    CHECK lines( lt_lines ) > 1.
+    ls_keep-info     = |Translation files not imported by abapGit: { lv_i18n } - these texts stay as they were; maintain them in the system (SE63)|.
+    ls_keep-short    = |Translation files not imported by abapGit: { lv_i18n }|.
+    ls_keep-explain  = |{ lv_list }. { explain( 'REPO_I18N' ) }|.
+    CLEAR: ls_keep-object, ls_keep-obj_name, ls_keep-devclass.
+    add_parent( is_row = ls_keep it_lines = lt_lines ).
+  ENDMETHOD.
+
+
+  METHOD add_headings.
+    DATA lt_lines TYPE tt_line_no.
+    " 1 prerequisites: only one line when all of them are fine
+    DATA(lv_total) = 0.
+    DATA(lv_fine)  = 0.
+    DATA(lv_rest)  = 0.
+    DATA(lv_failed) = abap_false.
+    DATA(lv_list)  = ``.
+    LOOP AT mt_log INTO DATA(ls_row) WHERE part = c_part_pre AND parent_no = 0.
+      INSERT ls_row-line_no INTO TABLE lt_lines.
+      lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }{ condense( CONV string( ls_row-info ) ) }|.
+      IF ls_row-status = c_ok OR ls_row-status = c_done.
+        lv_total += 1.
+        lv_fine  += 1.
+      ELSEIF ls_row-status = c_hint AND ls_row-prio > 0.
+        lv_rest += 1.
+      ELSE.
+        lv_total += 1.
+        IF list_rank( CORRESPONDING #( ls_row ) ) = 1.
+          lv_failed = abap_true.
+        ENDIF.
       ENDIF.
     ENDLOOP.
+    IF lt_lines IS NOT INITIAL.
+      DATA(lv_text) = COND string( WHEN lv_total = 0 THEN |{ lv_rest } to read|
+                                   WHEN lv_fine = lv_total THEN |All { lv_total } fine|
+                                   ELSE |{ lv_fine } of { lv_total } fine| ).
+      add_parent( is_row   = VALUE #( kind = 'Part' category = 'PART_PRE' part = c_part_pre info = lv_text short = lv_text
+                                      status = COND #( WHEN lv_failed = abap_true THEN c_failed
+                                                       WHEN lv_fine < lv_total THEN c_warn ELSE c_ok )
+                                      explain = |{ lv_list }. { explain( 'PART_PRE' ) }| )
+                  it_lines = COND #( WHEN lv_fine = lv_total AND lv_rest = 0 THEN lt_lines ) ).
+    ENDIF.
+
+    " 2 the run: one row per round with what it achieved, then the checks
+    DATA lt_rounds TYPE SORTED TABLE OF i WITH UNIQUE KEY table_line.
+    LOOP AT mt_log INTO ls_row WHERE round > 0.
+      INSERT ls_row-round INTO TABLE lt_rounds.
+    ENDLOOP.
+    LOOP AT lt_rounds INTO DATA(lv_round).
+      round_text( EXPORTING i_round = lv_round
+                  IMPORTING e_text = lv_text e_failed = DATA(lv_errors) e_details = lv_list ).
+      add_parent( VALUE #( kind = 'Run' category = 'RUN_ROUND' part = c_part_run round = lv_round
+                           status = COND #( WHEN lv_errors > 0 THEN c_failed ELSE c_done )
+                           info = lv_text short = lv_text explain = |{ lv_list }. { explain( 'RUN_ROUND' ) }| ) ).
+    ENDLOOP.
+    DATA(lv_checks) = ``.
+    CLEAR lv_errors.
+    DATA(lv_warned) = abap_false.
+    LOOP AT VALUE string_table( ( `REPO_INITCLASS` ) ( `VERIFY_UNIT` ) ( `VERIFY_ATC` ) ) INTO DATA(lv_check).
+      DATA(lv_seen) = 0.
+      DATA(lv_open) = 0.
+      LOOP AT mt_log INTO ls_row WHERE category = lv_check AND line_no <= lines( mt_issues ).
+        lv_seen += 1.
+        IF ls_row-part = c_part_open AND ls_row-status <> c_hint.
+          lv_open += 1.
+        ENDIF.
+        IF ls_row-status = c_failed.
+          lv_errors += 1.
+        ENDIF.
+      ENDLOOP.
+      CHECK lv_seen > 0.
+      lv_warned = xsdbool( lv_warned = abap_true OR lv_open > 0 ).
+      lv_checks = |{ lv_checks }{ COND string( WHEN lv_checks IS NOT INITIAL THEN `, ` ) }| &&
+                  SWITCH string( lv_check WHEN 'REPO_INITCLASS' THEN `init classes` WHEN 'VERIFY_UNIT' THEN `unit tests` ELSE `ATC` ) &&
+                  COND string( WHEN lv_open > 0 THEN ` (see below)` ELSE ` fine` ).
+    ENDLOOP.
+    IF lv_checks IS NOT INITIAL AND ms_list-test = abap_false.
+      lv_checks = to_upper( substring( val = lv_checks len = 1 ) ) && substring( val = lv_checks off = 1 ).
+      add_parent( VALUE #( kind = 'Run' category = 'RUN_CHECKS' part = c_part_run
+                           status = COND #( WHEN lv_errors > 0 THEN c_failed WHEN lv_warned = abap_true THEN c_warn ELSE c_done )
+                           info = lv_checks short = lv_checks explain = explain( 'RUN_CHECKS' ) ) ).
+    ENDIF.
+    IF lt_rounds IS NOT INITIAL OR ms_list-test = abap_true OR lv_checks IS NOT INITIAL.
+      DELETE lt_rounds WHERE table_line = c_round_click.
+      lv_text = |{ COND string( WHEN ms_list-test = abap_true THEN `Test run, the run itself changed nothing`
+                                WHEN lines( lt_rounds ) = 1 THEN `1 round`
+                                WHEN lt_rounds IS INITIAL THEN `Nothing to do`
+                                ELSE |{ lines( lt_rounds ) } rounds| ) }| &&
+                COND string( WHEN ms_list-seconds > 0
+                             THEN |, { ms_list-seconds DIV 60 WIDTH = 2 ALIGN = RIGHT PAD = '0' }:| &&
+                                  |{ ms_list-seconds MOD 60 WIDTH = 2 ALIGN = RIGHT PAD = '0' } min| ).
+      add_parent( VALUE #( kind = 'Part' category = 'PART_RUN' part = c_part_run status = c_ok
+                           info = lv_text short = lv_text explain = explain( 'PART_RUN' ) ) ).
+    ENDIF.
+
+    " 3 the result row is the heading of the open points; what is done and in place comes last
+    lv_total = 0.
+    LOOP AT mt_log TRANSPORTING NO FIELDS WHERE part = c_part_done AND category <> 'SUMMARY_MORE' AND line_no <= lines( mt_issues ).
+      lv_total += 1.
+    ENDLOOP.
+    CHECK lv_total > 0.
+    lv_text = |{ lv_total } done or in place|.
+    add_parent( VALUE #( kind = 'Part' category = 'PART_DONE' part = c_part_done status = c_ok
+                         info = lv_text short = lv_text explain = explain( 'PART_DONE' ) ) ).
+  ENDMETHOD.
+
+
+  METHOD round_text.
+    " what one round achieved: pulled repositories by name, packages as a number, other steps by their action
+    TYPES: BEGIN OF ty_step,
+             action TYPE string,
+             count  TYPE i,
+             name   TYPE string,
+           END OF ty_step.
+    DATA lt_steps TYPE STANDARD TABLE OF ty_step WITH EMPTY KEY.
+    DATA lt_parts TYPE string_table.
+    DATA(lv_packages) = 0.
+    CLEAR: e_text, e_failed, e_details.
+    LOOP AT mt_log INTO DATA(ls_row) WHERE round = i_round AND category NP 'RUN_*' AND line_no <= lines( mt_issues ).
+      e_details = |{ e_details }{ COND string( WHEN e_details IS NOT INITIAL THEN `; ` ) }| &&
+                  |{ condense( CONV string( ls_row-action ) ) } { condense( CONV string( ls_row-obj_name ) ) }: { condense( CONV string( ls_row-result ) ) }|.
+      IF ls_row-status = c_failed.
+        e_failed += 1.
+        CONTINUE.
+      ENDIF.
+      CHECK ls_row-status = c_done.
+      CASE ls_row-category.
+        WHEN 'REPO_PULL' OR 'REPO_TAKEOVER'.
+          APPEND |"{ repo_label( CONV #( ls_row-obj_name ) ) }" pulled| TO lt_parts.
+        WHEN 'PKG_MISSING'.
+          lv_packages += 1.
+        WHEN OTHERS.
+          READ TABLE lt_steps ASSIGNING FIELD-SYMBOL(<ls_step>) WITH KEY action = CONV string( ls_row-action ).
+          IF sy-subrc <> 0.
+            APPEND VALUE #( action = ls_row-action name = condense( CONV string( ls_row-obj_name ) ) ) TO lt_steps ASSIGNING <ls_step>.
+          ENDIF.
+          <ls_step>-count += 1.
+      ENDCASE.
+    ENDLOOP.
+    IF lv_packages > 0.
+      INSERT |{ lv_packages } package{ COND string( WHEN lv_packages > 1 THEN `s` ) } created| INTO lt_parts INDEX 1.
+    ENDIF.
+    SORT lt_steps BY count DESCENDING action.
+    LOOP AT lt_steps INTO DATA(ls_step).
+      APPEND |{ ls_step-action }{ COND string( WHEN ls_step-count > 1 THEN | ({ ls_step-count })| ELSE |: { ls_step-name }| ) }| TO lt_parts.
+    ENDLOOP.
+    LOOP AT lt_parts INTO DATA(lv_part) TO 4.
+      e_text = |{ e_text }{ COND string( WHEN e_text IS NOT INITIAL THEN `, ` ) }{ lv_part }|.
+    ENDLOOP.
+    IF lines( lt_parts ) > 4.
+      e_text = |{ e_text }, { lines( lt_parts ) - 4 } more|.
+    ENDIF.
+    IF lt_parts IS INITIAL AND e_failed = 0.
+      e_text = `no step completed`.
+    ENDIF.
+    IF e_failed > 0.
+      e_text = |{ e_text }{ COND string( WHEN e_text IS NOT INITIAL THEN `, ` ) }{ e_failed } failed|.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD order_rows.
+    " prerequisites, run, result with the open points, then what is done - the place of every row is
+    " stored with it
+    TYPES: BEGIN OF ty_sort,
+             part TYPE i,
+             rank TYPE i,
+             prio TYPE i,
+             no   TYPE i,
+           END OF ty_sort.
+    DATA lt_sort TYPE STANDARD TABLE OF ty_sort WITH EMPTY KEY.
+    LOOP AT mt_log INTO DATA(ls_row) WHERE part <> space AND parent_no = 0.
+      DATA(ls_sort) = VALUE ty_sort( prio = ls_row-prio no = ls_row-line_no ).
+      ls_sort-part = SWITCH #( ls_row-part WHEN c_part_pre THEN 1 WHEN c_part_run THEN 2 WHEN c_part_open THEN 3 ELSE 4 ).
+      ls_sort-rank = COND #( WHEN ls_row-category CP 'PART_*' THEN -1
+                             WHEN ls_row-category = 'RUN_ROUND'    THEN ls_row-round
+                             WHEN ls_row-category = 'RUN_CHECKS'   THEN 50
+                             WHEN ls_row-category = 'PLAN_WHAT'    THEN 0
+                             WHEN ls_row-part = c_part_run         THEN 60
+                             WHEN ls_row-category = 'SUMMARY_MORE' THEN 99
+                             WHEN ls_row-part = c_part_done        THEN COND #( WHEN ls_row-kind = 'Kit itself' THEN 90
+                                                                                ELSE story_rank( CORRESPONDING #( ls_row ) ) )
+                             ELSE list_rank( CORRESPONDING #( ls_row ) ) ).
+      APPEND ls_sort TO lt_sort.
+    ENDLOOP.
+    SORT lt_sort BY part rank prio no.
+    LOOP AT lt_sort INTO ls_sort.
+      DATA(lv_seq) = sy-tabix.
+      READ TABLE mt_log ASSIGNING FIELD-SYMBOL(<ls_log>) INDEX ls_sort-no.    " LINE_NO is the index
+      <ls_log>-seq = lv_seq.
+      row_look( CHANGING cs_row = <ls_log> ).
+      APPEND <ls_log> TO mt_rows.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD row_look.
+    " icon, colour, topic and the step to click: always from the stored fields of the row, so a run
+    " opened later looks the same. Errors red, open steps and warnings yellow, changes green
+    DATA(ls_issue) = CORRESPONDING ty_issue( cs_row ).
+    DATA(ls_color) = VALUE lvc_s_colo( ).
+    CLEAR: cs_row-click, cs_row-t_color, cs_row-about.
+    cs_row-icon  = cs_row-status.
+    cs_row-topic = COND #( WHEN cs_row-category <> 'RUN_ROUND'    THEN topic( cs_row-category )
+                           WHEN cs_row-round = c_round_click      THEN `By click`
+                           ELSE |Round { cs_row-round }| ).
+    IF cs_row-category CP 'PART_*'.
+      ls_color = VALUE #( col = col_key int = 1 ).
+      IF cs_row-category <> 'PART_PRE'.
+        CLEAR cs_row-icon.
+      ENDIF.
+    ELSEIF cs_row-category = 'SUMMARY'.
+      " warnings make a green result yellow; the run log verdict stays G
+      DATA(lv_yellow) = xsdbool( ms_list-light = 'Y' OR ( ms_list-light = 'G' AND ms_list-warnings > 0 ) ).
+      ls_color = VALUE #( col = COND #( WHEN ms_list-light = 'R'      THEN col_negative
+                                        WHEN lv_yellow = abap_true THEN col_total
+                                        ELSE col_positive )
+                          int = 1 ).
+      " a LED, not the traffic light: that one was unreadable on the coloured row
+      cs_row-icon = COND #( WHEN ms_list-light = 'R' THEN '@5C@' WHEN lv_yellow = abap_true THEN c_waiting ELSE c_done ).
+    ELSEIF is_restart( ls_issue ) = abap_true.
+      " nothing broken, start again: yellow like an open step
+      ls_color = VALUE #( col = col_total ).
+      cs_row-icon = c_waiting.
+    ELSEIF list_rank( ls_issue ) = 1.
+      " a blocker is an error: red with the error icon, as counted in the summary
+      ls_color = VALUE #( col = col_negative ).
+      cs_row-icon = c_failed.
+    ELSEIF ( ls_issue-category = 'PKG_MISSING' OR ls_issue-category = 'REPO_MISSING' OR ls_issue-category = 'REPO_WAITING' )
+           AND ls_issue-result NS 'GO NEEDED' AND ls_issue-status <> c_done.
+      " the plan of a fresh installation, no problem: no warning color, the plan icon
+      cs_row-icon = c_plan.
+    ELSEIF ls_issue-category CP 'PLAN_*' AND ls_issue-status = c_hint.
+      " a plan row that the run changes is no hint to read: no icon, the text says what happens
+      CLEAR cs_row-icon.
+    ELSEIF ls_issue-status = c_open OR ls_issue-status = c_warn.
+      " an open step waits (yellow LED); red stays for errors
+      ls_color = VALUE #( col = col_total ).
+      IF ls_issue-status = c_open.
+        cs_row-icon = c_waiting.
+      ENDIF.
+    ELSEIF ls_issue-status = c_done.
+      " green only where the run created, changed or fixed something; "already there" stays neutral
+      ls_color = VALUE #( col = col_positive ).
+    ENDIF.
+    IF ls_color IS NOT INITIAL.
+      cs_row-t_color = VALUE #( ( color = ls_color ) ).
+    ENDIF.
+    " the action only where a click runs it: an open step, never one that is done
+    IF cs_row-part = c_part_open AND ls_issue-status <> c_done.
+      cs_row-click = ls_issue-action.
+    ENDIF.
+    " the root package on almost every row says nothing: the object only where it informs
+    IF ls_issue-obj_name <> ms_list-root OR ls_issue-category CP 'ROOT_*'.
+      cs_row-about = ls_issue-obj_name.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD list_title.
+    " a title keeps about 70 characters: the short verdict first, the kit after it when it fits
+    r = COND #( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
+    DATA(lv_kit) = | - abapGit Installation Kit { c_version }|.
+    IF strlen( r ) + strlen( lv_kit ) <= 70.
+      r = r && lv_kit.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD add_prerequisites.
+    " what is fine, so the part says what was checked; what is not has its own row (NO_REQUEST, ...)
+    CHECK p_kitonl = abap_false AND NOT line_exists( mt_issues[ category = 'KIT_RUNNING' ] ).
+    IF abapgit_installed( ) = abap_true.
+      add( i_kind = c_install i_category = 'PRE_ABAPGIT' i_object = 'CLAS' i_name = 'ZCL_ABAPGIT_REPO_SRV' i_ok = abap_true
+           i_info = `abapGit developer version installed` ).
+    ENDIF.
+    IF mv_desc_sha IS NOT INITIAL AND NOT line_exists( mt_issues[ category = 'REPO_ERROR' ] ).
+      add( i_kind = c_install i_category = 'PRE_GITHUB' i_object = 'DEVC' i_name = CONV #( p_all ) i_ok = abap_true
+           i_info = `GitHub reachable, installation descriptor read` ).
+    ENDIF.
+    IF p_all IS NOT INITIAL AND NOT line_exists( mt_issues[ category = 'NO_AUTH_DEV' ] ) AND developer_allowed( ) = abap_true.
+      add( i_kind = c_install i_category = 'PRE_AUTH' i_object = 'DEVC' i_name = CONV #( p_all ) i_ok = abap_true
+           i_info = |You may develop in { p_all }| ).
+    ENDIF.
+    IF p_trkorr IS NOT INITIAL AND NOT line_exists( mt_issues[ category = 'NO_REQUEST' ] ).
+      SELECT SINGLE @abap_true FROM e070 WHERE trkorr = @p_trkorr AND ( trstatus = 'D' OR trstatus = 'L' ) INTO @DATA(lv_open).
+      IF lv_open = abap_true.
+        add( i_kind = c_install i_category = 'PRE_REQUEST' i_object = 'TRKO' i_name = CONV #( p_trkorr ) i_ok = abap_true
+             i_info = |Request { p_trkorr } open| ).
+      ENDIF.
+    ENDIF.
   ENDMETHOD.
 
 
   METHOD display.
     " the result list may stay open for long: other runs may start meanwhile (a click locks again)
     unlock_run( ).
-    move_log_details( ).
-    compact_list( ).
-    fill_rows( ).
+    IF mt_rows IS INITIAL.
+      prepare_list( ).
+    ENDIF.
     IF sy-batch = abap_true.
       build_list( ).    " background: the list alone (spool)
       RETURN.
     ENDIF.
     " dialog: the list above, the details of the chosen row below (screen 2000, see LIST_OUTPUT)
     go_list = me.
-    " the window title keeps about 70 characters: the short verdict first, the kit after it when it fits
-    t_list = COND #( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
-    IF strlen( t_list ) + strlen( |abapGit Installation Kit { c_version } - | ) <= 70.
-      t_list = |abapGit Installation Kit { c_version } - { t_list }|.
-    ENDIF.
+    t_list = list_title( ).
     CALL SELECTION-SCREEN 2000.
     IF mo_dock IS BOUND.
       mo_dock->free( EXCEPTIONS OTHERS = 1 ).
     ENDIF.
     CLEAR: mo_dock, mo_html, mo_alv, go_list.
-  ENDMETHOD.
-
-
-  METHOD compact_list.
-    " "nothing to do" buried the few rows that matter under ~60 green ones. Three or
-    " more fine rows of one category (no step) become one row; its details list them all. Rows with
-    " something to do or to read are always shown
-    TYPES: BEGIN OF ty_count,
-             category TYPE ty_issue-category,
-             count    TYPE i,
-           END OF ty_count.
-    DATA lt_count TYPE SORTED TABLE OF ty_count WITH UNIQUE KEY category.
-    LOOP AT mt_issues INTO DATA(ls_issue) WHERE ( status = c_ok OR status = c_done ) AND action IS INITIAL
-                                            AND category NP 'SUMMARY*' AND category <> 'PLAN_WHAT'.
-      READ TABLE lt_count ASSIGNING FIELD-SYMBOL(<ls_count>) WITH TABLE KEY category = ls_issue-category.
-      IF sy-subrc <> 0.
-        INSERT VALUE #( category = ls_issue-category ) INTO TABLE lt_count ASSIGNING <ls_count>.
-      ENDIF.
-      <ls_count>-count += 1.
-    ENDLOOP.
-    LOOP AT lt_count INTO DATA(ls_count) WHERE count >= 3.
-      DATA(lv_first) = 0.
-      DATA(lv_list) = ``.
-      DATA(ls_keep) = VALUE ty_issue( ).
-      LOOP AT mt_issues INTO ls_issue WHERE category = ls_count-category AND ( status = c_ok OR status = c_done )
-                                        AND action IS INITIAL.
-        IF lv_first = 0.
-          lv_first = sy-tabix.
-          ls_keep = ls_issue.
-        ENDIF.
-        IF ls_issue-status = c_done.
-          ls_keep-status = c_done.    " one of them changed: the row is green
-        ENDIF.
-        lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
-                  |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-info ) ) }|.
-      ENDLOOP.
-      DELETE mt_issues WHERE category = ls_count-category AND ( status = c_ok OR status = c_done ) AND action IS INITIAL.
-      ls_keep-obj_name = p_all.
-      ls_keep-object   = 'DEVC'.
-      CLEAR ls_keep-result.
-      ls_keep-info = |{ ls_count-count } { COND string( WHEN p_uninst = abap_true AND ls_count-category CP 'PLAN_*'
-                       THEN SWITCH string( ls_count-category
-                              WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values removed`
-                              WHEN 'PLAN_REPO'    THEN `repositories: uninstalled`
-                              WHEN 'PLAN_CATALOG' THEN `catalogs: removed`
-                              WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values removed`
-                              ELSE |rows { ls_count-category }: gone| )
-                       ELSE SWITCH string( ls_count-category
-                       WHEN 'APP_AUTH'     THEN `apps and job catalogs: the user has all authorizations`
-                       WHEN 'PLAN_APP'     THEN `apps: launchpad app and SU24 values as wanted`
-                       WHEN 'PLAN_REPO'    THEN `repositories: as wanted`
-                       WHEN 'PLAN_CATALOG' THEN `catalogs: as wanted`
-                       WHEN 'PLAN_JOB'     THEN `job catalogs: SU24 values as wanted`
-                       ELSE |rows { ls_count-category }: fine| ) ) }|.
-      ls_keep-explain = |{ lv_list }. { explain( ls_count-category ) }|.
-      INSERT ls_keep INTO mt_issues INDEX lv_first.
-    ENDLOOP.
-    " steps of a real run that are done: five or more of one category become one row (e.g. 28
-    " PKG_ATTR, 20 SU24_MISSING, 13 FIORI_AUTH rows on a fresh installation); details list them all
-    CLEAR lt_count.
-    LOOP AT mt_issues INTO ls_issue WHERE status = c_done AND action IS NOT INITIAL AND category <> 'REPO_PULL'.
-      READ TABLE lt_count ASSIGNING <ls_count> WITH TABLE KEY category = ls_issue-category.
-      IF sy-subrc <> 0.
-        INSERT VALUE #( category = ls_issue-category ) INTO TABLE lt_count ASSIGNING <ls_count>.
-      ENDIF.
-      <ls_count>-count += 1.
-    ENDLOOP.
-    LOOP AT lt_count INTO ls_count WHERE count >= 5.
-      CLEAR: lv_first, lv_list, ls_keep.
-      LOOP AT mt_issues INTO ls_issue WHERE category = ls_count-category AND status = c_done AND action IS NOT INITIAL.
-        IF lv_first = 0.
-          lv_first = sy-tabix.
-          ls_keep = ls_issue.
-        ENDIF.
-        lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }| &&
-                  |{ condense( CONV string( ls_issue-obj_name ) ) }: { condense( CONV string( ls_issue-result ) ) }|.
-      ENDLOOP.
-      DELETE mt_issues WHERE category = ls_count-category AND status = c_done AND action IS NOT INITIAL.
-      ls_keep-obj_name = p_all.
-      ls_keep-object   = 'DEVC'.
-      ls_keep-info     = |{ ls_count-count } done: { topic( ls_count-category ) } - { ls_keep-action }| &&
-                         |{ COND string( WHEN ls_count-category = 'FIORI_AUTH' THEN ` (service bindings the repositories ship)` ) }|.
-      ls_keep-result   = |{ ls_count-count } object(s), details: double click|.
-      ls_keep-explain  = |{ lv_list }. { explain( ls_count-category ) }|.
-      INSERT ls_keep INTO mt_issues INDEX lv_first.
-    ENDLOOP.
-    " translations: one row with the count per repository
-    DATA(lv_i18n) = ``.
-    DATA(lv_i18n_rows) = 0.
-    DATA(lv_i18n_all) = ``.
-    DATA(ls_i18n) = VALUE ty_issue( ).
-    LOOP AT mt_issues INTO ls_issue WHERE category = 'REPO_I18N'.
-      lv_i18n_rows += 1.
-      IF lv_i18n_rows = 1.
-        ls_i18n = ls_issue.
-      ENDIF.
-      FIND PCRE `^(.+?): (\d+) translation` IN ls_issue-info SUBMATCHES DATA(lv_repo) DATA(lv_files).
-      lv_i18n = |{ lv_i18n }{ COND string( WHEN lv_i18n IS NOT INITIAL THEN `, ` ) }| &&
-                COND string( WHEN sy-subrc = 0 THEN |{ lv_repo } { lv_files }| ELSE condense( CONV string( ls_issue-obj_name ) ) ).
-      lv_i18n_all = |{ lv_i18n_all }{ COND string( WHEN lv_i18n_all IS NOT INITIAL THEN `; ` ) }| &&
-                    condense( CONV string( ls_issue-info ) ).
-    ENDLOOP.
-    IF lv_i18n_rows > 1.
-      DELETE mt_issues WHERE category = 'REPO_I18N'.
-      ls_i18n-info = |Translation files not imported by abapGit: { lv_i18n } - these texts stay as they were; maintain them in the system (SE63)|.
-      ls_i18n-obj_name = p_all.
-      ls_i18n-explain = |{ lv_i18n_all }. { explain( 'REPO_I18N' ) }|.
-      APPEND ls_i18n TO mt_issues.
-    ENDIF.
-    " run details: one short row each instead of one cut line
-    READ TABLE mt_issues INTO DATA(ls_more) WITH KEY category = 'SUMMARY_MORE'.
-    IF sy-subrc = 0 AND mt_more IS NOT INITIAL.
-      DELETE mt_issues WHERE category = 'SUMMARY_MORE'.
-      LOOP AT mt_more INTO DATA(lv_part) WHERE table_line IS NOT INITIAL.
-        ls_more-info = COND #( WHEN strlen( lv_part ) > 255 THEN |{ substring( val = lv_part len = 252 ) }...|
-                               ELSE lv_part ).
-        ls_more-explain = lv_part.
-        APPEND ls_more TO mt_issues.
-      ENDLOOP.
-    ENDIF.
-    " order as a story: the verdict; what needs attention (errors, warnings, open
-    " steps, steps of the plan) by prio; then what is in place - repositories, apps, job catalogs,
-    " catalog, authorizations, launchpad -, what was verified (unit tests, ATC), translations; the
-    " kit's own rows; the run details last
-    DATA(lt_top)  = VALUE tt_issue( FOR ls_t IN mt_issues WHERE ( category = 'SUMMARY' ) ( ls_t ) ).
-    DATA(lt_kit)  = VALUE tt_issue( FOR ls_k IN mt_issues WHERE ( kind = 'Kit itself' ) ( ls_k ) ).
-    DATA(lt_last) = VALUE tt_issue( FOR ls_l IN mt_issues WHERE ( category = 'SUMMARY_MORE' ) ( ls_l ) ).
-    DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR kind = 'Kit itself'.
-    TYPES: BEGIN OF ty_sort,
-             rank  TYPE i,
-             prio  TYPE i,
-             no    TYPE i,
-             issue TYPE ty_issue,
-           END OF ty_sort.
-    DATA lt_sort TYPE STANDARD TABLE OF ty_sort WITH EMPTY KEY.
-    LOOP AT mt_issues INTO ls_issue.
-      APPEND VALUE #( rank = story_rank( ls_issue ) prio = ls_issue-prio no = sy-tabix issue = ls_issue ) TO lt_sort.
-    ENDLOOP.
-    SORT lt_sort BY rank prio no.
-    mt_issues = VALUE #( FOR ls_s IN lt_sort ( ls_s-issue ) ).
-    INSERT LINES OF lt_top INTO mt_issues INDEX 1.
-    APPEND LINES OF lt_kit TO mt_issues.
-    APPEND LINES OF lt_last TO mt_issues.
   ENDMETHOD.
 
 
@@ -13589,6 +14033,14 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'SUMMARY'      THEN `Result`
           WHEN 'SUMMARY_MORE' THEN `Run details`
           WHEN 'RUN_STALE'    THEN `Previous run`
+          WHEN 'PART_PRE'     THEN `Prerequisites`
+          WHEN 'PART_RUN'     THEN `Run`
+          WHEN 'PART_DONE'    THEN `In place`
+          WHEN 'RUN_CHECKS'   THEN `Checks`
+          WHEN 'PRE_ABAPGIT'  THEN `abapGit`
+          WHEN 'PRE_GITHUB'   THEN `GitHub`
+          WHEN 'PRE_AUTH'     THEN `Authorizations`
+          WHEN 'PRE_REQUEST'  THEN `Transport`
           WHEN 'PLAN_WHAT'    THEN `Plan`
           WHEN 'PLAN_APP'     THEN `Apps`
           WHEN 'PLAN_JOB' OR 'UNINST_JOB' OR 'UNINST_JOB_RUN' THEN `Job catalogs`
@@ -13632,15 +14084,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDTRY.
 
     mo_alv->get_functions( )->set_all( abap_true ).
-    " the verdict first: all fine (green), steps open (yellow) or errors (red) - details in the summary row
-    " the title keeps 70 characters (LVC_TITLE): the short verdict first, the kit after it when it
-    " fits - the full verdict is the summary row
-    DATA(lv_title) = COND string( WHEN mv_head IS NOT INITIAL THEN mv_head ELSE mv_verdict ).
-    DATA(lv_kit) = | - abapGit Installation Kit { c_version } { c_stage }|.
-    IF strlen( lv_title ) + strlen( lv_kit ) <= 70.
-      lv_title = lv_title && lv_kit.
-    ENDIF.
-    mo_alv->get_display_settings( )->set_list_header( CONV #( lv_title ) ).
+    mo_alv->get_display_settings( )->set_list_header( CONV #( list_title( ) ) ).
     mo_alv->get_display_settings( )->set_striped_pattern( abap_true ).
 
     DATA(lo_columns) = mo_alv->get_columns( ).
@@ -13650,7 +14094,7 @@ CLASS lcl_kit IMPLEMENTATION.
       CATCH cx_salv_data_error.
     ENDTRY.
     TRY.
-        DATA(lo_status) = CAST cl_salv_column_table( lo_columns->get_column( 'STATUS' ) ).
+        DATA(lo_status) = CAST cl_salv_column_table( lo_columns->get_column( 'ICON' ) ).
         lo_status->set_icon( abap_true ).
         lo_status->set_long_text( 'Status' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'PRIO' ) )->set_long_text( 'Prio' ).
@@ -13661,9 +14105,24 @@ CLASS lcl_kit IMPLEMENTATION.
         lo_topic->set_long_text( 'Topic' ).
         lo_topic->set_medium_text( 'Topic' ).
         lo_topic->set_short_text( 'Topic' ).
-        lo_columns->set_column_position( columnname = 'TOPIC' position = 2 ).
-        DATA(lo_info) = CAST cl_salv_column_table( lo_columns->get_column( 'INFO' ) ).
+        DATA(lv_position) = 0.
+        LOOP AT VALUE string_table( ( `ICON` ) ( `TOPIC` ) ( `SHORT` ) ( `CLICK` ) ( `RESULT` ) ( `ABOUT` ) ) INTO DATA(lv_column).
+          lv_position += 1.
+          lo_columns->set_column_position( columnname = CONV #( lv_column ) position = lv_position ).
+        ENDLOOP.
+        DATA(lo_about) = CAST cl_salv_column_table( lo_columns->get_column( 'ABOUT' ) ).
+        lo_about->set_long_text( 'Object' ).
+        lo_about->set_medium_text( 'Object' ).
+        lo_about->set_short_text( 'Object' ).
+        " technical fields of the run log row: never in the list
+        LOOP AT VALUE string_table( ( `STATUS` ) ( `PART` ) ( `SEQ` ) ( `LINE_NO` ) ( `PARENT_NO` ) ( `ROUND` ) ) INTO lv_column.
+          lo_columns->get_column( CONV #( lv_column ) )->set_technical( abap_true ).
+        ENDLOOP.
+        CAST cl_salv_column_table( lo_columns->get_column( 'INFO' ) )->set_long_text( 'Full finding' ).
+        DATA(lo_info) = CAST cl_salv_column_table( lo_columns->get_column( 'SHORT' ) ).
         lo_info->set_long_text( 'Finding' ).
+        lo_info->set_medium_text( 'Finding' ).
+        lo_info->set_short_text( 'Finding' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RESULT' ) )->set_long_text( 'Result' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'RISK' ) )->set_long_text( 'Risk' ).
         CAST cl_salv_column_table( lo_columns->get_column( 'EXPLAIN' ) )->set_long_text( 'Explanation (effect, transport)' ).
@@ -13676,12 +14135,12 @@ CLASS lcl_kit IMPLEMENTATION.
           " the readable topic instead of the technical category; the Action and Result
           " columns go when no row has one
           DATA(lt_hide) = VALUE string_table( ( `PRIO` ) ( `KIND` ) ( `OBJECT` ) ( `DEVCLASS` ) ( `RISK` ) ( `EXPLAIN` )
-                                              ( `CATEGORY` ) ).
-          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL.
+                                              ( `CATEGORY` ) ( `INFO` ) ( `ACTION` ) ( `OBJ_NAME` ) ).
+          LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE click IS NOT INITIAL.
             EXIT.
           ENDLOOP.
           IF sy-subrc <> 0.
-            APPEND `ACTION` TO lt_hide.
+            APPEND `CLICK` TO lt_hide.
           ENDIF.
           LOOP AT mt_rows TRANSPORTING NO FIELDS WHERE result IS NOT INITIAL.
             EXIT.
@@ -13689,17 +14148,27 @@ CLASS lcl_kit IMPLEMENTATION.
           IF sy-subrc <> 0.
             APPEND `RESULT` TO lt_hide.
           ENDIF.
-          LOOP AT lt_hide INTO DATA(lv_hide).
-            lo_columns->get_column( CONV #( lv_hide ) )->set_visible( abap_false ).
-          ENDLOOP.
+        ELSE.
+          " a spool has no details: the full columns, not their short forms
+          lt_hide = VALUE #( ( `SHORT` ) ( `CLICK` ) ( `ABOUT` ) ).
         ENDIF.
-        DATA(lo_action) = CAST cl_salv_column_table( lo_columns->get_column( 'ACTION' ) ).
-        lo_action->set_long_text( 'Action (click)' ).
-        lo_action->set_cell_type( if_salv_c_cell_type=>hotspot ).
+        LOOP AT lt_hide INTO DATA(lv_hide).
+          lo_columns->get_column( CONV #( lv_hide ) )->set_visible( abap_false ).
+        ENDLOOP.
+        CAST cl_salv_column_table( lo_columns->get_column( 'ACTION' ) )->set_long_text( 'Step' ).
+        DATA(lo_action) = CAST cl_salv_column_table( lo_columns->get_column( 'CLICK' ) ).
+        " a stored run is for reading: it names the open steps, but none can be clicked
+        DATA(lv_action) = COND string( WHEN mv_read_only = abap_true THEN `Open step` ELSE `Action (click)` ).
+        lo_action->set_long_text( CONV #( lv_action ) ).
+        lo_action->set_medium_text( CONV #( lv_action ) ).
+        lo_action->set_short_text( COND #( WHEN mv_read_only = abap_true THEN `Step` ELSE `Action` ) ).
+        IF mv_read_only = abap_false.
+          lo_action->set_cell_type( if_salv_c_cell_type=>hotspot ).
+        ENDIF.
       CATCH cx_salv_not_found.
     ENDTRY.
 
-    " no ALV sort: COMPACT_LIST orders the rows - a sort by prio, kind and category pushed the summary
+    " no ALV sort: ORDER_ROWS orders the rows - a sort by prio, kind and category pushed the summary
     " down and the kit's rows up
     SET HANDLER on_link_click FOR mo_alv->get_event( ).
     SET HANDLER on_double_click FOR mo_alv->get_event( ).
@@ -13725,7 +14194,7 @@ CLASS lcl_kit IMPLEMENTATION.
     lo_split->set_row_height( EXPORTING id = 1 height = 60 EXCEPTIONS OTHERS = 1 ).
     go_list->build_list( lo_split->get_container( row = 1 column = 1 ) ).
     go_list->mo_html = NEW #( parent = lo_split->get_container( row = 2 column = 1 ) ).
-    go_list->show_detail( line_index( go_list->mt_issues[ category = 'SUMMARY' ] ) ).
+    go_list->show_detail( line_index( go_list->mt_rows[ category = 'SUMMARY' ] ) ).
   ENDMETHOD.
 
 
@@ -13745,18 +14214,18 @@ CLASS lcl_kit IMPLEMENTATION.
     IF mo_html IS NOT BOUND.
       RETURN.
     ENDIF.
-    IF i_row < 1 OR i_row > lines( mt_issues ).
+    IF i_row < 1 OR i_row > lines( mt_rows ).
       lv_body = |<p>Click a row of the list to see its details here.</p>|.
     ELSE.
-      DATA(ls_issue) = mt_issues[ i_row ].
-      DATA(lv_state) = SWITCH string( ls_issue-status
+      DATA(ls_issue) = mt_rows[ i_row ].
+      DATA(lv_state) = COND string( WHEN ls_issue-category CP 'PART_*' THEN `Part of the list` ELSE SWITCH #( ls_issue-status
                          WHEN c_done OR c_ok THEN `Success`
-                         WHEN c_open        THEN `Open - click the action to run this step`
+                         WHEN c_open        THEN COND #( WHEN mv_read_only = abap_true THEN `Open` ELSE `Open - click the action to run this step` )
                          WHEN c_tested      THEN `Test run - this step would run`
                          WHEN c_failed      THEN `Error`
                          WHEN c_warn        THEN `Warning`
                          WHEN c_hint        THEN `Information`
-                         ELSE                    `Summary of the run` ).
+                         ELSE                    `Summary of the run` ) ).
       DATA(lv_messages) = ``.
       " details of a summary row: abapGit messages (PULL_LOG, UNINST_LOG) or the files that still
       " differ after a pull (REPO_DIFFSTAYS) or the objects a pull would replace (REPO_TAKEOVER) - told
@@ -13764,7 +14233,7 @@ CLASS lcl_kit IMPLEMENTATION.
       IF ls_issue-category = 'PULL_LOG' OR ls_issue-category = 'UNINST_LOG' OR ls_issue-category = 'REPO_DIFFSTAYS'
          OR ls_issue-category = 'REPO_TAKEOVER' OR ls_issue-category = 'REPO_OLDSRC' OR ls_issue-category = 'REPO_LOCAL'
          OR ls_issue-category = 'REPO_DATALOSS'.
-        LOOP AT mt_log_details INTO DATA(ls_detail) WHERE obj_name = ls_issue-obj_name.
+        LOOP AT mt_log INTO DATA(ls_detail) WHERE category = 'LOG_DETAIL' AND obj_name = ls_issue-obj_name.
           CHECK xsdbool( ls_detail-info CP 'differs after the pull*' )
               = xsdbool( ls_issue-category = 'REPO_DIFFSTAYS' ).
           CHECK xsdbool( ls_detail-info CP 'takeover: *' ) = xsdbool( ls_issue-category = 'REPO_TAKEOVER' ).
@@ -13774,7 +14243,7 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
         ENDLOOP.
       ENDIF.
-      lv_body = |<h3>{ escape( val = |{ ls_issue-category } - { ls_issue-obj_name }| format = cl_abap_format=>e_html_text ) }</h3>| &&
+      lv_body = |<h3>{ escape( val = |{ ls_issue-topic }: { ls_issue-category } { ls_issue-obj_name }| format = cl_abap_format=>e_html_text ) }</h3>| &&
                 |<p style="font-size:11pt"><b>{ escape( val = CONV string( ls_issue-info ) format = cl_abap_format=>e_html_text ) }</b></p>| &&
                 |<table cellpadding="3">| &&
                 |<tr><td valign="top"><b>Status</b></td><td>{ lv_state }</td></tr>| &&
@@ -13785,13 +14254,13 @@ CLASS lcl_kit IMPLEMENTATION.
                   THEN |<tr><td valign="top"><b>Result</b></td><td>{ escape( val = CONV string( ls_issue-result ) format = cl_abap_format=>e_html_text ) }</td></tr>| ) &&
                 COND string( WHEN ls_issue-explain IS NOT INITIAL
                   THEN |<tr><td valign="top"><b>What it does</b></td><td>{ escape( val = ls_issue-explain format = cl_abap_format=>e_html_text ) }</td></tr>| ) &&
-                " the summary: the run details in full (they are no rows of the tree)
-                COND string( WHEN ls_issue-category = 'SUMMARY' AND mt_more IS NOT INITIAL
+                " the summary: the run details in full
+                COND string( WHEN ls_issue-category = 'SUMMARY' AND line_exists( mt_log[ category = 'SUMMARY_MORE' ] )
                   THEN |<tr><td valign="top"><b>Run details</b></td><td><ul>| &&
-                       REDUCE string( INIT h = `` FOR lv_more IN mt_more WHERE ( table_line IS NOT INITIAL )
-                                      NEXT h = |{ h }<li>{ escape( val = lv_more format = cl_abap_format=>e_html_text ) }</li>| ) &&
+                       REDUCE string( INIT h = `` FOR ls_more IN mt_log WHERE ( category = 'SUMMARY_MORE' )
+                                      NEXT h = |{ h }<li>{ escape( val = ls_more-explain format = cl_abap_format=>e_html_text ) }</li>| ) &&
                        |</ul></td></tr>| ) &&
-                |<tr><td valign="top"><b>Object</b></td><td>{ ls_issue-object } { escape( val = CONV string( ls_issue-obj_name ) format = cl_abap_format=>e_html_text ) }| &&
+                |<tr><td valign="top"><b>Object</b></td><td>{ COND #( WHEN ls_issue-obj_name IS INITIAL THEN `-` ELSE ls_issue-object ) } { escape( val = CONV string( ls_issue-obj_name ) format = cl_abap_format=>e_html_text ) }| &&
                 COND string( WHEN ls_issue-devclass IS NOT INITIAL THEN |, package { ls_issue-devclass }| ) &&
                 COND string( WHEN ls_issue-kind IS NOT INITIAL THEN |, area { ls_issue-kind }| ) &&
                 |, priority { ls_issue-prio }</td></tr>| &&
@@ -14078,16 +14547,6 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD move_log_details.
-    " single abapGit messages leave the list (saved with the run, shown by a double-click on the
-    " summary row); the list addresses MT_ISSUES by row index, so this runs before FILL_ROWS
-    LOOP AT mt_issues INTO DATA(ls_detail) WHERE category = 'LOG_DETAIL'.
-      APPEND ls_detail TO mt_log_details.
-    ENDLOOP.
-    DELETE mt_issues WHERE category = 'LOG_DETAIL'.
-  ENDMETHOD.
-
-
   METHOD on_double_click.
     " any row: its details in the lower part (with the abapGit messages of a summary row)
     show_detail( row ).
@@ -14096,7 +14555,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD on_link_click.
     " category or finding: show the details; action: run the step
-    IF column <> 'ACTION'.
+    IF column <> 'CLICK'.
       show_detail( row ).
       RETURN.
     ENDIF.
@@ -14111,7 +14570,12 @@ CLASS lcl_kit IMPLEMENTATION.
               TYPE 'I'.
       RETURN.
     ENDIF.
-    ASSIGN mt_issues[ i_row ] TO FIELD-SYMBOL(<issue>).
+    " a row of the list that stands for one finding: its number is the index of the finding
+    DATA(ls_row) = VALUE ty_row( mt_rows[ i_row ] OPTIONAL ).
+    IF ls_row-click IS INITIAL.
+      RETURN.
+    ENDIF.
+    ASSIGN mt_issues[ ls_row-line_no ] TO FIELD-SYMBOL(<issue>).
     IF sy-subrc <> 0 OR <issue>-action IS INITIAL OR <issue>-status = c_done.
       RETURN.
     ENDIF.
@@ -14186,21 +14650,28 @@ CLASS lcl_kit IMPLEMENTATION.
     IF may_execute( <issue>-category ) = abap_false.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = <issue>-category ) TO mr_go.
     ENDIF.
+    mv_round = c_round_click.
+    mv_clicked = abap_true.
     fix( EXPORTING i_test = abap_false CHANGING cs_issue = <issue> ).
+    CLEAR mv_round.
     COMMIT WORK.
     " a launchpad step clicked alone: its caches cleared now, as at the end of a run
     IF <issue>-status = c_done AND clears_lp_cache( <issue>-category ) = abap_true.
       lp_cache_once( i_click = abap_true ).
     ENDIF.
-    " messages of this step: out of the list like the others (appended, so row indexes stay valid)
-    move_log_details( ).
+    " verdict, title, list and run log follow the click
+    add_summary( ).
     save( ).
     unlock_run( ).
-    fill_rows( ).
+    t_list = list_title( ).
     IF mo_alv IS BOUND.
+      mo_alv->get_display_settings( )->set_list_header( CONV #( list_title( ) ) ).
       mo_alv->refresh( ).
     ENDIF.
-    show_detail( i_row ).
+    " the row may have moved; a done step can be part of a row that stands for several
+    DATA(lv_at) = line_index( mt_rows[ category = ls_row-category obj_name = ls_row-obj_name ] ).
+    show_detail( COND #( WHEN lv_at > 0 THEN lv_at ELSE line_index( mt_rows[ category = 'SUMMARY' ] ) ) ).
+    cl_gui_cfw=>set_new_ok_code( 'LISTNEW' ).    " the window title is drawn with the next screen output
   ENDMETHOD.
 
 
@@ -14669,6 +15140,158 @@ ENDCLASS.
 
 
 "! Texts and words of single rows: login hint (#196), lasting differences (#202), plan (#196), locks (#196)
+"! The result list (#179): the rules of the parts and the rows a run stores and shows
+CLASS ltc_list DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS: c_done   TYPE c LENGTH 4 VALUE '@5B@',
+               c_open   TYPE c LENGTH 4 VALUE '@5C@',
+               c_failed TYPE c LENGTH 4 VALUE '@03@',
+               c_hint   TYPE c LENGTH 4 VALUE '@0S@',
+               c_ok     TYPE c LENGTH 4 VALUE '@01@',
+               c_warn   TYPE c LENGTH 4 VALUE '@AH@'.
+    METHODS blocker_is_a_prerequisite FOR TESTING.
+    METHODS plan_is_the_run_of_a_test FOR TESTING.
+    METHODS messages_are_no_rows FOR TESTING.
+    METHODS errors_before_warnings FOR TESTING.
+    METHODS warning_above_done_steps FOR TESTING.
+    METHODS fine_prerequisites_are_folded FOR TESTING.
+    METHODS missing_one_unfolds_them FOR TESTING.
+    METHODS round_says_what_it_did FOR TESTING.
+    METHODS combined_row_keeps_its_rows FOR TESTING.
+    METHODS every_finding_is_stored FOR TESTING.
+    METHODS no_new_blocker_rows FOR TESTING.
+    METHODS way_out_is_in_the_row FOR TESTING.
+    METHODS done_step_has_no_click FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_list IMPLEMENTATION.
+  METHOD blocker_is_a_prerequisite.
+    cl_abap_unit_assert=>assert_equals( exp = lcl_kit=>c_part_pre
+      act = lcl_kit=>list_part( is_issue = VALUE #( prio = 0 category = 'ROOT_MISSING' status = c_failed ) i_test = abap_false ) ).
+    " a warning of the run is none
+    cl_abap_unit_assert=>assert_equals( exp = lcl_kit=>c_part_open
+      act = lcl_kit=>list_part( is_issue = VALUE #( prio = 3 category = 'VERIFY_ATC' status = c_warn ) i_test = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD plan_is_the_run_of_a_test.
+    DATA(ls_plan) = VALUE lcl_kit=>ty_issue( prio = 3 category = 'PLAN_APP' status = c_hint ).
+    cl_abap_unit_assert=>assert_equals( exp = lcl_kit=>c_part_run
+      act = lcl_kit=>list_part( is_issue = ls_plan i_test = abap_true ) ).
+    cl_abap_unit_assert=>assert_equals( exp = lcl_kit=>c_part_open
+      act = lcl_kit=>list_part( is_issue = ls_plan i_test = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD messages_are_no_rows.
+    cl_abap_unit_assert=>assert_initial(
+      lcl_kit=>list_part( is_issue = VALUE #( prio = 2 category = 'LOG_DETAIL' status = c_hint ) i_test = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD errors_before_warnings.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 3 category = 'VERIFY_ATC' status = c_warn )
+                           ( prio = 2 category = 'NO_AUTH' status = c_hint )
+                           ( prio = 2 category = 'REPO_PULL' status = c_open action = 'Pull' )
+                           ( prio = 3 category = 'LP_APP' status = c_failed action = 'Create' )
+                           ( prio = 9 category = 'SUMMARY' ) )
+      is_run = VALUE #( light = 'R' ) ).
+    DATA(lv_order) = REDUCE string( INIT t = `` FOR ls_row IN lt_rows WHERE ( part = lcl_kit=>c_part_open )
+                                    NEXT t = |{ t }{ ls_row-category } | ).
+    cl_abap_unit_assert=>assert_equals( act = lv_order exp = `SUMMARY LP_APP REPO_PULL NO_AUTH VERIFY_ATC ` ).
+  ENDMETHOD.
+
+  METHOD warning_above_done_steps.
+    " a done step with an action stood above the warnings
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 1 category = 'PKG_ATTR' status = c_done action = 'Set' )
+                           ( prio = 3 category = 'VERIFY_ATC' status = c_warn ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool(
+      line_index( lt_rows[ category = 'VERIFY_ATC' ] ) < line_index( lt_rows[ category = 'PKG_ATTR' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD fine_prerequisites_are_folded.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 3 category = 'PRE_ABAPGIT' status = c_ok ) ( prio = 3 category = 'PRE_AUTH' status = c_ok ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-short ) exp = `All 2 fine` ).
+  ENDMETHOD.
+
+  METHOD missing_one_unfolds_them.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 3 category = 'PRE_ABAPGIT' status = c_ok ) ( prio = 0 category = 'NO_REQUEST' status = c_failed ) )
+      is_run = VALUE #( light = 'R' ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ 1 ]-short ) exp = `1 of 2 fine` ).
+  ENDMETHOD.
+
+  METHOD round_says_what_it_did.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 1 category = 'PKG_MISSING' obj_name = 'ZA' status = c_done action = 'Create package' )
+                           ( prio = 1 category = 'PKG_MISSING' obj_name = 'ZB' status = c_done action = 'Create package' )
+                           ( prio = 2 category = 'LP_APP' obj_name = 'ZAPP' status = c_failed action = 'Create app' ) )
+      it_durations = VALUE #( ( key = `PKG_MISSING ZA` round = 1 ) ( key = `PKG_MISSING ZB` round = 1 ) ( key = `LP_APP ZAPP` round = 2 ) )
+      is_run = VALUE #( light = 'R' seconds = 250 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `2 rounds, 04:10 min`
+      act = CONV string( lt_rows[ category = 'PART_RUN' ]-short ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `2 packages created`
+      act = CONV string( lt_rows[ category = 'RUN_ROUND' round = 1 ]-short ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1 failed`
+      act = CONV string( lt_rows[ category = 'RUN_ROUND' round = 2 ]-short ) ).
+  ENDMETHOD.
+
+  METHOD combined_row_keeps_its_rows.
+    DATA(lo_kit) = lcl_kit=>log_of(
+      it_issues = VALUE #( ( prio = 3 category = 'APP_AUTH' obj_name = 'A' status = c_ok )
+                           ( prio = 3 category = 'APP_AUTH' obj_name = 'B' status = c_ok )
+                           ( prio = 3 category = 'APP_AUTH' obj_name = 'C' status = c_ok ) )
+      is_run = VALUE #( light = 'G' ) ).
+    DATA(lv_parent) = lo_kit[ 1 ]-parent_no.
+    cl_abap_unit_assert=>assert_equals( act = lv_parent exp = 4 ).
+    cl_abap_unit_assert=>assert_equals( act = lo_kit[ 3 ]-parent_no exp = lv_parent ).
+    cl_abap_unit_assert=>assert_initial( lo_kit[ 1 ]-seq ).
+    cl_abap_unit_assert=>assert_not_initial( lo_kit[ lv_parent ]-seq ).
+  ENDMETHOD.
+
+  METHOD every_finding_is_stored.
+    " the kit reads its own log later: findings keep number and content
+    DATA(lt_issues) = VALUE lcl_kit=>tt_issue( ( prio = 2 category = 'LOG_DETAIL' obj_name = 'X' status = c_hint info = 'message' )
+                                               ( prio = 2 category = 'REPO_PULL' obj_name = 'X' status = c_done action = 'Pull' ) ).
+    DATA(lt_log) = lcl_kit=>log_of( it_issues = lt_issues is_run = VALUE #( light = 'G' ) ).
+    LOOP AT lt_issues INTO DATA(ls_issue).
+      DATA(lv_line) = sy-tabix.
+      DATA(ls_stored) = lt_log[ lv_line ].
+      cl_abap_unit_assert=>assert_equals( act = ls_stored-line_no exp = lv_line ).
+      cl_abap_unit_assert=>assert_equals( act = CORRESPONDING lcl_kit=>ty_issue( ls_stored ) exp = ls_issue ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD no_new_blocker_rows.
+    " prio 0 in the log means: a blocker stopped the run
+    LOOP AT lcl_kit=>log_of( it_issues = VALUE #( ( prio = 3 category = 'PRE_AUTH' status = c_ok ) ) is_run = VALUE #( test = abap_true ) )
+         INTO DATA(ls_row).
+      cl_abap_unit_assert=>assert_differs( act = ls_row-prio exp = 0 ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD way_out_is_in_the_row.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 2 category = 'LOCKED_IN_REQ' status = c_hint ) )
+      is_run = VALUE #( light = 'G' ) ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `Repair cannot fix this: release*`
+      act = CONV string( lt_rows[ category = 'LOCKED_IN_REQ' ]-result ) ).
+  ENDMETHOD.
+
+  METHOD done_step_has_no_click.
+    DATA(lt_rows) = lcl_kit=>list_of(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_PULL' obj_name = 'X' status = c_done action = 'Pull' )
+                           ( prio = 2 category = 'REPO_PULL' obj_name = 'Y' status = c_open action = 'Pull' ) )
+      is_run = VALUE #( light = 'Y' ) ).
+    cl_abap_unit_assert=>assert_initial( lt_rows[ obj_name = 'X' ]-click ).
+    cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'Y' ]-click ) exp = `Pull` ).
+  ENDMETHOD.
+ENDCLASS.
+
 CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
     METHODS login_error_found FOR TESTING.
