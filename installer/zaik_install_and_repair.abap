@@ -1112,6 +1112,26 @@ CLASS lcl_kit DEFINITION FINAL.
                                       RETURNING VALUE(r) TYPE string.
     "! A stop that only asks for a new start: yellow, no error
     CLASS-METHODS is_restart IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
+    TYPES: BEGIN OF ty_judge_run,
+             test    TYPE abap_bool,
+             uninst  TYPE abap_bool,
+             clicked TYPE abap_bool,    " a step was run by a click after the test run
+           END OF ty_judge_run,
+           BEGIN OF ty_verdict,
+             light    TYPE c LENGTH 1,
+             errors   TYPE i,
+             warnings TYPE i,
+             open     TYPE i,
+             text     TYPE string,
+             head     TYPE string,
+           END OF ty_verdict.
+    "! Traffic light, numbers and verdict of a run from its findings
+    CLASS-METHODS verdict_of IMPORTING it_issues TYPE tt_issue is_run TYPE ty_judge_run
+                             RETURNING VALUE(rs) TYPE ty_verdict.
+    "! The findings of the last round, with the row NOT_FINISHED when the run did not reach its goal
+    CLASS-METHODS rounds_end IMPORTING it_issues TYPE tt_issue it_history TYPE tt_issue
+                                       i_finished TYPE abap_bool i_rounds TYPE i
+                             RETURNING VALUE(rt) TYPE tt_issue.
     "! The rows of a list from its findings, in the order of the list
     CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
                                     is_run TYPE ty_list_run
@@ -1639,6 +1659,20 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS repo_installed IMPORTING i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS all_selected RETURNING VALUE(r) TYPE abap_bool.
     METHODS add_summary.
+    TYPES: BEGIN OF ty_sum,
+             light TYPE c LENGTH 4,
+             plan  TYPE i,
+             log   TYPE i,
+             done  TYPE i,
+             open  TYPE i,
+             go    TYPE i,
+             crit  TYPE i,
+             error TYPE i,
+             warn  TYPE i,
+             ok    TYPE i,
+             hint  TYPE i,
+           END OF ty_sum.
+    METHODS judge IMPORTING is_run TYPE ty_judge_run RETURNING VALUE(rs) TYPE ty_sum.
     " plan block at the top (read only): repositories, catalogs, apps and job catalogs with their state
     METHODS add_plan.
     " installation via the abapGit API
@@ -3968,6 +4002,56 @@ CLASS lcl_kit IMPLEMENTATION.
     " step clicked in the list: the verdict follows the click
     DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR category CP 'PRE_*'.
     add_prerequisites( ).
+    DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
+    DATA(ls_sum) = judge( VALUE #( test = p_test uninst = p_uninst clicked = mv_clicked ) ).
+    " the next action first (the verdict), the numbers after it. The run log keeps 255
+    " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
+    " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
+    " stays the last row
+    " a test run changes nothing, so no step says GO NEEDED yet: its CRITICAL steps are the ones that will
+    DATA(lv_need_go) = COND i( WHEN p_test = abap_true THEN ls_sum-crit ELSE ls_sum-go ).
+    DATA(lv_numbers) = |Rows: { ls_sum-plan } plan, { ls_sum-done } done, { ls_sum-open } open, { lv_need_go } need a go, | &&
+                       |{ ls_sum-error } error(s), { ls_sum-warn } warning(s), { ls_sum-ok } OK, { ls_sum-hint } hint(s)| &&
+                       COND string( WHEN ls_sum-log > 0 THEN |, { ls_sum-log } log| ) &&
+                       COND string( WHEN p_all IS NOT INITIAL
+                                    THEN |; objects of this project (packages of its descriptor below { p_all }): | &&
+                                         |{ mv_obj_start } at start, { lv_obj_end } at end | &&
+                                         |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
+                                         |{ lv_obj_end - mv_obj_start })| ).
+    " the summary row holds the verdict only (the next action must not be cut off); the numbers,
+    " request, repositories and the descriptor source are in its details and in the row SUMMARY_MORE
+    DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= 255 THEN mv_verdict
+                                  ELSE |{ substring( val = mv_verdict len = 252 ) }...| ).
+    " the descriptor source first: the run log keeps 255 characters
+    " a kit update only (P_KITONL) has no project: no descriptor, request or repositories
+    DATA(lv_more) = COND string( WHEN p_kitonl = abap_true
+                                 THEN |Kit update only: package { p_kitpkg }, local (no request)|
+                                 ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
+                                      |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
+                                      COND string( WHEN p_branch IS NOT INITIAL
+                                                   THEN |; branch { p_branch } where it exists| ) ).
+    " kit housekeeping last: rows about the kit itself are no part of the project's plan
+    DATA lt_kit TYPE tt_issue.
+    LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
+      ls_kit-kind = 'Kit itself'.
+      APPEND ls_kit TO lt_kit.
+      DELETE mt_issues.
+    ENDLOOP.
+    APPEND LINES OF lt_kit TO mt_issues.
+    APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
+                    info = COND #( WHEN strlen( lv_more ) > 255 THEN |{ substring( val = lv_more len = 252 ) }...|
+                                   ELSE lv_more )
+                    explain = |{ lv_more }. { lv_numbers }| )
+           TO mt_issues.
+    APPEND VALUE #( prio = 9 status = ls_sum-light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
+                    info = lv_short
+                    explain = |{ mv_verdict }. { lv_numbers }. { lv_more }| )
+           TO mt_issues.
+  ENDMETHOD.
+
+
+  METHOD judge.
+    " counts the rows and sets traffic light, verdict and title from them
     DATA(lv_done)  = 0.
     DATA(lv_open)  = 0.
     DATA(lv_go)    = 0.
@@ -3983,7 +4067,6 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_nopubl) = 0.
     DATA(lv_unread) = 0.     " REPO_ERROR: repositories not compared with GitHub
     DATA(lv_waiting) = 0.    " REPO_WAITING: not compared either
-    DATA(lv_obj_end) = count_objects( ).    " inventory at the end: start + what the run added
     DATA(lv_first) = ``.    " the first red row: the summary names it
     DATA(lv_steps) = 0.    " open rows with an action (test run: what a real run would do)
     DATA(lv_crit)  = 0.    " of them CRITICAL (they need "Run all steps" or a click)
@@ -3991,7 +4074,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " every row of the list is counted once: plan rows and log rows separately, so that
     " the numbers add up to the rows above the summary
     " a test run without any step: the request a real run would need is no warning
-    IF p_test = abap_true.
+    IF is_run-test = abap_true.
       LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL AND status <> c_done AND status <> c_ok
                                                  AND category <> 'NO_REQUEST'.
         EXIT.
@@ -4100,10 +4183,10 @@ CLASS lcl_kit IMPLEMENTATION.
     mv_warnings = lv_warn.
     mv_open     = lv_open + lv_go.
     " test or real run unmistakable at the start of title and summary
-    mv_verdict = |{ COND string( WHEN p_test = abap_false THEN `REAL RUN`
-                                 WHEN mv_clicked = abap_true THEN `TEST RUN, then steps run by click`
+    mv_verdict = |{ COND string( WHEN is_run-test = abap_false THEN `REAL RUN`
+                                 WHEN is_run-clicked = abap_true THEN `TEST RUN, then steps run by click`
                                  ELSE `TEST RUN (nothing changed)` ) }| &&
-                 |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
+                 |{ COND string( WHEN is_run-uninst = abap_true THEN ` (uninstall)` ) }: | &&
                  COND string( WHEN lv_unfinished = abap_true
                                 THEN `not complete - the row NOT_FINISHED says why` &&
                                      COND string( WHEN lv_error > 1 THEN |; { lv_error - 1 } more error(s)| )
@@ -4112,14 +4195,14 @@ CLASS lcl_kit IMPLEMENTATION.
                               WHEN lv_error > 0 THEN |{ lv_error } error(s) - start with the error { lv_first }: | &&
                                                      |its details say what to do, then run again|
                               WHEN lv_restart IS NOT INITIAL THEN lv_restart
-                              WHEN p_test = abap_true AND lv_steps > 0
+                              WHEN is_run-test = abap_true AND lv_steps > 0
                                 " the next action first: what to choose, then what it does
                                 THEN |next - run again with "{ COND string( WHEN lv_crit > 0 THEN `Run all steps`
                                                                              ELSE `Run safe steps` ) }" | &&
                                      |({ lv_steps } step(s)| &&
                                      COND string( WHEN lv_crit > 0
                                                   THEN |, { lv_crit } CRITICAL: { concat_lines_of( table = lt_crit sep = `, ` ) }| ) &&
-                                     COND string( WHEN p_uninst = abap_true
+                                     COND string( WHEN is_run-uninst = abap_true
                                                   THEN |; further rounds remove the rest listed in PLAN_WHAT)|
                                                   ELSE |) or click single steps (column Action (click))| )
                               WHEN lv_go > 0
@@ -4131,91 +4214,67 @@ CLASS lcl_kit IMPLEMENTATION.
                               WHEN lv_open > 0
                                 THEN |{ lv_open } step(s) open|
                               " warnings: done, but not "all fine"
-                              WHEN lv_warn = 1 AND p_test = abap_true AND lv_done = 0
+                              WHEN lv_warn = 1 AND is_run-test = abap_true AND lv_done = 0
                                 THEN |nothing to do, 1 warning: { lv_warn_what }|
                               WHEN lv_warn = 1
                                 THEN |done, 1 warning: { lv_warn_what }|
-                              WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0
+                              WHEN lv_warn > 0 AND is_run-test = abap_true AND lv_done = 0
                                 THEN |nothing to do, { lv_warn } warning(s)|
                               WHEN lv_warn > 0
                                 THEN |done, { lv_warn } warning(s)|
-                              WHEN p_test = abap_true AND lv_done = 0
+                              WHEN is_run-test = abap_true AND lv_done = 0
                                 THEN `all fine, nothing to do`
                               ELSE `all fine` ) &&
                  COND string( WHEN lv_warn > 0 AND ( lv_error > 0 OR lv_open > 0 OR lv_go > 0 OR lv_unfinished = abap_true
                                                      OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
-                                                     OR ( p_test = abap_true AND lv_steps > 0 ) )
+                                                     OR ( is_run-test = abap_true AND lv_steps > 0 ) )
                                 THEN |, { lv_warn } warning(s)| ) &&
                  COND string( WHEN lv_not_compared IS NOT INITIAL
                                AND ( lv_error > 0 OR lv_restart IS NOT INITIAL OR lv_go > 0
-                                     OR ( p_test = abap_true AND lv_steps > 0 ) )
+                                     OR ( is_run-test = abap_true AND lv_steps > 0 ) )
                                 THEN |; { lv_not_compared }| ) &&
                  COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
     " the list title keeps 70 characters: test or real run and the state in short
-    mv_head = |{ COND string( WHEN p_test = abap_false THEN `REAL RUN`
-                              WHEN mv_clicked = abap_true THEN `TEST RUN + clicks` ELSE `TEST RUN` ) }| &&
-              |{ COND string( WHEN p_uninst = abap_true THEN ` (uninstall)` ) }: | &&
+    mv_head = |{ COND string( WHEN is_run-test = abap_false THEN `REAL RUN`
+                              WHEN is_run-clicked = abap_true THEN `TEST RUN + clicks` ELSE `TEST RUN` ) }| &&
+              |{ COND string( WHEN is_run-uninst = abap_true THEN ` (uninstall)` ) }: | &&
               COND string( WHEN lv_unfinished = abap_true THEN `not complete`
                            WHEN lv_blocked = abap_true THEN |blocked, { lv_error } error(s)|
                            WHEN lv_error > 0 THEN |{ lv_error } error(s)|
                            WHEN lv_restart IS NOT INITIAL THEN `start again`
-                           WHEN p_test = abap_true AND lv_steps > 0 THEN |{ lv_steps } step(s) would run|
+                           WHEN is_run-test = abap_true AND lv_steps > 0 THEN |{ lv_steps } step(s) would run|
                            WHEN lv_go > 0 THEN |{ lv_go } step(s) wait for your go|
                            WHEN lv_not_compared IS NOT INITIAL THEN lv_not_compared
                            WHEN lv_open > 0 THEN |{ lv_open } step(s) open|
-                           WHEN lv_warn = 1 AND p_test = abap_true AND lv_done = 0 THEN |nothing to do, 1 warning: { lv_warn_what }|
+                           WHEN lv_warn = 1 AND is_run-test = abap_true AND lv_done = 0 THEN |nothing to do, 1 warning: { lv_warn_what }|
                            WHEN lv_warn = 1 THEN |done, 1 warning: { lv_warn_what }|
-                           WHEN lv_warn > 0 AND p_test = abap_true AND lv_done = 0 THEN |nothing to do, { lv_warn } warning(s)|
+                           WHEN lv_warn > 0 AND is_run-test = abap_true AND lv_done = 0 THEN |nothing to do, { lv_warn } warning(s)|
                            WHEN lv_warn > 0 THEN |done, { lv_warn } warning(s)|
-                           WHEN p_test = abap_true AND lv_done = 0 THEN `all fine, nothing to do`
+                           WHEN is_run-test = abap_true AND lv_done = 0 THEN `all fine, nothing to do`
                            ELSE `all fine` ) &&
               COND string( WHEN lv_warn > 0 AND ( lv_error > 0 OR lv_open > 0 OR lv_go > 0 OR lv_unfinished = abap_true
                                                   OR lv_blocked = abap_true OR lv_restart IS NOT INITIAL
-                                                  OR ( p_test = abap_true AND lv_steps > 0 ) )
+                                                  OR ( is_run-test = abap_true AND lv_steps > 0 ) )
                              THEN |, { lv_warn } warning(s)| ).
-    " the next action first (the verdict), the numbers after it. The run log keeps 255
-    " characters: verdict, counts and the object delta always fit (a long verdict is shortened, in
-    " full in the row SUMMARY_MORE); request and repositories go into SUMMARY_MORE, the summary
-    " stays the last row
-    " a test run changes nothing, so no step says GO NEEDED yet: its CRITICAL steps are the ones that will
-    DATA(lv_need_go) = COND i( WHEN p_test = abap_true THEN lv_crit ELSE lv_go ).
-    DATA(lv_numbers) = |Rows: { lv_plan } plan, { lv_done } done, { lv_open } open, { lv_need_go } need a go, | &&
-                       |{ lv_error } error(s), { lv_warn } warning(s), { lv_ok } OK, { lv_hint } hint(s)| &&
-                       COND string( WHEN lv_log > 0 THEN |, { lv_log } log| ) &&
-                       COND string( WHEN p_all IS NOT INITIAL
-                                    THEN |; objects of this project (packages of its descriptor below { p_all }): | &&
-                                         |{ mv_obj_start } at start, { lv_obj_end } at end | &&
-                                         |({ COND string( WHEN lv_obj_end >= mv_obj_start THEN `+` ) }| &&
-                                         |{ lv_obj_end - mv_obj_start })| ).
-    " the summary row holds the verdict only (the next action must not be cut off); the numbers,
-    " request, repositories and the descriptor source are in its details and in the row SUMMARY_MORE
-    DATA(lv_short) = COND string( WHEN strlen( mv_verdict ) <= 255 THEN mv_verdict
-                                  ELSE |{ substring( val = mv_verdict len = 252 ) }...| ).
-    " the descriptor source first: the run log keeps 255 characters
-    " a kit update only (P_KITONL) has no project: no descriptor, request or repositories
-    DATA(lv_more) = COND string( WHEN p_kitonl = abap_true
-                                 THEN |Kit update only: package { p_kitpkg }, local (no request)|
-                                 ELSE |{ descriptor_read( ) }; { requests_used( ) }; | &&
-                                      |repositories { concat_lines_of( table = mt_repo_sel sep = `, ` ) }| &&
-                                      COND string( WHEN p_branch IS NOT INITIAL
-                                                   THEN |; branch { p_branch } where it exists| ) ).
-    " kit housekeeping last: rows about the kit itself are no part of the project's plan
-    DATA lt_kit TYPE tt_issue.
-    LOOP AT mt_issues INTO DATA(ls_kit) WHERE category CP 'KIT_*' AND category <> 'KIT_RUNNING'.
-      ls_kit-kind = 'Kit itself'.
-      APPEND ls_kit TO lt_kit.
-      DELETE mt_issues.
-    ENDLOOP.
-    APPEND LINES OF lt_kit TO mt_issues.
-    APPEND VALUE #( prio = 9 status = c_hint kind = 'Summary' category = 'SUMMARY_MORE' object = 'DEVC' obj_name = p_all
-                    info = COND #( WHEN strlen( lv_more ) > 255 THEN |{ substring( val = lv_more len = 252 ) }...|
-                                   ELSE lv_more )
-                    explain = |{ lv_more }. { lv_numbers }| )
-           TO mt_issues.
-    APPEND VALUE #( prio = 9 status = lv_light kind = 'Summary' category = 'SUMMARY' object = 'DEVC' obj_name = p_all
-                    info = lv_short
-                    explain = |{ mv_verdict }. { lv_numbers }. { lv_more }| )
-           TO mt_issues.
+    rs = VALUE #( light = lv_light plan = lv_plan log = lv_log done = lv_done open = lv_open go = lv_go crit = lv_crit
+                  error = lv_error warn = lv_warn ok = lv_ok hint = lv_hint ).
+  ENDMETHOD.
+
+
+  METHOD verdict_of.
+    DATA(lo_run) = NEW lcl_kit( ).
+    lo_run->mt_issues = it_issues.
+    lo_run->judge( is_run ).
+    rs = VALUE #( light = lo_run->mv_light errors = lo_run->mv_errors warnings = lo_run->mv_warnings
+                  open = lo_run->mv_open text = lo_run->mv_verdict head = lo_run->mv_head ).
+  ENDMETHOD.
+
+
+  METHOD rounds_end.
+    DATA(lo_run) = NEW lcl_kit( ).
+    lo_run->mt_issues = it_issues.
+    lo_run->not_finished( i_finished = i_finished i_rounds = i_rounds it_history = it_history ).
+    rt = lo_run->mt_issues.
   ENDMETHOD.
 
 
@@ -16447,6 +16506,155 @@ CLASS ltc_list IMPLEMENTATION.
       is_run = VALUE #( light = 'G' ) ).
     cl_abap_unit_assert=>assert_equals( act = CONV string( lt_rows[ obj_name = 'X' ]-click ) exp = `Open SU24` ).
     cl_abap_unit_assert=>assert_initial( lt_rows[ obj_name = 'R' ]-click ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_verdict DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS: c_done   TYPE c LENGTH 4 VALUE '@5B@',
+               c_open   TYPE c LENGTH 4 VALUE '@5C@',
+               c_failed TYPE c LENGTH 4 VALUE '@03@',
+               c_hint   TYPE c LENGTH 4 VALUE '@0S@',
+               c_ok     TYPE c LENGTH 4 VALUE '@01@',
+               c_warn   TYPE c LENGTH 4 VALUE '@AH@'.
+    METHODS red_names_the_first_error FOR TESTING.
+    METHODS blocker_stops_the_run FOR TESTING.
+    METHODS test_run_names_next_step FOR TESTING.
+    METHODS critical_steps_are_named_once FOR TESTING.
+    METHODS real_run_waits_for_the_go FOR TESTING.
+    METHODS green_only_without_open FOR TESTING.
+    METHODS unread_repository_not_green FOR TESTING.
+    METHODS unpublished_app_not_green FOR TESTING.
+    METHODS missing_atc_is_not_green FOR TESTING.
+    METHODS request_alone_is_no_warning FOR TESTING.
+    METHODS same_step_without_effect FOR TESTING.
+    METHODS shrinking_difference_goes_on FOR TESTING.
+    METHODS open_step_is_not_finished FOR TESTING.
+    METHODS waiting_for_go_is_no_error FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_verdict IMPLEMENTATION.
+  METHOD red_names_the_first_error.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 1 category = 'REPO_PULL' obj_name = 'ZA' status = c_done )
+      ( prio = 1 category = 'REPO_PULL' obj_name = 'ZB' status = c_failed )
+      ( prio = 1 category = 'VERIFY_UNIT' obj_name = 'ZC' status = c_failed ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'R' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-errors exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `REAL RUN: 2 error(s)` ).
+    cl_abap_unit_assert=>assert_char_cp( act = ls_v-text exp = `REAL RUN: 2 error(s) - start with the error REPO_PULL ZB:*` ).
+  ENDMETHOD.
+
+  METHOD blocker_stops_the_run.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true ) it_issues = VALUE #(
+      ( prio = 0 category = 'ROOT_MISSING' obj_name = 'ZA' status = c_open ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'R' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `TEST RUN: blocked, 1 error(s)` ).
+  ENDMETHOD.
+
+  METHOD test_run_names_next_step.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true ) it_issues = VALUE #(
+      ( prio = 1 category = 'REPO_MISSING' obj_name = 'ZA' status = c_open action = 'Install' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'Y' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `TEST RUN: 1 step(s) would run` ).
+    cl_abap_unit_assert=>assert_char_cp( act = ls_v-text exp = `*run again with "Run safe steps" (1 step(s))*` ).
+  ENDMETHOD.
+
+  METHOD critical_steps_are_named_once.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true ) it_issues = VALUE #(
+      ( prio = 1 category = 'REPO_TAKEOVER' obj_name = 'ZA' status = c_open action = 'Pull and overwrite' )
+      ( prio = 1 category = 'REPO_TAKEOVER' obj_name = 'ZB' status = c_open action = 'Pull and overwrite' ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = ls_v-text
+      exp = `*"Run all steps" (2 step(s), 2 CRITICAL: pull and overwrite)*` ).
+  ENDMETHOD.
+
+  METHOD real_run_waits_for_the_go.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 1 category = 'REPO_TAKEOVER' obj_name = 'ZA' status = c_open action = 'Pull' result = 'GO NEEDED' )
+      ( prio = 1 category = 'REPO_PULL' obj_name = 'ZB' status = c_done ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'Y' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-open exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `REAL RUN: 1 step(s) wait for your go` ).
+  ENDMETHOD.
+
+  METHOD green_only_without_open.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 1 category = 'REPO_PULL' obj_name = 'ZA' status = c_done )
+      ( prio = 3 category = 'VERIFY_UNIT' obj_name = 'ZA' status = c_ok ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'G' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `REAL RUN: all fine` ).
+    ls_v = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true uninst = abap_true ) it_issues = VALUE #( ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `TEST RUN (uninstall): all fine, nothing to do` ).
+  ENDMETHOD.
+
+  METHOD unread_repository_not_green.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 2 category = 'REPO_ERROR' obj_name = 'ZA' status = c_warn )
+      ( prio = 3 category = 'REPO_WAITING' obj_name = 'ZB' status = c_hint ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'Y' ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-head exp = `REAL RUN: 2 repositories not compared with GitHub` ).
+  ENDMETHOD.
+
+  METHOD unpublished_app_not_green.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 2 category = 'G4BA_NOPUBL' obj_name = 'ZA' status = c_warn ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'Y' ).
+    cl_abap_unit_assert=>assert_char_cp( act = ls_v-text exp = `*not everything done: 1 service(s) of the apps not published*` ).
+  ENDMETHOD.
+
+  METHOD missing_atc_is_not_green.
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( ) it_issues = VALUE #(
+      ( prio = 3 category = 'VERIFY_ATC' obj_name = 'ZA' status = c_warn info = 'ATC NOT VERIFIED: no variant' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-light exp = 'Y' ).
+    cl_abap_unit_assert=>assert_char_cp( act = ls_v-text exp = `*; ATC not verified*` ).
+  ENDMETHOD.
+
+  METHOD request_alone_is_no_warning.
+    " a test run without any step: the request a real run would need is no warning
+    DATA(ls_v) = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true ) it_issues = VALUE #(
+      ( prio = 2 category = 'NO_REQUEST' status = c_warn ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-warnings exp = 0 ).
+    ls_v = lcl_kit=>verdict_of( is_run = VALUE #( test = abap_true ) it_issues = VALUE #(
+      ( prio = 2 category = 'NO_REQUEST' status = c_warn )
+      ( prio = 1 category = 'REPO_PULL' obj_name = 'ZA' status = c_open action = 'Pull' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_v-warnings exp = 1 ).
+  ENDMETHOD.
+
+  METHOD same_step_without_effect.
+    " three rounds, the same difference each time: the kit cannot fix it
+    DATA(lt_rows) = lcl_kit=>rounds_end( i_finished = abap_false i_rounds = 3
+      it_history = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '2 files' )
+                            ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '2 files' ) )
+      it_issues  = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '2 files' ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ category = 'NOT_FINISHED' ]-status exp = c_failed ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'NOT_FINISHED' ]-info )
+      exp = `*step REPO_PULL ZA ran 3 times*` ).
+  ENDMETHOD.
+
+  METHOD shrinking_difference_goes_on.
+    DATA(lt_rows) = lcl_kit=>rounds_end( i_finished = abap_false i_rounds = 3
+      it_history = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '757 files' )
+                            ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '4 files' ) )
+      it_issues  = VALUE #( ( category = 'REPO_PULL' obj_name = 'ZA' status = c_done action = 'Pull' info = '2 files' ) ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'NOT_FINISHED' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD open_step_is_not_finished.
+    DATA(lt_open) = VALUE lcl_kit=>tt_issue(
+      ( category = 'PKG_LANG' obj_name = 'ZA' status = c_open action = 'Set' info = 'wrong' )
+      ( category = 'ACT_FOREIGN' object = 'CLAS' obj_name = 'ZX' devclass = 'ZF' status = c_warn ) ).
+    DATA(lt_rows) = lcl_kit=>rounds_end( i_finished = abap_false i_rounds = 2 it_history = VALUE #( ) it_issues = lt_open ).
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( lt_rows[ category = 'NOT_FINISHED' ]-info )
+      exp = `*after 2 round(s)*PKG_LANG ZA: wrong*` ).
+    " the last detection found nothing: the goal is reached, whatever ran before
+    lt_rows = lcl_kit=>rounds_end( i_finished = abap_true i_rounds = 2 it_history = VALUE #( ) it_issues = lt_open ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'NOT_FINISHED' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD waiting_for_go_is_no_error.
+    DATA(lt_rows) = lcl_kit=>rounds_end( i_finished = abap_false i_rounds = 1 it_history = VALUE #( )
+      it_issues = VALUE #( ( category = 'REPO_TAKEOVER' obj_name = 'ZA' status = c_open action = 'Pull' result = 'GO NEEDED' ) ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_rows[ category = 'NOT_FINISHED' ] ) ) ).
   ENDMETHOD.
 ENDCLASS.
 
