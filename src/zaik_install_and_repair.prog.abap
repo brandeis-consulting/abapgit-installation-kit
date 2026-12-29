@@ -901,8 +901,9 @@ CLASS lcl_kit DEFINITION FINAL.
                                                i_branch TYPE csequence
                                                it_other TYPE string_table
                                      RETURNING VALUE(r) TYPE string.
-    "! another step of the run (priority 1-2, with an action, not done) is still open
-    CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE abap_bool.
+    "! another step of the run (priority 1-2, with an action, not done) that is still open; empty = none.
+    "! An empty package that waits for its go (PKG_OBSOLETE) holds nothing up
+    CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
     "! repository URL as the exit compares it: https://github.com/owner/name, lower case
     CLASS-METHODS git_url IMPORTING i_url TYPE csequence RETURNING VALUE(r) TYPE string.
     "! Rule of BRANCH_FOR without abapGit: the wanted branch where GitHub has it, else the one of the
@@ -7216,9 +7217,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD has_blocking.
-    " prio 0 always blocks; prio 1 and 2 block while a repair is open
+    " prio 0 always blocks; prio 1 and 2 block while a repair is open. Not an empty package that waits
+    " for its go (PKG_OBSOLETE): it harms nothing, whoever keeps it still gets a finished installation
     LOOP AT mt_issues TRANSPORTING NO FIELDS
-         WHERE prio = 0 OR ( prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done ).
+         WHERE prio = 0 OR ( prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done AND category <> 'PKG_OBSOLETE' ).
       r = abap_true.
       RETURN.
     ENDLOOP.
@@ -8831,6 +8833,13 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name }: init class { lv_name } not run - { lv_reason }| ).
         CONTINUE.
       ENDIF.
+      " another step is open (e.g. a pull that waits for its go): this one waits with it, no error of its own
+      IF lv_level = 'O'.
+        add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
+             i_devclass = ls_repo-package i_action = 'Run init class'
+             i_info = |{ ls_repo-name }: init class { lv_name } waits - { lv_reason }| ).
+        CONTINUE.
+      ENDIF.
       " CRITICAL: runs with "Run all steps", a click on the row or S_GO REPO_INITCLASS; with "Run safe
       " steps" it waits for the go (FIX sets GO NEEDED)
       verify_progress( |Init class { lv_name }| ).
@@ -9046,10 +9055,10 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD init_class_waits.
-    LOOP AT it_issues TRANSPORTING NO FIELDS
+    LOOP AT it_issues INTO DATA(ls_issue)
          WHERE prio BETWEEN 1 AND 2 AND action IS NOT INITIAL AND status <> c_done
-           AND category <> 'REPO_INITCLASS'.
-      r = abap_true.
+           AND category <> 'REPO_INITCLASS' AND category <> 'PKG_OBSOLETE'.
+      r = |{ ls_issue-category } { ls_issue-obj_name }|.
       RETURN.
     ENDLOOP.
   ENDMETHOD.
@@ -9100,8 +9109,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     " other steps of this run still open (e.g. a critical one waiting for its go with "Run safe steps",
     " also the repository's own pull or branch switch): the row stays a step, a click runs it after them
-    IF init_class_waits( it_issues ) = abap_true.
-      e_reason = `other steps of this run are still open - run them first, then click Action (click) of this row`.
+    DATA(lv_step) = init_class_waits( it_issues ).
+    IF lv_step IS NOT INITIAL.
+      e_reason = |the step { lv_step } is still open - run it first, then click Action (click) of this row|.
       e_level  = 'O'.
       RETURN.
     ENDIF.
@@ -10201,6 +10211,12 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lt_local IS NOT INITIAL.
         READ TABLE mt_pull_seen INTO DATA(ls_seen_now) WITH TABLE KEY package = ls_repo-package.
         DATA(lv_old_source) = xsdbool( sy-subrc = 0 AND ls_seen_now-pulled = abap_true ).
+        " a planned pull imports every object that differs: REPO_TAKEOVER lists these sources already
+        IF lv_old_source = abap_false AND lv_pull_planned = abap_true AND lv_take_error IS INITIAL.
+          CLEAR lt_local.
+        ENDIF.
+      ENDIF.
+      IF lt_local IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_object = 'DEVC' i_name = lv_name i_warn = abap_true
              i_category = COND ty_category( WHEN lv_old_source = abap_true THEN 'REPO_OLDSRC' ELSE 'REPO_LOCAL' )
              i_info = |{ ls_repo-name }: { lines( lt_local ) } source(s) differ from GitHub ({ lv_branch }) | &&
@@ -15555,14 +15571,16 @@ CLASS ltc_init_class IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD open_critical_step_waits.
-    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_waits( VALUE #(
-      ( prio = 2 category = 'REF_PROJECT' action = 'Install project' status = '@5C@' )
+    cl_abap_unit_assert=>assert_equals( exp = `REF_PROJECT ZREF` act = lcl_kit=>init_class_waits( VALUE #(
+      ( prio = 2 category = 'REF_PROJECT' obj_name = 'ZREF' action = 'Install project' status = '@5C@' )
       ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' ) ) ) ).
   ENDMETHOD.
 
   METHOD done_steps_do_not_wait.
-    " done steps, rows without an action, the init class rows themselves and notes (prio 3) do not count
-    cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_waits( VALUE #(
+    " done steps, rows without an action, the init class rows themselves, notes (prio 3) and an empty
+    " package that waits for its go (#267) do not count
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>init_class_waits( VALUE #(
+      ( prio = 1 category = 'PKG_OBSOLETE' obj_name = 'ZEMPTY' action = 'Delete package(s)' status = '@5C@' )
       ( prio = 2 category = 'REPO_PULL' action = 'Pull' status = '@5B@' )
       ( prio = 2 category = 'REPO_INITCLASS' action = 'Run init class' status = '@5C@' )
       ( prio = 1 category = 'DESC_ROOT' status = '@AH@' )
