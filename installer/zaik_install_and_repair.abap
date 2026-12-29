@@ -9017,7 +9017,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD own_rows.
     DATA(lv_start) = |{ c_own_row }{ i_at }: |.
-    APPEND |{ lv_start }{ lines( it_files ) } file(s) this system writes differently from GitHub| TO r.
+    APPEND |{ lv_start }{ lines( it_files ) } file(s) this system writes differently from GitHub | &&
+           |(a change made while the pull was running counts as the pull's own)| TO r.
     LOOP AT it_files INTO DATA(lv_file).
       " a row that does not fit is left out: its object then needs a go, as before
       CHECK strlen( lv_start ) + strlen( lv_file ) <= 255.
@@ -10934,6 +10935,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_own TYPE abap_bool.
     PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep lt_own
                                            CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
+    " limit: a change made while the pull is running, after its object was imported, cannot be told apart and
+    " counts as the pull's own - the next pull overwrites it without a go.
     " what the system writes differently from GitHub right after this pull is no change of a developer: the
     " run log keeps file and hash, so that the next pull can tell (REPO_PULL instead of REPO_TAKEOVER)
     IF lv_own = abap_true.
