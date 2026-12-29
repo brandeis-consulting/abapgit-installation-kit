@@ -1476,6 +1476,10 @@ CLASS lcl_kit DEFINITION FINAL.
                                      i_phase TYPE csequence it_issues TYPE tt_issue OPTIONAL
                                      it_record TYPE string_table OPTIONAL
                            RETURNING VALUE(rt) TYPE tt_issue.
+    "! the repositories a run takes, then those an uninstall adds
+    CLASS-METHODS selection_of IMPORTING io_git TYPE REF TO lif_git i_json TYPE string RETURNING VALUE(r) TYPE string.
+    CLASS-METHODS detail_of IMPORTING it_issues TYPE tt_issue is_run TYPE ty_list_run i_category TYPE csequence
+                            RETURNING VALUE(r) TYPE string.
     CLASS-METHODS order_of IMPORTING i_json TYPE string RETURNING VALUE(rt) TYPE tt_repo.
     "! A run for tests: descriptor, selection and abapGit given, nothing is read from GitHub
     CLASS-METHODS run_with IMPORTING io_git TYPE REF TO lif_git OPTIONAL i_json TYPE string it_repos TYPE string_table OPTIONAL
@@ -1501,6 +1505,8 @@ CLASS lcl_kit DEFINITION FINAL.
                                              e_new     TYPE i
                                              et_names  TYPE string_table.
     CLASS-METHODS show_help IMPORTING i_field TYPE csequence.
+    "! the page of SHOW_HELP, empty for a field without help
+    CLASS-METHODS help_page IMPORTING i_field TYPE csequence RETURNING VALUE(r) TYPE string.
     " result list (selection screen 2000): controls at PBO, control events at PAI
     CLASS-METHODS list_output.
     CLASS-METHODS list_input.
@@ -2287,6 +2293,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS on_double_click FOR EVENT double_click OF cl_salv_events_table IMPORTING row column.
     METHODS build_list IMPORTING io_parent TYPE REF TO cl_gui_container OPTIONAL.
     METHODS show_detail IMPORTING i_row TYPE i.
+    "! the body of the page SHOW_DETAIL shows
+    METHODS detail_body IMPORTING i_row TYPE i RETURNING VALUE(r) TYPE string.
     " a step clicked in the result: test it, confirm, run it, show the new state
     METHODS run_step IMPORTING i_row TYPE i.
     " SU24 of the application a row is about - reading, no step of the kit
@@ -3509,6 +3517,14 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD show_help.
+    DATA(lv_html) = help_page( i_field ).
+    CHECK lv_html IS NOT INITIAL.
+    cl_abap_browser=>show_html( title       = CONV #( i_field )
+                                html_string = lv_html
+                                size        = cl_abap_browser=>small ).
+  ENDMETHOD.
+
+  METHOD help_page.
     " F1 on a field: what happens, whether it is critical, reversible, transported
     DATA lv_what       TYPE string.
     DATA lv_critical   TYPE string VALUE `No.`.
@@ -3739,16 +3755,13 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN OTHERS.
         RETURN.
     ENDCASE.
-    DATA(lv_html) =
+    r =
       |<html><body style="font-family:Arial,sans-serif;font-size:10pt">| &&
       |<p><b>What happens:</b> { escape( val = lv_what format = cl_abap_format=>e_html_text ) }</p>| &&
       |<p><b>Critical:</b> { escape( val = lv_critical format = cl_abap_format=>e_html_text ) }</p>| &&
       |<p><b>Reversible:</b> { escape( val = lv_reversible format = cl_abap_format=>e_html_text ) }</p>| &&
       |<p><b>Transported:</b> { escape( val = lv_transport format = cl_abap_format=>e_html_text ) }</p>| &&
       |</body></html>|.
-    cl_abap_browser=>show_html( title       = CONV #( i_field )
-                                html_string = lv_html
-                                size        = cl_abap_browser=>small ).
   ENDMETHOD.
 
 
@@ -4745,6 +4758,20 @@ CLASS lcl_kit IMPLEMENTATION.
         apply_defaults( abap_true ).
     ENDCASE.
     rt = lo_run->mt_issues.
+  ENDMETHOD.
+
+  METHOD selection_of.
+    DATA(lo_run) = run_with( io_git = io_git i_json = i_json ).
+    lo_run->select_repositories( abap_false ).
+    r = concat_lines_of( table = lo_run->mt_repo_sel sep = ` ` ).
+  ENDMETHOD.
+
+  METHOD detail_of.
+    DATA(lo_list) = NEW lcl_kit( ).
+    lo_list->mt_issues = it_issues.
+    lo_list->ms_list   = is_run.
+    lo_list->prepare_list( ).
+    r = lo_list->detail_body( line_index( lo_list->mt_rows[ category = i_category ] ) ).
   ENDMETHOD.
 
   METHOD order_of.
@@ -15917,12 +15944,31 @@ CLASS lcl_kit IMPLEMENTATION.
     TYPES ty_raw TYPE x LENGTH 255.
     DATA lt_raw TYPE STANDARD TABLE OF ty_raw WITH EMPTY KEY.
     DATA lv_url TYPE c LENGTH 250.
-    DATA lv_body TYPE string.
     IF mo_html IS NOT BOUND.
       RETURN.
     ENDIF.
+    DATA(lv_body) = detail_body( i_row ).
+    DATA(lv_html) = cl_abap_codepage=>convert_to(
+      |<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:10pt">{ lv_body }</body></html>| ).
+    DATA(lv_size) = xstrlen( lv_html ).
+    DATA(lv_off) = 0.
+    WHILE lv_off < lv_size.
+      DATA(lv_len) = nmin( val1 = 255 val2 = lv_size - lv_off ).
+      APPEND lv_html+lv_off(lv_len) TO lt_raw.
+      lv_off += 255.
+    ENDWHILE.
+    mo_html->load_data( EXPORTING type = 'text' subtype = 'html' size = lv_size
+                        IMPORTING assigned_url = lv_url
+                        CHANGING  data_table   = lt_raw
+                        EXCEPTIONS OTHERS      = 1 ).
+    IF sy-subrc = 0.
+      mo_html->show_url( EXPORTING url = lv_url EXCEPTIONS OTHERS = 1 ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD detail_body.
     IF i_row < 1 OR i_row > lines( mt_rows ).
-      lv_body = |<p>Click a row of the list to see its details here.</p>|.
+      r = |<p>Click a row of the list to see its details here.</p>|.
     ELSE.
       DATA(ls_issue) = mt_rows[ i_row ].
       DATA(lv_state) = COND string( WHEN ls_issue-category CP 'PART_*' THEN `Part of the list` ELSE SWITCH #( ls_issue-status
@@ -15950,7 +15996,7 @@ CLASS lcl_kit IMPLEMENTATION.
           lv_messages = |{ lv_messages }<li>{ escape( val = CONV string( ls_detail-info ) format = cl_abap_format=>e_html_text ) }</li>|.
         ENDLOOP.
       ENDIF.
-      lv_body = |<h3>{ escape( val = |{ ls_issue-topic }: { ls_issue-category } { ls_issue-obj_name }| format = cl_abap_format=>e_html_text ) }</h3>| &&
+      r = |<h3>{ escape( val = |{ ls_issue-topic }: { ls_issue-category } { ls_issue-obj_name }| format = cl_abap_format=>e_html_text ) }</h3>| &&
                 |<p style="font-size:11pt"><b>{ escape( val = CONV string( ls_issue-info ) format = cl_abap_format=>e_html_text ) }</b></p>| &&
                 |<table cellpadding="3">| &&
                 |<tr><td valign="top"><b>Status</b></td><td>{ lv_state }</td></tr>| &&
@@ -15982,22 +16028,6 @@ CLASS lcl_kit IMPLEMENTATION.
                                                               THEN `Objects the pull replaces` ELSE `abapGit messages` ) }</b></td>| &&
                        |<td><ul>{ lv_messages }</ul></td></tr>| ) &&
                 |</table>|.
-    ENDIF.
-    DATA(lv_html) = cl_abap_codepage=>convert_to(
-      |<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:10pt">{ lv_body }</body></html>| ).
-    DATA(lv_size) = xstrlen( lv_html ).
-    DATA(lv_off) = 0.
-    WHILE lv_off < lv_size.
-      DATA(lv_len) = nmin( val1 = 255 val2 = lv_size - lv_off ).
-      APPEND lv_html+lv_off(lv_len) TO lt_raw.
-      lv_off += 255.
-    ENDWHILE.
-    mo_html->load_data( EXPORTING type = 'text' subtype = 'html' size = lv_size
-                        IMPORTING assigned_url = lv_url
-                        CHANGING  data_table   = lt_raw
-                        EXCEPTIONS OTHERS      = 1 ).
-    IF sy-subrc = 0.
-      mo_html->show_url( EXPORTING url = lv_url EXCEPTIONS OTHERS = 1 ).
     ENDIF.
   ENDMETHOD.
 
@@ -18180,6 +18210,118 @@ CLASS ltc_phases IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = p_tplac exp = 'ZAIK_UT_MINE' ).
     " not installed anywhere: no root is guessed
     cl_abap_unit_assert=>assert_initial( p_all ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_selection DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS setup.
+    METHODS teardown.
+    METHODS selected IMPORTING it_names TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE string.
+    METHODS required_ones_by_default FOR TESTING.
+    METHODS optional_one_by_name FOR TESTING.
+    METHODS needed_one_comes_along FOR TESTING.
+    METHODS uninstall_takes_all FOR TESTING.
+    METHODS uninstall_takes_the_dependents FOR TESTING.
+    METHODS uninstall_leaves_the_needed FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_selection IMPLEMENTATION.
+  METHOD setup.
+    p_test = abap_true.
+    p_all = 'ZAIK_UT'.
+    CLEAR: p_uninst, p_branch, s_repo, s_repo[].
+  ENDMETHOD.
+
+  METHOD teardown.
+    CLEAR: p_all, p_uninst, s_repo, s_repo[].
+  ENDMETHOD.
+
+  METHOD selected.
+    s_repo[] = VALUE #( FOR lv_name IN it_names ( sign = 'I' option = 'EQ' low = lv_name ) ).
+    r = lcl_kit=>selection_of( io_git = NEW ltd_git( ) i_json =
+      `{"schemaVersion":1,"packages":[],"repositories":[` &&
+      `{"name":"Core","url":"https://github.com/o/core","package":"ZAIK_UT_CORE"},` &&
+      `{"name":"Tools","url":"https://github.com/o/tools","package":"ZAIK_UT_TOOLS","optional":true},` &&
+      `{"name":"Demo","url":"https://github.com/o/demo","package":"ZAIK_UT_DEMO","optional":true,"dependsOn":["Core","Tools"]}]}` ).
+  ENDMETHOD.
+
+  METHOD required_ones_by_default.
+    cl_abap_unit_assert=>assert_equals( act = selected( ) exp = `CORE` ).
+  ENDMETHOD.
+
+  METHOD optional_one_by_name.
+    " the name in any case; the required one always comes too
+    cl_abap_unit_assert=>assert_equals( act = selected( VALUE #( ( `tools` ) ) ) exp = `CORE TOOLS` ).
+  ENDMETHOD.
+
+  METHOD needed_one_comes_along.
+    cl_abap_unit_assert=>assert_equals( act = selected( VALUE #( ( `DEMO` ) ) ) exp = `CORE DEMO TOOLS` ).
+  ENDMETHOD.
+
+  METHOD uninstall_takes_all.
+    p_uninst = abap_true.
+    cl_abap_unit_assert=>assert_equals( act = selected( ) exp = `CORE TOOLS DEMO` ).
+  ENDMETHOD.
+
+  METHOD uninstall_takes_the_dependents.
+    p_uninst = abap_true.
+    cl_abap_unit_assert=>assert_equals( act = selected( VALUE #( ( `CORE` ) ) ) exp = `CORE DEMO` ).
+  ENDMETHOD.
+
+  METHOD uninstall_leaves_the_needed.
+    p_uninst = abap_true.
+    cl_abap_unit_assert=>assert_equals( act = selected( VALUE #( ( `DEMO` ) ) ) exp = `DEMO` ).
+  ENDMETHOD.
+ENDCLASS.
+
+CLASS ltc_pages DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    CONSTANTS: c_open TYPE c LENGTH 4 VALUE '@5C@',
+               c_warn TYPE c LENGTH 4 VALUE '@AH@'.
+    METHODS every_field_has_its_help FOR TESTING.
+    METHODS unknown_field_has_no_help FOR TESTING.
+    METHODS details_of_an_open_step FOR TESTING.
+    METHODS details_name_the_objects FOR TESTING.
+    METHODS details_are_escaped FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_pages IMPLEMENTATION.
+  METHOD every_field_has_its_help.
+    LOOP AT VALUE string_table( ( `P_INST` ) ( `P_UNINST` ) ( `P_URL` ) ( `P_ALL` ) ( `P_TRKORR` ) ( `P_TEST` ) ( `S_REPO` )
+                               ( `P_SAFE` ) ( `S_GO` ) ( `P_NODISP` ) ( `P_TPLAC` ) ( `P_TPLNAC` ) ( `P_FAC` ) ( `P_FACNAC` )
+                               ( `S_ROOT` ) ( `S_PREF` ) ( `P_LPDEV` ) ( `P_LPBAS` ) ( `P_LPUSR` ) ( `P_RLTRK` ) ( `P_USER` )
+                               ( `P_ROLE` ) ( `P_BCAT` ) ( `P_TARGET` ) ( `P_LANGV` ) ( `P_WL` ) ( `P_GITDST` ) ( `P_UNREF` )
+                               ( `P_FULL` ) ( `P_REPOS` ) ( `P_INIT` ) ( `P_VERIFY` ) ) INTO DATA(lv_field).
+      DATA(lv_page) = lcl_kit=>help_page( lv_field ).
+      cl_abap_unit_assert=>assert_char_cp( act = lv_page exp = `*What happens:</b> +*Critical:</b> +*Reversible:</b> +*Transported:</b> +*` msg = lv_field ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD unknown_field_has_no_help.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>help_page( `P_NONE` ) ).
+  ENDMETHOD.
+
+  METHOD details_of_an_open_step.
+    DATA(lv_page) = lcl_kit=>detail_of( i_category = 'REPO_PULL' is_run = VALUE #( light = 'Y' ) it_issues = VALUE #(
+      ( prio = 2 category = 'REPO_PULL' obj_name = 'ZAIK_UT_CORE' object = 'DEVC' status = c_open action = 'Pull' risk = 'SAFE' info = 'Core differs' ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_page exp = `*<b>Core differs</b>*click the action to run this step*Pull (SAFE)*DEVC ZAIK_UT_CORE*priority 2*` ).
+  ENDMETHOD.
+
+  METHOD details_name_the_objects.
+    " only the messages of this row: not the files of another category
+    DATA(lv_page) = lcl_kit=>detail_of( i_category = 'REPO_DATALOSS' is_run = VALUE #( light = 'Y' ) it_issues = VALUE #( obj_name = 'ZAIK_UT_CORE' prio = 2
+      ( category = 'REPO_DATALOSS' status = c_warn info = 'One table' )
+      ( category = 'LOG_DETAIL' info = 'table not pulled: ZX_TAB' )
+      ( category = 'LOG_DETAIL' info = 'takeover: overwrite CLAS ZCL_X' ) ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_page exp = `*Tables left as they are*<li>table not pulled: ZX_TAB</li>*` ).
+    cl_abap_unit_assert=>assert_char_np( act = lv_page exp = `*ZCL_X*` ).
+  ENDMETHOD.
+
+  METHOD details_are_escaped.
+    DATA(lv_page) = lcl_kit=>detail_of( i_category = 'REPO_ERROR' is_run = VALUE #( light = 'Y' ) it_issues = VALUE #(
+      ( prio = 2 category = 'REPO_ERROR' obj_name = 'ZAIK_UT_CORE' status = c_warn info = '<script>' ) ) ).
+    cl_abap_unit_assert=>assert_char_np( act = lv_page exp = `*<script>*` ).
   ENDMETHOD.
 ENDCLASS.
 
