@@ -5165,7 +5165,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `by the app deployer (ZFAD_APP_DEPLOYER). With P_LPBAS/P_LPUSR the deployer first removes the ` &&
                                  `assignment of P_ROLE to P_USER, the references of the apps in the business catalog ` &&
                                  `P_BCAT (local) and the role P_ROLE if the deployer created it (comment ` &&
-                                 `line; PFCG API, recorded in P_RLTRK). Reversible: new installation.`
+                                 `line; PFCG API, recorded in P_RLTRK). When only a part of the project goes, the role and its users stay: only the ` &&
+                                 `catalogs and jobs of the part leave its menu. Reversible: new installation.`
       WHEN 'REPO_INITCLASS' THEN `Init class of the repository (installation descriptor, key initClass; P_INIT): after the ` &&
                                  `pulls and before the checks the kit runs this class of the repository's package tree ` &&
                                  `(IF_OO_ADT_CLASSRUN, as F9 in ADT does) - e.g. a translation run or test data. What it ` &&
@@ -5914,8 +5915,11 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
+    " what the deployer did to a role that stays, e.g. its old profile is still active (open fields)
+    DATA(lv_menu) = VALUE string( lt_rows[ category = 'UNINST_MENU' ]-result OPTIONAL ).
     DATA(lv_after) = lp_leftovers( lv_package ).
-    r = COND #( WHEN lv_after IS INITIAL AND lv_basis_error = abap_false THEN |Deleted: { lv_before }|
+    r = COND #( WHEN lv_after IS INITIAL AND lv_basis_error = abap_false
+                THEN |Deleted: { lv_before }{ COND string( WHEN lv_menu IS NOT INITIAL THEN |; { lv_menu }| ) }|
                 ELSE fail( |ERROR: left { lv_after }{ lv_errors }| ) ).
   ENDMETHOD.
 
