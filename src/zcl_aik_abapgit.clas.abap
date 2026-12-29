@@ -43,6 +43,17 @@ CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! @parameter it_own | "hash file" as the last pull left them
     CLASS-METHODS unchanged_since_pull IMPORTING it_files TYPE tt_file_state it_own TYPE string_table
                                        RETURNING VALUE(r) TYPE abap_bool.
+    "! Users with an inactive draft of the object, empty = none
+    "! @parameter it_drafts | "TYPE NAME users"
+    CLASS-METHODS draft_users IMPORTING i_type TYPE csequence i_name TYPE csequence it_drafts TYPE string_table
+                              RETURNING VALUE(r) TYPE string.
+    TYPES tt_program TYPE STANDARD TABLE OF progname WITH EMPTY KEY.
+    "! Inactive source includes of a class or interface (without the full source CS, which can stay behind alone)
+    CLASS-METHODS draft_programs IMPORTING i_name TYPE csequence RETURNING VALUE(rt) TYPE tt_program.
+    "! Back to the active version of a class or interface (SAP's own functions). A pull writes the active source
+    "! only: a draft that stays would be activated over it. Returns the error, empty = no draft left
+    CLASS-METHODS discard_draft IMPORTING i_type TYPE csequence i_name TYPE csequence i_trkorr TYPE trkorr
+                                RETURNING VALUE(r) TYPE string.
     "! Generates the subroutine pool; empty with E_ERROR when the abapGit API of this system does not fit
     CLASS-METHODS generate_pool EXPORTING e_error TYPE string
                                 RETURNING VALUE(r) TYPE program.
@@ -577,7 +588,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDDO.` )
       ( `ENDFORM.` )
       ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
-      ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool it_own TYPE string_table` )
+      ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool it_own TYPE string_table it_drafts TYPE string_table` )
       ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string` )
       ( `                       ct_own TYPE string_table cv_own TYPE abap_bool.` )
       ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
@@ -595,6 +606,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_listed   TYPE abap_bool.` )
       ( `  DATA lt_kept     TYPE string_table.` )
       ( `  DATA lt_items    TYPE string_table.` )
+      ( `  DATA lv_users    TYPE string.` )
       ( `  DATA lt_before   TYPE zif_abapgit_definitions=>ty_results_tt.` )
       ( `  DATA lt_import   TYPE zif_abapgit_definitions=>ty_results_tt.` )
       ( `  DATA ls_import   TYPE zif_abapgit_definitions=>ty_result.` )
@@ -671,6 +683,13 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          lv_listed = 'X'.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
+      " an inactive draft of any object it writes is lost as well
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE decision <> zif_abapgit_definitions=>c_no.` )
+      ( `        lv_users = zcl_aik_abapgit=>draft_users( i_type = <ls_item>-obj_type i_name = <ls_item>-obj_name it_drafts = it_drafts ).` )
+      ( `        IF lv_users IS NOT INITIAL.` )
+      ( `          lv_listed = 'X'.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
       ( `      IF iv_takeover = abap_false AND ( lv_listed IS NOT INITIAL OR ls_checks-warning_package IS NOT INITIAL ).` )
       ( `        cv_error = 'Not pulled: it would overwrite objects changed in the system or in another package (REPO_TAKEOVER)'.` )
       ( `        RETURN.` )
@@ -724,9 +743,26 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          APPEND lv_line TO lt_items.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
-      ( `      li_pull->pull( is_checks = ls_checks ii_log = li_log ).` )
+      " the pull writes the active source of a class or interface; an old draft would be activated over it
+      ( `      LOOP AT lt_import INTO ls_import WHERE obj_type = 'CLAS' OR obj_type = 'INTF'.` )
+      ( `        CONCATENATE ls_import-obj_type ls_import-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_items TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF sy-subrc = 0 AND cv_error IS INITIAL.` )
+      ( `          lv_users = zcl_aik_abapgit=>draft_users( i_type = ls_import-obj_type i_name = ls_import-obj_name it_drafts = it_drafts ).` )
+      ( `          IF lv_users IS NOT INITIAL.` )
+      ( `            cv_error = zcl_aik_abapgit=>discard_draft( i_type = ls_import-obj_type i_name = ls_import-obj_name i_trkorr = iv_trkorr ).` )
+      ( `          ENDIF.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
       ( `      COMMIT WORK AND WAIT.` )
-      ( `      lv_pulled = abap_true.` )
+      ( `      IF cv_error IS INITIAL.` )
+      ( `        li_pull->pull( is_checks = ls_checks ii_log = li_log ).` )
+      ( `        COMMIT WORK AND WAIT.` )
+      ( `        lv_pulled = abap_true.` )
+      ( `      ELSE.` )
+      ( `        CONCATENATE 'Not pulled: the inactive draft could not be discarded -' cv_error INTO cv_error SEPARATED BY space.` )
+      ( `        CLEAR li_log.` )
+      ( `      ENDIF.` )
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
@@ -876,7 +912,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `ENDFORM.` )
       " what a pull would overwrite: objects changed in the system, same-named objects in other packages
       ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string iv_keep TYPE abap_bool` )
-      ( `                         it_own TYPE string_table` )
+      ( `                         it_own TYPE string_table it_drafts TYPE string_table` )
       ( `                   CHANGING ct_items TYPE string_table ct_kept TYPE string_table cv_error TYPE string.` )
       ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
@@ -886,6 +922,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_known  TYPE devclass.` )
       ( `  DATA lt_kept   TYPE string_table.` )
       ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
+      ( `  DATA lv_users  TYPE string.` )
       ( `  CLEAR: ct_items, ct_kept.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
       ( `  IF li_repo IS NOT BOUND.` )
@@ -909,10 +946,11 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `            CONTINUE.` )
       ( `          ENDIF.` )
       ( `        ENDIF.` )
-      " as the last own pull left it: no change of anybody, named but no go needed
+      " as the last own pull left it: no change of anybody, named but no go needed - unless there is a draft
+      ( `        lv_users = zcl_aik_abapgit=>draft_users( i_type = <ls_item>-obj_type i_name = <ls_item>-obj_name it_drafts = it_drafts ).` )
       ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
       ( `        READ TABLE lt_kept TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
-      ( `        IF sy-subrc = 0 AND ( <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-overwrite OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add ).` )
+      ( `        IF sy-subrc = 0 AND lv_users IS INITIAL AND ( <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-overwrite OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add ).` )
       ( `          APPEND lv_line TO ct_kept.` )
       ( `          CONTINUE.` )
       ( `        ENDIF.` )
@@ -928,7 +966,19 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          CONCATENATE lv_line '(last changed by' <ls_item>-changed_by INTO lv_line SEPARATED BY space.` )
       ( `          CONCATENATE lv_line ')' INTO lv_line.` )
       ( `        ENDIF.` )
+      ( `        IF lv_users IS NOT INITIAL.` )
+      ( `          CONCATENATE lv_line ', the inactive draft of' INTO lv_line.` )
+      ( `          CONCATENATE lv_line lv_users 'is lost' INTO lv_line SEPARATED BY space.` )
+      ( `        ENDIF.` )
       ( `        APPEND lv_line TO ct_items.` )
+      ( `      ENDLOOP.` )
+      " changed on GitHub only: nothing active is lost, but a draft is
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action = zif_abapgit_objects=>c_deserialize_action-add OR action = zif_abapgit_objects=>c_deserialize_action-update.` )
+      ( `        lv_users = zcl_aik_abapgit=>draft_users( i_type = <ls_item>-obj_type i_name = <ls_item>-obj_name it_drafts = it_drafts ).` )
+      ( `        IF lv_users IS NOT INITIAL.` )
+      ( `          CONCATENATE 'overwrite' <ls_item>-obj_type <ls_item>-obj_name '- the inactive draft of' lv_users 'is lost' INTO lv_line SEPARATED BY space.` )
+      ( `          APPEND lv_line TO ct_items.` )
+      ( `        ENDIF.` )
       ( `      ENDLOOP.` )
       ( `      LOOP AT ls_checks-warning_package ASSIGNING <ls_item>.` )
       ( `        IF iv_keep = abap_true AND <ls_item>-obj_type = 'DEVC' AND <ls_item>-obj_name = iv_package.` )
@@ -1254,6 +1304,105 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
     IF sy-subrc <> 0.
       e_error = |abapGit API not usable (generated line { lv_line }): { lv_message }|.
       CLEAR r.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD draft_users.
+    LOOP AT it_drafts INTO DATA(lv_draft).
+      SPLIT lv_draft AT ` ` INTO DATA(lv_type) DATA(lv_name) DATA(lv_users).
+      IF lv_type = i_type AND lv_name = i_name.
+        r = lv_users.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD draft_programs.
+    " ZCL_X=====...CM001: the name filled up to 30 characters
+    DATA lv_key TYPE c LENGTH 30.
+    lv_key = i_name.
+    TRANSLATE lv_key USING ' ='.
+    DATA(lv_like) = |{ replace( val = CONV string( lv_key ) sub = `_` with = `#_` occ = 0 ) }%|.
+    DATA(lv_full) = |{ lv_key }CS|.
+    SELECT name FROM progdir WHERE state = 'I' AND name LIKE @lv_like ESCAPE '#' AND name <> @lv_full
+      ORDER BY name
+      INTO TABLE @rt.
+  ENDMETHOD.
+
+
+  METHOD discard_draft.
+    CHECK draft_programs( i_name ) IS NOT INITIAL.
+    DATA ls_key TYPE seoclskey.
+    ls_key-clsname = i_name.
+    TRY.
+        IF i_type = 'CLAS'.
+          CALL FUNCTION 'CLAS_OBJECT_RESET_INACTIVE'
+            EXPORTING
+              clskey                     = ls_key
+              reset_with_all_methods     = abap_true
+              suppress_access_permission = abap_true
+              corrnr                     = i_trkorr
+            EXCEPTIONS
+              not_existing               = 1
+              no_active                  = 2
+              no_access                  = 3
+              OTHERS                     = 4.
+        ELSE.
+          CALL FUNCTION 'INTF_OBJECT_RESET_INACTIVE'
+            EXPORTING
+              clskey                     = ls_key
+              suppress_access_permission = abap_true
+            EXCEPTIONS
+              not_existing               = 1
+              no_active                  = 2
+              no_access                  = 3
+              OTHERS                     = 4.
+        ENDIF.
+        IF sy-subrc = 2.
+          r = |{ i_type } { i_name } was never activated: activate or delete it, then run again|.
+          RETURN.
+        ENDIF.
+        " local types, local classes, tests; the draft of a method that is active as well: the function above
+        " takes it from the worklist, but leaves its source
+        LOOP AT draft_programs( i_name ) INTO DATA(lv_program).
+          IF lv_program+30(2) = 'CM'.
+            cl_oo_classname_service=>get_method_by_include(
+              EXPORTING incname = lv_program
+              RECEIVING mtdkey  = DATA(ls_method)
+              EXCEPTIONS OTHERS = 1 ).
+            CHECK sy-subrc = 0.
+            CALL FUNCTION 'METH_OBJECT_RESET_INACTIVE'
+              EXPORTING
+                mtdkey = ls_method
+                corrnr = i_trkorr
+              EXCEPTIONS
+                OTHERS = 1 ##FM_SUBRC_OK.
+          ELSEIF lv_program+30(2) = 'CC'.
+            CALL FUNCTION 'CINC_OBJECT_RESET_INACTIVE'
+              EXPORTING
+                program_name = lv_program
+                corrnr       = i_trkorr
+              EXCEPTIONS
+                OTHERS       = 1 ##FM_SUBRC_OK.
+          ENDIF.
+        ENDLOOP.
+        CALL FUNCTION 'SEO_BUFFER_REFRESH'
+          EXPORTING
+            version = '0'    " inactive
+            force   = abap_true.
+        CALL FUNCTION 'SEO_BUFFER_REFRESH'
+          EXPORTING
+            version = '1'    " active
+            force   = abap_true.
+      CATCH cx_sy_dyn_call_error INTO DATA(lx_call).
+        r = |{ i_type } { i_name }: { lx_call->get_text( ) }|.
+        RETURN.
+    ENDTRY.
+    DATA(lt_left) = draft_programs( i_name ).
+    IF lt_left IS NOT INITIAL.
+      r = |{ i_type } { i_name }: { lt_left[ 1 ] } stays inactive - go back to its active version in ADT or SE80, then run again|.
     ENDIF.
   ENDMETHOD.
 

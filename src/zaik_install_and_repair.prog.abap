@@ -909,6 +909,8 @@ CLASS lcl_kit DEFINITION FINAL.
                                 RETURNING VALUE(r) TYPE abap_bool.
     "! the object of an abapGit file is named in one of the lines ("overwrite CLAS ZCL_X - ...", "CLAS ZCL_X")
     CLASS-METHODS file_listed IMPORTING i_file TYPE csequence it_lines TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
+    "! headline of the plan when no object is missing: a pull that is still open is not "everything is there"
+    CLASS-METHODS nothing_to_install IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
     "! another step of the run (priority 1-2, with an action, not done) that is still open; empty = none.
     "! An empty package that waits for its go (PKG_OBSOLETE) holds nothing up
     CLASS-METHODS init_class_waits IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
@@ -1655,6 +1657,8 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_act_failed TYPE tt_act_failed.
     " repositories the last detection compared with GitHub, and those of them with tables left out
     DATA mt_compared TYPE string_table.
+    " repositories pulled in this run: what is inactive there now comes from the pull
+    DATA mt_pulled TYPE string_table.
     DATA mt_left_out TYPE string_table.
     " repositories this run switched to another branch: nobody has seen yet what their pull overwrites
     DATA mt_switched TYPE string_table.
@@ -1828,6 +1832,11 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_foreign_locks.
     "! syntax check of the classes, interfaces and programs of a repository after its pull
     METHODS repo_syntax IMPORTING i_package TYPE devclass.
+    "! object directory entry of a row of the worklist (method, include, ... -> its class, program, ...)
+    CLASS-METHODS main_object IMPORTING is_row TYPE dwinactiv RETURNING VALUE(rs) TYPE tadir.
+    "! inactive drafts below the package, "TYPE NAME users": a pull of the object loses them. Without what a pull
+    "! of this run left inactive itself (classes and interfaces: only a real inactive source counts)
+    METHODS drafts IMPORTING i_package TYPE devclass RETURNING VALUE(rt) TYPE string_table.
     METHODS tree_locks IMPORTING i_package TYPE devclass
                                  it_skip   TYPE ty_devclass_range OPTIONAL
                                  i_keep_root TYPE abap_bool DEFAULT abap_false
@@ -4470,7 +4479,7 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND |referenced project { ls_unref-obj_name }| TO lt_what.
     ENDLOOP.
     DATA(lv_what) = COND string( WHEN lt_what IS INITIAL
-                                   THEN COND #( WHEN lv_want = abap_true THEN `Nothing to install: everything is there`
+                                   THEN COND #( WHEN lv_want = abap_true THEN nothing_to_install( mt_issues )
                                                 ELSE `Nothing to delete: nothing of the project is installed` )
                                    ELSE |{ lv_verb }: { concat_lines_of( table = lt_what sep = `, ` ) }| ).
     mt_plan_what = lt_what.
@@ -5061,7 +5070,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_SYNTAX'    THEN `Error after a pull: a class, interface or program of the repository has a syntax ` &&
                                  `error although abapGit reported it as imported. The kit checks every class, ` &&
                                  `interface and program of the repository after its pull (as the editor does). Fix ` &&
-                                 `the source in the repository (Git), then pull again. Changes nothing.`
+                                 `the source in the repository (Git), then pull again. If the row names an inactive draft, the error ` &&
+                                 `may be in the draft: correct and activate it, or go back to the active version. Changes nothing.`
       WHEN 'UNINST_COLLECT' THEN `CRITICAL: objects of the repository are locked in another open request of your own. ` &&
                                  `CTS records an object in one request only, so their deletion could not be recorded ` &&
                                  `in P_TRKORR. The step merges that request into P_TRKORR with the SE09 function ` &&
@@ -5178,7 +5188,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that misses a file on ` &&
-                                 `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. Check the whole ` &&
+                                 `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. An inactive ` &&
+                                 `draft of a listed object is discarded, else it would be activated over the pulled version. Check the whole ` &&
                                  `list first (double-click the row). Reversible only from version management or by restoring the objects.`
       WHEN 'REPO_DATALOSS'  THEN `Warning: GitHub removes a field of these tables or gives it a type that does not hold ` &&
                                  `every old value, so a pull could lose data. The kit leaves these tables as they are and ` &&
@@ -7095,7 +7106,8 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_own TYPE string_table.
     DATA lv_own TYPE abap_bool.
     DATA lt_own_new TYPE string_table.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true lt_own
+    DATA(lt_drafts) = drafts( i_package ).
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true lt_own lt_drafts
                                            CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
     IF lv_error IS NOT INITIAL.
       DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
@@ -10319,7 +10331,8 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_take_error) = ``.
         DATA(lt_own) = own_files( ls_repo-package ).
         DATA(lt_kept) = VALUE string_table( ).
-        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep lt_own
+        DATA(lt_drafts) = drafts( ls_repo-package ).
+        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep lt_own lt_drafts
                                                    CHANGING lt_takeover lt_kept lv_take_error.
         LOOP AT lt_kept INTO DATA(lv_kept).
           add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
@@ -10437,15 +10450,7 @@ CLASS lcl_kit IMPLEMENTATION.
                            WHERE pgmid = 'R3TR' AND object = w~object AND obj_name = w~obj_name )
       INTO CORRESPONDING FIELDS OF TABLE @lt_sub.
     LOOP AT lt_sub INTO DATA(ls_sub).
-      DATA ls_e071 TYPE e071.
-      DATA ls_main TYPE tadir.
-      CLEAR ls_main.
-      ls_e071 = VALUE #( pgmid = 'LIMU' object = ls_sub-object obj_name = ls_sub-obj_name ).
-      CALL FUNCTION 'TR_CHECK_TYPE'
-        EXPORTING wi_e071  = ls_e071
-        IMPORTING we_tadir = ls_main.
-      " a method comes back with the fill characters of its class name (ZCL_X====): not the TADIR key
-      ls_main-obj_name = translate( val = CONV string( ls_main-obj_name ) from = `=` to = `` ).
+      DATA(ls_main) = main_object( ls_sub ).
       CHECK ls_main-obj_name IS NOT INITIAL.
       SELECT SINGLE devclass FROM tadir
         WHERE pgmid = 'R3TR' AND object = @ls_main-object AND obj_name = @ls_main-obj_name
@@ -10474,6 +10479,66 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_sub TO rt.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD main_object.
+    SELECT SINGLE * FROM tadir
+      WHERE pgmid = 'R3TR' AND object = @is_row-object AND obj_name = @is_row-obj_name
+      INTO @rs.
+    CHECK sy-subrc <> 0.
+    DATA(ls_e071) = VALUE e071( pgmid = 'LIMU' object = is_row-object obj_name = is_row-obj_name ).
+    CALL FUNCTION 'TR_CHECK_TYPE'
+      EXPORTING wi_e071  = ls_e071
+      IMPORTING we_tadir = rs.
+    " a method comes back with the fill characters of its class name (ZCL_X====): not the TADIR key
+    rs-obj_name = translate( val = CONV string( rs-obj_name ) from = `=` to = `` ).
+  ENDMETHOD.
+
+
+  METHOD drafts.
+    TYPES: BEGIN OF ty_draft,
+             object TYPE string,
+             uname  TYPE string,
+           END OF ty_draft.
+    DATA lt_drafts TYPE SORTED TABLE OF ty_draft WITH UNIQUE KEY object uname.
+    DATA(lv_pulled) = xsdbool( line_exists( mt_pulled[ table_line = i_package ] ) ).
+    LOOP AT inactive_objects( it_packages = subtree( i_package ) ) INTO DATA(ls_row).
+      DATA(ls_main) = main_object( ls_row ).
+      CHECK ls_main-obj_name IS NOT INITIAL.
+      IF ls_main-object = 'CLAS' OR ls_main-object = 'INTF'.
+        CHECK zcl_aik_abapgit=>draft_programs( ls_main-obj_name ) IS NOT INITIAL.
+      ELSE.
+        CHECK lv_pulled = abap_false.
+      ENDIF.
+      INSERT VALUE #( object = |{ ls_main-object } { ls_main-obj_name }| uname = ls_row-uname ) INTO TABLE lt_drafts.
+    ENDLOOP.
+    LOOP AT lt_drafts INTO DATA(ls_draft).
+      AT NEW object.
+        APPEND ls_draft-object TO rt ASSIGNING FIELD-SYMBOL(<lv_line>).
+        DATA(lv_sep) = ` `.
+      ENDAT.
+      <lv_line> = |{ <lv_line> }{ lv_sep }{ ls_draft-uname }|.
+      lv_sep = `, `.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD nothing_to_install.
+    DATA lt_last TYPE SORTED TABLE OF ty_issue WITH NON-UNIQUE KEY obj_name.
+    LOOP AT it_issues INTO DATA(ls_issue) WHERE category = 'REPO_PULL' OR category = 'REPO_TAKEOVER'.
+      " the last row of a repository counts: an earlier round may have failed
+      DELETE lt_last WHERE obj_name = ls_issue-obj_name.
+      INSERT ls_issue INTO TABLE lt_last.
+    ENDLOOP.
+    DELETE lt_last WHERE status = c_done.
+    DATA(lv_failed) = abap_false.
+    LOOP AT lt_last TRANSPORTING NO FIELDS WHERE status = c_failed.
+      lv_failed = abap_true.
+    ENDLOOP.
+    r = COND #( WHEN lt_last IS INITIAL    THEN `Nothing to install: everything is there`
+                WHEN lv_failed = abap_true THEN `No object is missing, but a pull failed: objects here still differ from GitHub`
+                ELSE `No object is missing, but a pull is open: objects here differ from GitHub` ).
   ENDMETHOD.
 
 
@@ -10567,7 +10632,8 @@ CLASS lcl_kit IMPLEMENTATION.
       add( i_prio = 2 i_kind = c_install i_category = 'INACTIVE' i_object = ls_ddic-object i_name = CONV #( ls_ddic-obj_name )
            i_warn = abap_true
            i_info = |{ ls_ddic-object } { ls_ddic-obj_name } has an inactive version of { ls_ddic-uname } that is not in the | &&
-                    |worklist (an activation failed) - the active version stays in use, the kit does not activate it| ).
+                    |worklist (an activation failed) - the active version stays in use, the kit does not activate it. Way out: the | &&
+                    |next activation of the object in SE11 or by a pull| ).
     ENDLOOP.
 
     DATA(lt_inactive) = inactive_objects( ).
@@ -11071,8 +11137,12 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lt_own) = own_files( ls_repo-package ).
     DATA lt_own_new TYPE string_table.
     DATA lv_own TYPE abap_bool.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep lt_own
+    DATA(lt_drafts) = drafts( ls_repo-package ).
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep lt_own lt_drafts
                                            CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
+    IF lv_error IS INITIAL OR lv_status IS NOT INITIAL.
+      APPEND ls_repo-package TO mt_pulled.
+    ENDIF.
     " limit: a change made while the pull is running, after its object was imported, cannot be told apart and
     " counts as the pull's own - the next pull overwrites it without a go.
     " what the system writes differently from GitHub right after this pull is no change of a developer: the
@@ -11216,6 +11286,7 @@ CLASS lcl_kit IMPLEMENTATION.
       ORDER BY object, obj_name
       INTO TABLE @DATA(lt_objects).
     DATA(lv_errors) = 0.
+    DATA(lt_drafts) = drafts( i_package ).
     LOOP AT lt_objects INTO DATA(ls_object).
       DATA(lv_prog) = SWITCH program( ls_object-object
         WHEN 'CLAS' THEN cl_oo_classname_service=>get_classpool_name( CONV #( ls_object-obj_name ) )
@@ -11233,9 +11304,13 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK sy-subrc <> 0.
       lv_errors += 1.
       CHECK lv_errors <= 20.
+      DATA(lv_users) = zcl_aik_abapgit=>draft_users( i_type = ls_object-object i_name = ls_object-obj_name it_drafts = lt_drafts ).
       add( i_prio = 2 i_kind = c_install i_category = 'REPO_SYNTAX' i_object = ls_object-object
            i_name = ls_object-obj_name i_devclass = i_package i_error = abap_true
-           i_info = |Syntax error (line { lv_line }): { lv_msg }| ).
+           i_info = |Syntax error (line { lv_line }): { lv_msg }| &&
+                    COND string( WHEN lv_users IS NOT INITIAL
+                                 THEN | - may come from the inactive draft of { lv_users }, not from GitHub: correct and activate it | &&
+                                      |or go back to the active version| ) ).
     ENDLOOP.
     IF lv_errors > 20.
       add( i_prio = 2 i_kind = c_install i_category = 'REPO_SYNTAX' i_object = 'DEVC'
@@ -11578,7 +11653,7 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_before) = lines( lt_objects ).
     IF lv_before = 0.
       " found before an earlier step of this run (e.g. the pull) activated the objects
-      r = `Nothing inactive any more (activated by an earlier step of this run)`.
+      r = `Nothing inactive any more (activated or discarded by an earlier step of this run)`.
       RETURN.
     ENDIF.
     IF i_test = abap_true.
@@ -11619,7 +11694,10 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_count = lines( lt_objects ).
     ENDWHILE.
     r = |{ lv_recorded }{ lv_before } -> { lv_count } inactive after { lv_pass } pass(es)|
-     && COND string( WHEN lv_count > 0 THEN fail( ` - ERROR: still inactive, see ADT Activate Inactive Objects` ) ).
+     && COND string( WHEN lv_count > 0
+                     THEN fail( | - ERROR: still inactive: { lt_objects[ 1 ]-object } { lt_objects[ 1 ]-obj_name } of { lt_objects[ 1 ]-uname }| &&
+                                |{ COND string( WHEN lv_count > 1 THEN ` ...` ) } - correct and activate it in ADT, or go back to | &&
+                                |its active version| ) ).
   ENDMETHOD.
 
 
@@ -16281,6 +16359,8 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS diff_row_fits_the_log FOR TESTING.
     METHODS own_state_is_read_back FOR TESTING.
     METHODS failed_activation_stays FOR TESTING.
+    METHODS open_pull_is_not_all_there FOR TESTING.
+    METHODS draft_is_found_by_object FOR TESTING.
     METHODS catalog_of_unselected FOR TESTING.
     METHODS catalog_not_promised FOR TESTING.
     METHODS business_catalog_stays FOR TESTING.
@@ -16607,6 +16687,27 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_true i_new = abap_false ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_false i_new = abap_true ) ).
   ENDMETHOD.
+
+  METHOD open_pull_is_not_all_there.
+    cl_abap_unit_assert=>assert_equals( exp = `Nothing to install: everything is there` act = lcl_kit=>nothing_to_install( VALUE #( ) ) ).
+    DATA(lt_issues) = VALUE lcl_kit=>tt_issue( ( category = 'REPO_PULL' obj_name = 'ZA' status = '@03@' )
+                                               ( category = 'REPO_PULL' obj_name = 'ZA' status = '@5B@' ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Nothing to install: everything is there` act = lcl_kit=>nothing_to_install( lt_issues ) ).
+    APPEND VALUE #( category = 'REPO_TAKEOVER' obj_name = 'ZB' status = '@5C@' ) TO lt_issues.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*a pull is open*` act = lcl_kit=>nothing_to_install( lt_issues ) ).
+    APPEND VALUE #( category = 'REPO_PULL' obj_name = 'ZC' status = '@03@' ) TO lt_issues.
+    cl_abap_unit_assert=>assert_char_cp( exp = `*a pull failed*` act = lcl_kit=>nothing_to_install( lt_issues ) ).
+  ENDMETHOD.
+
+
+  METHOD draft_is_found_by_object.
+    DATA(lt_drafts) = VALUE string_table( ( `CLAS ZCL_X DEV1, DEV2` ) ( `PROG ZCL_X2 DEV3` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `DEV1, DEV2`
+                                        act = zcl_aik_abapgit=>draft_users( i_type = 'CLAS' i_name = 'ZCL_X' it_drafts = lt_drafts ) ).
+    cl_abap_unit_assert=>assert_initial( zcl_aik_abapgit=>draft_users( i_type = 'CLAS' i_name = 'ZCL_X2' it_drafts = lt_drafts ) ).
+    cl_abap_unit_assert=>assert_initial( zcl_aik_abapgit=>draft_users( i_type = 'CLAS' i_name = 'ZCL' it_drafts = lt_drafts ) ).
+  ENDMETHOD.
+
 
   METHOD failed_activation_stays.
     " #269: the second pull of the run had no error, the table of the first one is still not active
