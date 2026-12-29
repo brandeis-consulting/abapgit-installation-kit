@@ -18,7 +18,13 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
     DATA mo_git TYPE REF TO ltd_git.
     DATA mo TYPE REF TO lcl_kit.
     METHODS put IMPORTING it TYPE ANY TABLE.
+    "! rows of any table: fields NAME=value separated by ;, rows by |
+    METHODS fill IMPORTING i_table TYPE csequence i_rows TYPE csequence.
     METHODS json RETURNING VALUE(r) TYPE string.
+    "! the project with one app, its catalog and one job catalog
+    METHODS json_app RETURNING VALUE(r) TYPE string.
+    "! service binding, group, hash and job catalog of JSON_APP in the system
+    METHODS install_app IMPORTING i_json TYPE string OPTIONAL.
     METHODS new_kit IMPORTING i_json TYPE string OPTIONAL.
     METHODS object IMPORTING i_object TYPE csequence i_name TYPE csequence i_package TYPE csequence DEFAULT c_core
                              i_deleted TYPE abap_bool OPTIONAL.
@@ -44,7 +50,8 @@ CLASS ltc_db IMPLEMENTATION.
       ( 'AGR_DEFINE' ) ( 'AGR_USERS' ) ( 'AGR_BUFFI' ) ( '/UI2/PB_C_PAGE' ) ( '/UI2/PB_C_PAGEM' ) ( '/UI2/PB_C_CHIP' ) ( '/UI2/PB_C_CHIPM' )
       ( 'SOTR_HEAD' ) ( 'SOTR_HEADU' ) ( 'SOTR_USE' ) ( 'SOTR_USEU' ) ( 'DDLDEPENDENCY' ) ( 'DDFIELDANNO' ) ( 'TRNSPACE' ) ( 'TOBJ' ) ( 'TDDAT' )
       ( 'REPOSRC' ) ( 'DDDDLSRC' ) ( 'ACMDCLSRC' ) ( 'DDLXSRC' ) ( 'SRVDSRC' ) ( 'SRVB_HEAD' ) ( '/IWBEP/I_V4_MSGR' ) ( 'O2APPL' )
-      ( 'ICFSERVICE' ) ( 'BALOBJ' ) ( 'OBJH' ) ( 'TOBC' ) ).
+      ( 'ICFSERVICE' ) ( 'BALOBJ' ) ( 'OBJH' ) ( 'TOBC' )
+      ( 'AGR_1251' ) ( 'APJ_D_JOB_EXE' ) ( '/IWFND/C_V4_MSGR' ) ).
     SELECT tabname FROM dd02l FOR ALL ENTRIES IN @lt_names
       WHERE tabname = @lt_names-table_line AND as4local = 'A'
       INTO TABLE @DATA(lt_there).
@@ -74,6 +81,50 @@ CLASS ltc_db IMPLEMENTATION.
 
   METHOD put.
     go_db->insert_test_data( it ).
+  ENDMETHOD.
+
+  METHOD fill.
+    DATA lr_table TYPE REF TO data.
+    FIELD-SYMBOLS <lt_table> TYPE STANDARD TABLE.
+    CREATE DATA lr_table TYPE STANDARD TABLE OF (i_table) WITH EMPTY KEY.
+    ASSIGN lr_table->* TO <lt_table>.
+    SPLIT i_rows AT '|' INTO TABLE DATA(lt_rows).
+    LOOP AT lt_rows INTO DATA(lv_row).
+      APPEND INITIAL LINE TO <lt_table> ASSIGNING FIELD-SYMBOL(<ls_row>).
+      DATA(lt_fields) = VALUE string_table( ).
+      SPLIT lv_row AT ';' INTO TABLE lt_fields.
+      LOOP AT VALUE string_table( ( `MANDT` ) ( `CLIENT` ) ) INTO DATA(lv_client).
+        ASSIGN COMPONENT lv_client OF STRUCTURE <ls_row> TO FIELD-SYMBOL(<lv_value>).
+        IF sy-subrc = 0.
+          <lv_value> = sy-mandt.
+        ENDIF.
+      ENDLOOP.
+      LOOP AT lt_fields INTO DATA(lv_field).
+        SPLIT lv_field AT '=' INTO DATA(lv_name) DATA(lv_value).
+        ASSIGN COMPONENT lv_name OF STRUCTURE <ls_row> TO <lv_value>.
+        IF sy-subrc <> 0.
+          cl_abap_unit_assert=>fail( |{ i_table } has no field { lv_name }| ).
+        ENDIF.
+        <lv_value> = lv_value.
+      ENDLOOP.
+    ENDLOOP.
+    put( <lt_table> ).
+  ENDMETHOD.
+
+  METHOD json_app.
+    r = replace( val = json( ) sub = `"packages":[]` with = `"packages":[],"launchpad":{"catalogs":[{"id":"ZUT_CAT","titles":[{"langu":"E","title":"UT"}]}],` &&
+      `"role":"ZUT_ROLE","businessCatalog":"ZUT_BC"},"apps":[{"serviceBinding":"ZUT_SRV","launchpadApp":{"catalog":"ZUT_CAT",` &&
+      `"semanticObject":"ZUTObject","action":"display","ui5AppId":"zut.app","bsp":"ZUT_BSP","texts":[{"langu":"E","title":"My app"}]},` &&
+      `"su24":{"object":"G4BA","name":"ZUT_SRV","authorizations":[{"object":"Z_UT","okflag":"Y","fields":[{"field":"ACTVT","values":["03"]}]}]}}],` &&
+      `"jobCatalogs":[{"jobCatalog":"ZUT_JOB","su24":{"object":"SAJC","name":"ZUT_JOB","authorizations":[]}}]` ).
+  ENDMETHOD.
+
+  METHOD install_app.
+    object( i_object = 'SRVB' i_name = 'ZUT_SRV' ).
+    object( i_object = 'G4BA' i_name = 'ZUT_SRV' ).
+    object( i_object = 'SAJC' i_name = 'ZUT_JOB' ).
+    fill( i_table = 'USOBHASH' i_rows = `NAME=HASHSRV;TYPE=HT;PGMID=R3TR;OBJECT=G4BA;OBJ_NAME=ZUT_SRV|NAME=HASHJOB;TYPE=HT;PGMID=R3TR;OBJECT=SAJC;OBJ_NAME=ZUT_JOB` ).
+    new_kit( COND #( WHEN i_json IS INITIAL THEN json_app( ) ELSE i_json ) ).
   ENDMETHOD.
 
   METHOD json.
