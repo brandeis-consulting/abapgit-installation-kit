@@ -694,73 +694,6 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    ENDLOOP.` )
       ( `  ENDIF.` )
       ( `ENDFORM.` )
-      ( `FORM repo_exclude_remote USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
-      ( `                               iv_release TYPE i iv_apply TYPE abap_bool` )
-      ( `                         CHANGING ct_missing TYPE string_table cv_error TYPE string.` )
-      ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
-      ( `  DATA lt_files    TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
-      ( `  DATA ls_file     TYPE zif_abapgit_git_definitions=>ty_file.` )
-      ( `  DATA ls_settings TYPE zif_abapgit_persistence=>ty_repo-local_settings.` )
-      ( `  DATA lt_parts    TYPE string_table.` )
-      ( `  DATA lv_part     TYPE string.` )
-      ( `  DATA lv_path     TYPE string.` )
-      ( `  DATA lv_pattern  TYPE string.` )
-      ( `  DATA lv_len      TYPE i.` )
-      ( `  DATA lv_off      TYPE i.` )
-      ( `  DATA lv_year     TYPE string.` )
-      ( `  DATA lv_sep      TYPE string.` )
-      ( `  DATA lv_need     TYPE i.` )
-      ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
-      ( `  CLEAR ct_missing.` )
-      ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
-      ( `  IF li_repo IS NOT BOUND.` )
-      ( `    RETURN.` )
-      ( `  ENDIF.` )
-      ( `  TRY.` )
-      ( `      lt_files = li_repo->get_files_remote( ).` )
-      ( `      ls_settings = li_repo->get_local_settings( ).` )
-      ( `      LOOP AT lt_files INTO ls_file.` )
-      ( `        SPLIT ls_file-path AT '/' INTO TABLE lt_parts.` )
-      ( `        CLEAR lv_path.` )
-      ( `        LOOP AT lt_parts INTO lv_part.` )
-      ( `          IF lv_part IS INITIAL.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          CONCATENATE lv_path '/' lv_part INTO lv_path.` )
-      ( `          lv_len = strlen( lv_part ).` )
-      ( `          IF lv_len <= 5.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          lv_off = lv_len - 4.` )
-      ( `          lv_year = lv_part+lv_off(4).` )
-      ( `          lv_off = lv_len - 5.` )
-      ( `          lv_sep = lv_part+lv_off(1).` )
-      ( `          IF lv_sep <> '_' OR lv_year CN '0123456789'.` )
-      ( `            CONTINUE.` )
-      ( `          ENDIF.` )
-      ( `          CASE lv_year.` )
-      ( `*RELEASE_OF_YEAR*` )
-      ( `            WHEN OTHERS. lv_need = 0.` )
-      ( `          ENDCASE.` )
-      ( `          IF lv_need > iv_release.` )
-      ( `            CONCATENATE lv_path '/*' INTO lv_pattern.` )
-      ( `            READ TABLE ls_settings-exclude_remote_paths WITH KEY table_line = lv_pattern TRANSPORTING NO FIELDS.` )
-      ( `            IF sy-subrc <> 0.` )
-      ( `              APPEND lv_pattern TO ls_settings-exclude_remote_paths.` )
-      ( `              APPEND lv_pattern TO ct_missing.` )
-      ( `            ENDIF.` )
-      ( `            EXIT.` )
-      ( `          ENDIF.` )
-      ( `        ENDLOOP.` )
-      ( `      ENDLOOP.` )
-      ( `      IF iv_apply = abap_true AND ct_missing IS NOT INITIAL.` )
-      ( `        li_repo->set_local_settings( ls_settings ).` )
-      ( `        COMMIT WORK AND WAIT.` )
-      ( `      ENDIF.` )
-      ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
-      ( `      cv_error = lx_error->get_text( ).` )
-      ( `  ENDTRY.` )
-      ( `ENDFORM.` )
       " names of the objects in the remote repository (file name = object name, '#' for '/')
       ( `FORM repo_object_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
       ( `                       CHANGING ct_names TYPE string_table ct_keys TYPE string_table.` )
@@ -976,7 +909,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
       " folders of packages the descriptor marks for other releases (key stacks), by folder name
-      " (folder logic FULL: folder = package name in lower case) - excluded like the _YYYY folders
+      " (folder logic FULL: folder = package name in lower case)
       ( `FORM repo_exclude_remote_names USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string` )
       ( `                                     it_names TYPE string_table iv_apply TYPE abap_bool` )
       ( `                               CHANGING ct_missing TYPE string_table cv_error TYPE string.` )
@@ -1033,20 +966,6 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDTRY.` )
       ( `ENDFORM.` ) ).
 
-    " the release mapping of the kit (RELEASE_OF_YEAR), not a copy of it
-    DATA(lv_map_at) = line_index( lt_code[ table_line = `*RELEASE_OF_YEAR*` ] ).
-    IF lv_map_at > 0.
-      DELETE lt_code INDEX lv_map_at.
-      DATA(lv_year) = 2100.
-      WHILE lv_year > 2000.
-        lv_year -= 1.
-        DATA(lv_need) = release_of_year( |{ lv_year }| ).
-        IF lv_need > 0.
-          INSERT |            WHEN '{ lv_year }'. lv_need = { lv_need }.| INTO lt_code INDEX lv_map_at.
-        ENDIF.
-      ENDWHILE.
-    ENDIF.
-
     GENERATE SUBROUTINE POOL lt_code NAME r MESSAGE lv_message LINE lv_line.
     IF sy-subrc <> 0.
       e_error = |abapGit API not usable (generated line { lv_line }): { lv_message }|.
@@ -1098,8 +1017,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
 
 
   METHOD release_of_year.
-    " the one mapping year -> SAP_BASIS release, also generated into the subroutine pool
-    " (repo_exclude_remote); 0 = no requirement
+    " the one mapping year -> SAP_BASIS release; 0 = not known
     r = SWITCH #( i_year WHEN '2020' THEN 755 WHEN '2021' THEN 756 WHEN '2022' THEN 757
                          WHEN '2023' THEN 758 WHEN '2025' THEN 816
                          ELSE COND #( WHEN i_year > '2025' THEN 817 ) ).

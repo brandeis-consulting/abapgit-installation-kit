@@ -146,9 +146,6 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
     CLASS-METHODS json_bool IMPORTING i_json TYPE string i_key TYPE string RETURNING VALUE(r) TYPE string.
-    "! Package of the descriptor relevant for the release of year I_YEAR (key stacks):
-    "! true when the package is not in the descriptor or names no stacks
-    CLASS-METHODS relevant IMPORTING i_package TYPE csequence i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! AC (old abapCloud) -> '5', NAC (old standardAbap) -> ' ' (TDEVC-PACKAGE_KIND)
     CLASS-METHODS package_kind IMPORTING i_language_version TYPE csequence RETURNING VALUE(r) TYPE char1.
     "! A text file via HTTPS (descriptor, source of the app deployer)
@@ -622,23 +619,6 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     IF sy-subrc = 0.
       r = |https://raw.githubusercontent.com/{ lv_owner }/{ lv_repo }/{ i_branch }/installer/installation-descriptor.json|.
     ENDIF.
-  ENDMETHOD.
-
-
-  METHOD relevant.
-    r = abap_true.
-    READ TABLE gs-packages INTO DATA(ls_package) WITH KEY name = to_upper( condense( CONV string( i_package ) ) ).
-    IF sy-subrc <> 0 OR ls_package-stacks IS INITIAL OR i_year IS INITIAL.
-      RETURN.
-    ENDIF.
-    " the kit runs on ABAP Platform (on-premise, private cloud): its stack is the release year
-    r = abap_false.
-    LOOP AT ls_package-stacks INTO DATA(lv_release).
-      IF condense( lv_release ) = condense( CONV string( i_year ) ).
-        r = abap_true.
-        RETURN.
-      ENDIF.
-    ENDLOOP.
   ENDMETHOD.
 
 

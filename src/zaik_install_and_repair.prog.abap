@@ -222,9 +222,9 @@
 *&  REPO_I18N     translation files (.i18n.*) that still differ after the
 *&                pull: abapGit does not import every type on every
 *&                release (hint)
-*&  REPO_RELEASE  the repository contains packages for a newer release
-*&                (name suffix _YYYY, e.g. ZPROJ_CORE_2025 needs
-*&                SAP_BASIS 816): exclude their folders in the local
+*&  REPO_RELEASE  the repository contains packages for other releases
+*&                (key stacks of the installation descriptor; the
+*&                name does not matter): exclude their folders in the local
 *&                abapGit settings (exclude_remote_paths) before the pull
 *&  TRANSPORT_MIX packages of one repository record into different routes
 *&                (local and transportable) or do not match the request
@@ -856,6 +856,9 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
     "! Text of NO_DESCRIPTOR; I_ASK = the repository may be private (no destination set, not read without login)
     CLASS-METHODS no_descriptor_text IMPORTING i_error TYPE csequence i_ask TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! Packages of a descriptor that are not for the release of year I_YEAR: only key stacks decides
+    CLASS-METHODS not_for_year IMPORTING it_packages TYPE zcl_aik_descriptor=>ty_descriptor-packages i_year TYPE csequence
+                               RETURNING VALUE(rt) TYPE string_table.
     "! A step that ends with a cleared gateway cache: pulls and uninstalls, and what a pull follows
     CLASS-METHODS clears_gw_cache IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! A step that changes the launchpad: the kit clears the launchpad caches once after it
@@ -1152,15 +1155,14 @@ CLASS lcl_kit DEFINITION FINAL.
     "! REPOS of the run log: the chosen repositories; an uninstall adds the ones it keeps as not the
     "! project's (REPO_FOREIGN, REPO_NAMESPACE), so they never keep the project in Installed projects
     METHODS run_repo_flags RETURNING VALUE(r) TYPE char8.
-    " release-dependent packages (suffix _YYYY) and transport routes
+    " release-dependent packages (key stacks of the descriptor) and transport routes
     METHODS system_release RETURNING VALUE(r) TYPE i.
     " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
     METHODS system_year RETURNING VALUE(r) TYPE string.
     " packages of the descriptor that name other releases (key stacks)
     METHODS other_release_packages RETURNING VALUE(rt) TYPE string_table.
-    " 'for SAP_BASIS 816 or higher' / 'for release 2025 only' - why a package does not fit this system
+    " 'for 2025 only' - why a package does not fit this system
     METHODS release_reason IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE string.
-    METHODS required_release IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE i.
     METHODS release_packages IMPORTING i_root TYPE devclass RETURNING VALUE(rt) TYPE string_table.
     METHODS release_tree RETURNING VALUE(rt) TYPE tt_devclass.
     METHODS transport_mix IMPORTING i_root TYPE devclass RETURNING VALUE(r) TYPE string.
@@ -4768,7 +4770,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK r IS INITIAL.
     r = SWITCH #( i_category
       WHEN 'REPO_MISSING'   THEN `Registers the GitHub repository in abapGit (local setting, not transported) and ` &&
-                                 `excludes folders for newer releases and of the descriptor's packages for other releases. When abapGit refuses a package tree that mixes packages with ` &&
+                                 `excludes the folders of the descriptor's packages for other releases. When abapGit refuses a package tree that mixes packages with ` &&
                                  `and without change recording, deletes the empty subpackages with recording (abapGit API, ` &&
                                  `in P_TRKORR; no direct table change; gated by S_TABU_DIS activity 02 for the groups of TADIR, DD02L ` &&
                                  `and DDDDLSRC like the kit's direct table changes; once per repository package in a run) and registers again; the pull (or PKG_RECORD) creates ` &&
@@ -4781,7 +4783,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `Reversible: remove the repository in abapGit (objects stay); deleted empty subpackages that are ` &&
                                  `folders of the repository come back with the pull once the registration works, packages of the ` &&
                                  `descriptor in a later round (PKG_MISSING); others do not.`
-      WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (name suffix _YYYY for a newer one, or key ` &&
+      WHEN 'REPO_RELEASE'   THEN `Excludes folders for another release (key ` &&
                                  `stacks of the installation descriptor) in the local abapGit settings (not transported, ` &&
                                  `the repository is unchanged). Reversible in the abapGit repository settings.`
       WHEN 'RELEASE_OBJ'    THEN `Warning: objects in a package for another release (a newer one, or not listed in key ` &&
@@ -7126,10 +7128,21 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD other_release_packages.
     " key stacks of the descriptor: per package, for which releases it is relevant - default all,
     " otherwise a clear statement per release
-    DATA(lv_year) = system_year( ).
-    CHECK lv_year IS NOT INITIAL.
-    LOOP AT zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WHERE stacks IS NOT INITIAL.
-      IF zcl_aik_descriptor=>relevant( i_package = ls_package-name i_year = lv_year ) = abap_false.
+    rt = not_for_year( it_packages = zcl_aik_descriptor=>gs-packages i_year = system_year( ) ).
+  ENDMETHOD.
+
+
+  METHOD not_for_year.
+    CHECK i_year IS NOT INITIAL.
+    LOOP AT it_packages INTO DATA(ls_package) WHERE stacks IS NOT INITIAL.
+      DATA(lv_relevant) = abap_false.
+      LOOP AT ls_package-stacks INTO DATA(lv_stack).
+        IF condense( lv_stack ) = condense( CONV string( i_year ) ).
+          lv_relevant = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      IF lv_relevant = abap_false.
         APPEND to_upper( condense( ls_package-name ) ) TO rt.
       ENDIF.
     ENDLOOP.
@@ -7138,52 +7151,30 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD release_reason.
     READ TABLE zcl_aik_descriptor=>gs-packages INTO DATA(ls_package) WITH KEY name = CONV string( i_devclass ).
-    IF sy-subrc = 0 AND ls_package-stacks IS NOT INITIAL.
-      r = |for { concat_lines_of( table = ls_package-stacks sep = `, ` ) } only (installation | &&
-          |descriptor, stacks), this system is { system_year( ) }|.
-    ELSE.
-      r = |for SAP_BASIS { required_release( i_devclass ) } or higher, this system has { system_release( ) }|.
-    ENDIF.
-  ENDMETHOD.
-
-
-  METHOD required_release.
-    " a package the descriptor marks for other releases: not for this system, whatever its name
-    DATA(lt_other) = other_release_packages( ).
-    IF line_exists( lt_other[ table_line = condense( CONV string( i_devclass ) ) ] ).
-      r = 9999.
-      RETURN.
-    ENDIF.
-    " package name suffix _YYYY = needs the on-premise release of that year (SAP_BASIS);
-    " no suffix: 0 = any release
-    DATA(lv_name) = condense( CONV string( i_devclass ) ).
-    DATA(lv_len) = strlen( lv_name ).
-    CHECK lv_len > 5.
-    DATA(lv_year) = substring( val = lv_name off = lv_len - 4 len = 4 ).
-    CHECK substring( val = lv_name off = lv_len - 5 len = 1 ) = '_' AND lv_year CO '0123456789'.
-    r = zcl_aik_abapgit=>release_of_year( lv_year ).
+    r = |for { concat_lines_of( table = ls_package-stacks sep = `, ` ) } only (installation | &&
+        |descriptor, stacks), this system is { system_year( ) }|.
   ENDMETHOD.
 
 
   METHOD release_packages.
-    " packages below i_root that need a newer release than this system (top of each subtree only,
+    " packages below i_root the descriptor marks for other releases (top of each subtree only,
     " the folder exclusion covers the subpackages)
     DATA lv_parent TYPE devclass.
-    DATA(lv_system) = system_release( ).
-    CHECK lv_system > 0.
+    DATA(lt_other) = other_release_packages( ).
+    CHECK lt_other IS NOT INITIAL.
     DATA(lt_tree) = subtree( i_root ).
     LOOP AT lt_tree INTO DATA(lv_pack).
-      CHECK required_release( lv_pack ) > lv_system.
+      CHECK line_exists( lt_other[ table_line = condense( CONV string( lv_pack ) ) ] ).
       CLEAR lv_parent.
       SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_pack INTO @lv_parent.
-      CHECK required_release( lv_parent ) <= lv_system.
+      CHECK NOT line_exists( lt_other[ table_line = condense( CONV string( lv_parent ) ) ] ).
       APPEND CONV string( lv_pack ) TO rt.
     ENDLOOP.
   ENDMETHOD.
 
 
   METHOD release_tree.
-    " all packages (with subpackages) below the root that need a newer release
+    " all packages (with subpackages) below the root for other releases
     LOOP AT release_packages( p_all ) INTO DATA(lv_pack).
       APPEND LINES OF subtree( CONV #( lv_pack ) ) TO rt.
     ENDLOOP.
@@ -9429,7 +9420,7 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name } stays on branch { lv_branch_want }: it has no branch { condense( CONV string( p_branch ) ) }| ).
       ENDIF.
 
-      " packages for a newer release: exclude their folders locally before anything is pulled
+      " packages for other releases: exclude their folders locally before anything is pulled
       DATA(lt_release) = release_packages( ls_repo-package ).
       IF lt_release IS NOT INITIAL.
         DATA(lt_missing) = VALUE string_table( ).
@@ -10443,7 +10434,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD exclude_release.
-    " local abapGit setting exclude_remote_paths: the folders of packages for a newer release are
+    " local abapGit setting exclude_remote_paths: the folders of packages for other releases are
     " neither pulled nor treated as local objects to delete (the repository stays unchanged)
     DATA lt_missing TYPE string_table.
     DATA(lt_release) = release_packages( CONV #( i_name ) ).
@@ -10473,10 +10464,15 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD exclude_release_remote.
-    " before the first pull the packages for a newer release do not exist locally: the folders
-    " are found in the remote file list (name suffix _YYYY) and excluded in the local abapGit
-    " settings (not transported, the repository is unchanged)
+    " before the first pull the packages for other releases do not exist locally: their folders
+    " are found in the remote file list by the names of the descriptor (key stacks) and excluded in
+    " the local abapGit settings (not transported, the repository is unchanged)
     DATA lt_missing TYPE string_table.
+    DATA(lt_other) = other_release_packages( ).
+    IF lt_other IS INITIAL.
+      r = `Nothing to exclude (remote)`.
+      RETURN.
+    ENDIF.
     DATA(lv_pool) = git_pool( ).
     IF lv_pool IS INITIAL.
       r = fail( |ERROR: { mv_pool_error }| ).
@@ -10484,19 +10480,10 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_package) = CONV devclass( i_name ).
-    DATA(lv_release) = system_release( ).
     DATA(lv_apply)   = xsdbool( i_test = abap_false ).
     DATA(lv_error)   = ``.
-    PERFORM repo_exclude_remote IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lv_release lv_apply
-                                                    CHANGING lt_missing lv_error.
-    " and the folders of packages the descriptor marks for other releases
-    DATA(lt_other) = other_release_packages( ).
-    IF lv_error IS INITIAL AND lt_other IS NOT INITIAL.
-      DATA lt_missing_other TYPE string_table.
-      PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lt_other lv_apply
-                                                            CHANGING lt_missing_other lv_error.
-      APPEND LINES OF lt_missing_other TO lt_missing.
-    ENDIF.
+    PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lt_other lv_apply
+                                                          CHANGING lt_missing lv_error.
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lt_missing IS INITIAL   THEN `Nothing to exclude (remote)`
                 WHEN i_test = abap_true      THEN |Exclude before the first pull: { concat_lines_of( table = lt_missing sep = `, ` ) }|
@@ -10895,7 +10882,7 @@ CLASS lcl_kit IMPLEMENTATION.
         ELSE.
           lv_result = register_repo( i_name = cs_issue-obj_name i_test = i_test ).
         ENDIF.
-        " folders for a newer release: excluded right away from the remote file list, before the
+        " folders for other releases: excluded right away from the remote file list, before the
         " first pull (the local packages do not exist yet)
         IF mv_failed = abap_false AND i_test = abap_false.
           lv_result = |{ lv_result } / { exclude_release_remote( i_name = cs_issue-obj_name i_test = i_test ) }|.
@@ -10903,9 +10890,8 @@ CLASS lcl_kit IMPLEMENTATION.
           " the test run cannot read the remote file list of an unregistered repository: it names what it can
           DATA(lt_test_other) = other_release_packages( ).
           " after the register text: its deletion candidates come first (the run log keeps 255 characters)
-          lv_result = |{ lv_result }. Excludes before the first pull folders for a newer release (_YYYY)| &&
-                      |{ COND string( WHEN lt_test_other IS NOT INITIAL
-                                      THEN | and of { concat_lines_of( table = lt_test_other sep = `, ` ) }| ) }|.
+          lv_result = |{ lv_result }{ COND string( WHEN lt_test_other IS NOT INITIAL
+                        THEN |. Excludes before the first pull the folders of { concat_lines_of( table = lt_test_other sep = `, ` ) }| ) }|.
         ENDIF.
       WHEN 'TADIR_DELFLAG'.
         lv_result = clear_deletion_flag( i_object = cs_issue-object i_name = cs_issue-obj_name i_test = i_test ).
@@ -14708,6 +14694,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS role_stays_for_other_jobs FOR TESTING.
     METHODS caches_are_announced FOR TESTING.
     METHODS names_are_cut FOR TESTING.
+    METHODS stacks_decide_the_release FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
@@ -14742,6 +14729,21 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_false( lcl_kit=>clears_gw_cache( `PKG_TEXT` ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>clears_lp_cache( `LP_APP` ) ).
     cl_abap_unit_assert=>assert_false( lcl_kit=>clears_lp_cache( `REPO_PULL` ) ).
+  ENDMETHOD.
+
+  METHOD stacks_decide_the_release.
+    " #180: the year in a name decides nothing any more, only key stacks of the descriptor
+    DATA(lt_packages) = VALUE zcl_aik_descriptor=>ty_descriptor-packages(
+      ( name = `Z_ANY` )
+      ( name = `Z_NAME_ONLY_2025` )
+      ( name = `Z_OLD` stacks = VALUE #( ( `2023` ) ) )
+      ( name = `z_new` stacks = VALUE #( ( `2025` ) ( `2026` ) ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>not_for_year( it_packages = lt_packages i_year = `2023` )
+                                        exp = VALUE string_table( ( `Z_NEW` ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = lcl_kit=>not_for_year( it_packages = lt_packages i_year = `2026` )
+                                        exp = VALUE string_table( ( `Z_OLD` ) ) ).
+    " a release the kit does not know: nothing is left out
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>not_for_year( it_packages = lt_packages i_year = `` ) ).
   ENDMETHOD.
 
   METHOD names_are_cut.
