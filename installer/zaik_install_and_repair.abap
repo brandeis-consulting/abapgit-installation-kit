@@ -980,6 +980,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! uninstall step of a repository that a later round follows with the deletion of its objects: the test
     "! run only sees this one, the real run clears the gateway cache (#251)
     CLASS-METHODS before_repo_delete IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! value of the authorization field ABP_LNG_VS as the administrator enters it
+    CLASS-METHODS language_version_value IMPORTING i_version TYPE csequence RETURNING VALUE(r) TYPE string.
     "! A step that ends with a cleared gateway cache: pulls and uninstalls, and what a pull follows
     CLASS-METHODS clears_gw_cache IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! A step that changes the launchpad: the kit clears the launchpad caches once after it
@@ -10802,6 +10804,11 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD language_version_value.
+    r = COND #( WHEN i_version = space OR i_version = 'X' THEN `' ' (blank, Standard ABAP)` ELSE |{ i_version }| ).
+  ENDMETHOD.
+
+
   METHOD uninst_auth_missing.
     DATA lt_tree TYPE RANGE OF devclass.
     lt_tree = VALUE #( FOR lv_pkg IN root_tree( ) ( sign = 'I' option = 'EQ' low = lv_pkg ) ).
@@ -10842,8 +10849,12 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     CHECK lt_progs IS NOT INITIAL.
     SELECT DISTINCT uccheck FROM trdir WHERE name IN @lt_progs INTO TABLE @DATA(lt_versions).
-    " UCCHECK holds the source form: X = Standard ABAP, which SAP does not check at the delete (#188)
-    DELETE lt_versions WHERE uccheck = 'X' OR uccheck = space.
+    " UCCHECK holds the source form: X = Standard ABAP. SAP converts it to blank and checks that value, too (#188)
+    LOOP AT lt_versions ASSIGNING FIELD-SYMBOL(<lv_version>) WHERE uccheck = 'X'.
+      <lv_version>-uccheck = space.
+    ENDLOOP.
+    SORT lt_versions BY uccheck.
+    DELETE ADJACENT DUPLICATES FROM lt_versions COMPARING uccheck.
     " typed as the API returns it (a RECEIVING of REF TO OBJECT would not fit), called dynamically
     DATA lo_lang TYPE REF TO object.
     DATA lr_handler TYPE REF TO data.
@@ -10868,7 +10879,7 @@ CLASS lcl_kit IMPLEMENTATION.
             lv_ok = abap_true.    " cannot be determined: SAP decides at the delete
         ENDTRY.
         IF lv_ok = abap_false.
-          r = |{ r }S_ABPLNGVS (ABP_LNG_VS { lv_version-uccheck }, ACTVT { lv_actvt }) for the sources; |.
+          r = |{ r }S_ABPLNGVS (ABP_LNG_VS { language_version_value( lv_version-uccheck ) }, ACTVT { lv_actvt }) for the sources; |.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
@@ -16131,6 +16142,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS catalog_not_promised FOR TESTING.
     METHODS business_catalog_stays FOR TESTING.
     METHODS uninstall_first_round FOR TESTING.
+    METHODS standard_abap_is_blank FOR TESTING.
     METHODS overwritten_source FOR TESTING.
     METHODS failed_pull_resolved FOR TESTING.
     METHODS left_out_is_not_settled FOR TESTING.
@@ -16422,6 +16434,11 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `catalog ZC (only if a selected repository uses it)` act = lcl_kit=>catalog_maybe( `ZC` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `catalog ZC` act = lcl_kit=>plan_entry( lcl_kit=>catalog_maybe( `ZC` ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `repository Base` act = lcl_kit=>plan_entry( `repository Base` ) ).
+  ENDMETHOD.
+
+  METHOD standard_abap_is_blank.
+    cl_abap_unit_assert=>assert_equals( exp = `' ' (blank, Standard ABAP)` act = lcl_kit=>language_version_value( ` ` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `5` act = lcl_kit=>language_version_value( `5` ) ).
   ENDMETHOD.
 
   METHOD uninstall_first_round.
