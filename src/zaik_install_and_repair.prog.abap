@@ -911,6 +911,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! the object of an abapGit file is named in one of the lines ("overwrite CLAS ZCL_X - ...", "CLAS ZCL_X")
     CLASS-METHODS file_listed IMPORTING i_file TYPE csequence it_lines TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
     "! headline of the plan when no object is missing: a pull that is still open is not "everything is there"
+    "! the last pull or takeover row of the repository is not done (open, only tested or failed)
+    CLASS-METHODS pull_open IMPORTING it_issues TYPE tt_issue i_package TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     CLASS-METHODS nothing_to_install IMPORTING it_issues TYPE tt_issue RETURNING VALUE(r) TYPE string.
     "! another step of the run (priority 1-2, with an action, not done) that is still open; empty = none.
     "! An empty package that waits for its go (PKG_OBSOLETE) holds nothing up
@@ -4301,6 +4303,14 @@ CLASS lcl_kit IMPLEMENTATION.
                                                          AND repo_registered( ls_repo-package ) = abap_true )
                                            ELSE xsdbool( package_exists( ls_repo-package ) = abap_true
                                                          OR repo_registered( ls_repo-package ) = abap_true ) ).
+      " package and registration come before the pull: without its objects, or new in this run, the
+      " repository is installed only after the pull (a repository of packages alone has no objects)
+      IF lv_want = abap_true AND lv_installed = abap_true AND ls_repo-selected = abap_true
+         AND pull_open( it_issues = mt_issues i_package = ls_repo-package ) = abap_true
+         AND ( line_exists( mt_what_start[ table_line = |repository { ls_repo-name }| ] )
+               OR release_content( ls_repo-package ) IS INITIAL ).
+        lv_installed = abap_false.
+      ENDIF.
       APPEND VALUE #( prio = -1 kind = 'Plan' category = 'PLAN_REPO' object = 'DEVC' obj_name = ls_repo-package
                       status = COND #( WHEN ls_repo-selected = abap_true AND lv_installed = lv_want THEN c_ok
                                        ELSE c_hint )
@@ -10584,6 +10594,14 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD pull_open.
+    LOOP AT it_issues INTO DATA(ls_issue) WHERE ( category = 'REPO_PULL' OR category = 'REPO_TAKEOVER' )
+                                            AND obj_name = i_package.
+      r = xsdbool( ls_issue-status <> c_done ).
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD nothing_to_install.
     DATA lt_last TYPE SORTED TABLE OF ty_issue WITH NON-UNIQUE KEY obj_name.
     LOOP AT it_issues INTO DATA(ls_issue) WHERE category = 'REPO_PULL' OR category = 'REPO_TAKEOVER'.
@@ -16422,6 +16440,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS own_state_is_read_back FOR TESTING.
     METHODS failed_activation_stays FOR TESTING.
     METHODS open_pull_is_not_all_there FOR TESTING.
+    METHODS last_pull_row_counts FOR TESTING.
     METHODS draft_is_found_by_object FOR TESTING.
     METHODS catalog_of_unselected FOR TESTING.
     METHODS catalog_not_promised FOR TESTING.
@@ -16749,6 +16768,16 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_true i_new = abap_false ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>catalog_comes( i_used = abap_false i_all = abap_false i_new = abap_true ) ).
   ENDMETHOD.
+
+  METHOD last_pull_row_counts.
+    DATA(lt_issues) = VALUE lcl_kit=>tt_issue( ( category = 'REPO_MISSING' obj_name = 'ZPKG' status = '@5B@' )
+                                               ( category = 'REPO_PULL' obj_name = 'ZPKG' status = '@03@' ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>pull_open( it_issues = lt_issues i_package = `ZPKG` ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>pull_open( it_issues = lt_issues i_package = `ZOTHER` ) ).
+    APPEND VALUE #( category = 'REPO_PULL' obj_name = 'ZPKG' status = '@5B@' ) TO lt_issues.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>pull_open( it_issues = lt_issues i_package = `ZPKG` ) ).
+  ENDMETHOD.
+
 
   METHOD open_pull_is_not_all_there.
     cl_abap_unit_assert=>assert_equals( exp = `Nothing to install: everything is there` act = lcl_kit=>nothing_to_install( VALUE #( ) ) ).
