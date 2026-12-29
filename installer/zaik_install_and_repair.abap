@@ -1120,6 +1120,26 @@ ENDCLASS.
 
 CLASS lcl_kit DEFINITION FINAL.
   PUBLIC SECTION.
+    " ty_repo_text: a package of a repository, short text from package.devc.xml
+    TYPES: BEGIN OF ty_repo_text,
+             devclass TYPE devclass,
+             ctext    TYPE as4text,
+             parentcl TYPE devclass,    " by the folders; initial = the repository package
+             repo     TYPE devclass,
+           END OF ty_repo_text,
+           tt_repo_text TYPE SORTED TABLE OF ty_repo_text WITH UNIQUE KEY devclass,
+           BEGIN OF ty_repo,
+             step     TYPE i,
+             name     TYPE string,
+             selected TYPE abap_bool,
+             depends  TYPE string_table,
+             url      TYPE string,
+             package  TYPE devclass,
+             optional TYPE abap_bool,
+             text     TYPE string,
+             init_class TYPE seoclsname,
+           END OF ty_repo,
+           tt_repo     TYPE STANDARD TABLE OF ty_repo WITH EMPTY KEY.
     "! Rule of foreign_namespace without database: the namespace of the package when its role is C
     "! (received) and no repository of the entry URL has its package in it
     CLASS-METHODS namespace_verdict IMPORTING i_package   TYPE csequence
@@ -1487,26 +1507,6 @@ CLASS lcl_kit DEFINITION FINAL.
              text_de  TYPE as4text,
            END OF ty_expected,
            tt_expected TYPE STANDARD TABLE OF ty_expected WITH EMPTY KEY,
-           " short text of a package in package.devc.xml of its repository
-           BEGIN OF ty_repo_text,
-             devclass TYPE devclass,
-             ctext    TYPE as4text,
-             parentcl TYPE devclass,    " by the folders; initial = the repository package
-             repo     TYPE devclass,
-           END OF ty_repo_text,
-           tt_repo_text TYPE SORTED TABLE OF ty_repo_text WITH UNIQUE KEY devclass,
-           BEGIN OF ty_repo,
-             step     TYPE i,
-             name     TYPE string,
-             selected TYPE abap_bool,
-             depends  TYPE string_table,
-             url      TYPE string,
-             package  TYPE devclass,
-             optional TYPE abap_bool,
-             text     TYPE string,
-             init_class TYPE seoclsname,
-           END OF ty_repo,
-           tt_repo     TYPE STANDARD TABLE OF ty_repo WITH EMPTY KEY,
            tt_inactive TYPE STANDARD TABLE OF dwinactiv WITH EMPTY KEY,
            tt_devclass TYPE STANDARD TABLE OF devclass WITH EMPTY KEY,
            " content beyond abapGit: launchpad catalogs (installation descriptor), apps and SU24 values
