@@ -916,6 +916,13 @@ CLASS lcl_kit DEFINITION FINAL.
     "! detail row of a file that stays different after a pull (REPO_DIFFSTAYS), with the commit of the
     "! branch: DIFF_KNOWN finds it again in a later run. No file: the start of the row
     CLASS-METHODS diff_text IMPORTING i_sha TYPE string i_file TYPE string OPTIONAL RETURNING VALUE(r) TYPE string.
+    "! run log rows of a finished pull: the files the system writes differently from GitHub, with their hash.
+    "! The first row counts them - it is there without any such file, too, and makes the rows of older pulls void
+    "! @parameter i_at | UTC time of the pull, 14 digits
+    "! @parameter it_files | "hash file" of the subroutine pool
+    CLASS-METHODS own_rows IMPORTING i_at TYPE csequence it_files TYPE string_table RETURNING VALUE(r) TYPE string_table.
+    "! "hash file" of the newest pull in these run log rows
+    CLASS-METHODS own_read IMPORTING it_rows TYPE string_table RETURNING VALUE(r) TYPE string_table.
     "! the abapGit error looks like a missing login (HTTP 401, 403, 404): only then a private repository
     "! is a likely cause
     "! Whether content fills a role: launchpad catalogs, or - in a project without any - job catalogs
@@ -1239,6 +1246,7 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mv_verdict  TYPE string.
     DATA mv_head     TYPE string.    " short verdict for the list title (70 characters)
     DATA mt_pkg_created TYPE SORTED TABLE OF devclass WITH UNIQUE KEY table_line.  " created by this run
+    CONSTANTS c_own_row TYPE string VALUE `state after the pull `.
     CONSTANTS c_no_report TYPE string VALUE `Not reported by the app deployer - checked again in the next round`.
     DATA mv_obj_start TYPE i.    " objects in the root package tree when the run started (inventory)
     " counts of the summary row for the run log (ZAIK_RUN): verdict G/Y/R
@@ -1673,6 +1681,13 @@ CLASS lcl_kit DEFINITION FINAL.
     " all these files stayed different after an earlier pull of the same commit: no pull changes them
     METHODS diff_known IMPORTING i_package TYPE devclass i_sha TYPE string it_files TYPE string_table
                        RETURNING VALUE(r) TYPE abap_bool.
+    " the files as the last pull of this package left them ("hash file"): of this run, else of the run log
+    METHODS own_files IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE string_table.
+    TYPES: BEGIN OF ty_own_files,
+             package TYPE devclass,
+             files   TYPE string_table,
+           END OF ty_own_files.
+    DATA mt_own_files TYPE SORTED TABLE OF ty_own_files WITH UNIQUE KEY package.
     " start of the newest run with a step DONE for this object; I_WHERE: condition on r (run) and i (item)
     METHODS last_done IMPORTING i_name TYPE csequence i_where TYPE string RETURNING VALUE(r) TYPE timestampl.
     " the branch a repository is registered and pulled on: P_BRANCH where GitHub has it, else the one
@@ -5027,7 +5042,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `this: the folders are excluded before the first pull. Reversible on a newer release by a pull.`
       WHEN 'REPO_PULL'      THEN `Pulls the repository via the abapGit API: data loss no; all changes are recorded in ` &&
                                  `P_TRKORR (transport). Objects changed in the system or found in another package are never ` &&
-                                 `overwritten here - the pull stops and REPO_TAKEOVER lists them. Long-term: the system has ` &&
+                                 `overwritten here - the pull stops and REPO_TAKEOVER lists them. An object that only looks changed, ` &&
+                                 `because this system writes it differently from GitHub, counts as unchanged as long as it is ` &&
+                                 `exactly as the last pull of the kit left it (run log). Long-term: the system has ` &&
                                  `the GitHub state. Reversible only by pulling an older state.`
       WHEN 'REPO_PINNED'    THEN `abapGit holds the repository at one commit instead of the head of its branch. The kit does ` &&
                                  `that for the entry repository while it pulls, so that descriptor and sources fit together, ` &&
@@ -6958,8 +6975,12 @@ CLASS lcl_kit IMPLEMENTATION.
     GET TIME.
     DATA(lv_date) = sy-datum.
     DATA(lv_time) = sy-uzeit.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true
-                                           CHANGING lt_messages lv_status lv_error.
+    " tools of the kit live in local packages and are always taken over: nothing to remember
+    DATA lt_own TYPE string_table.
+    DATA lv_own TYPE abap_bool.
+    DATA lt_own_new TYPE string_table.
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true lt_own
+                                           CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
     IF lv_error IS NOT INITIAL.
       DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
       r = fail( |{ r }ERROR: pull: { COND string( WHEN lv_ddic IS NOT INITIAL THEN |{ lv_ddic }. | ) }{ github_error( lv_error ) }| ).
@@ -8891,6 +8912,60 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD own_rows.
+    DATA(lv_start) = |{ c_own_row }{ i_at }: |.
+    APPEND |{ lv_start }{ lines( it_files ) } file(s) this system writes differently from GitHub| TO r.
+    LOOP AT it_files INTO DATA(lv_file).
+      " a row that does not fit is left out: its object then needs a go, as before
+      CHECK strlen( lv_start ) + strlen( lv_file ) <= 255.
+      APPEND |{ lv_start }{ lv_file }| TO r.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD own_read.
+    CONSTANTS c_time TYPE i VALUE 14.
+    CONSTANTS c_hash TYPE i VALUE 40.
+    DATA(lv_from) = strlen( c_own_row ).
+    DATA(lv_text) = lv_from + c_time + 2.
+    DATA(lv_newest) = ``.
+    LOOP AT it_rows INTO DATA(lv_row).
+      CHECK strlen( lv_row ) > lv_text AND substring( val = lv_row len = lv_from ) = c_own_row.
+      DATA(lv_at) = substring( val = lv_row off = lv_from len = c_time ).
+      CHECK lv_at CO `0123456789` AND lv_at >= lv_newest.
+      IF lv_at > lv_newest.
+        lv_newest = lv_at.
+        CLEAR r.
+      ENDIF.
+      DATA(lv_file) = substring( val = lv_row off = lv_text ).
+      DATA(lv_hash) = segment( val = lv_file index = 1 sep = ` ` ).
+      IF strlen( lv_hash ) = c_hash OR lv_hash = zcl_aik_abapgit=>c_no_file.
+        APPEND lv_file TO r.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD own_files.
+    READ TABLE mt_own_files INTO DATA(ls_own) WITH TABLE KEY package = i_package.
+    IF sy-subrc = 0.
+      r = ls_own-files.
+      RETURN.
+    ENDIF.
+    DATA lt_rows TYPE zcl_aik_run_log=>tt_run_item.
+    DATA(lv_name) = CONV sobj_name( i_package ).
+    DATA(lv_like) = |{ c_own_row }%|.
+    TRY.
+        SELECT info FROM (zcl_aik_run_log=>c_item_tab)
+          WHERE category = 'LOG_DETAIL' AND obj_name = @lv_name AND info LIKE @lv_like
+          INTO CORRESPONDING FIELDS OF TABLE @lt_rows.
+      CATCH cx_sy_dynamic_osql_error.
+        RETURN.
+    ENDTRY.
+    r = own_read( VALUE #( FOR ls_row IN lt_rows ( CONV string( ls_row-info ) ) ) ).
+  ENDMETHOD.
+
+
   METHOD last_done.
     TYPES: BEGIN OF ty_at,
              started_at TYPE timestampl,
@@ -10011,8 +10086,14 @@ CLASS lcl_kit IMPLEMENTATION.
         " what the pull would overwrite (changed in the system, same name in another package): a go first
         DATA(lt_takeover) = VALUE string_table( ).
         DATA(lv_take_error) = ``.
-        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep
-                                                   CHANGING lt_takeover lv_take_error.
+        DATA(lt_own) = own_files( ls_repo-package ).
+        DATA(lt_kept) = VALUE string_table( ).
+        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep lt_own
+                                                   CHANGING lt_takeover lt_kept lv_take_error.
+        LOOP AT lt_kept INTO DATA(lv_kept).
+          add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
+               i_info = |unchanged since the last pull, no go needed: { lv_kept } (this system writes it differently from GitHub)| ).
+        ENDLOOP.
         " a table that stays out of the pull is not overwritten
         LOOP AT lt_held_names INTO DATA(lv_held_name).
           DATA(lv_held_line) = |overwrite TABL { lv_held_name } *|.
@@ -10695,8 +10776,21 @@ CLASS lcl_kit IMPLEMENTATION.
     GET TIME.
     DATA(lv_date) = sy-datum.
     DATA(lv_time) = sy-uzeit.
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep
-                                           CHANGING lt_messages lv_status lv_error.
+    DATA(lt_own) = own_files( ls_repo-package ).
+    DATA lt_own_new TYPE string_table.
+    DATA lv_own TYPE abap_bool.
+    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep lt_own
+                                           CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
+    " what the system writes differently from GitHub right after this pull is no change of a developer: the
+    " run log keeps file and hash, so that the next pull can tell (REPO_PULL instead of REPO_TAKEOVER)
+    IF lv_own = abap_true.
+      DELETE mt_own_files WHERE package = ls_repo-package.
+      INSERT VALUE #( package = ls_repo-package files = lt_own_new ) INTO TABLE mt_own_files.
+      GET TIME STAMP FIELD DATA(lv_own_at).
+      LOOP AT own_rows( i_at = |{ lv_own_at }| it_files = lt_own_new ) INTO DATA(lv_own_row).
+        add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = i_name i_info = lv_own_row ).
+      ENDLOOP.
+    ENDIF.
     IF lv_error IS NOT INITIAL.
       DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
       IF lv_ddic IS NOT INITIAL.
@@ -15747,6 +15841,17 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS other_error_is_no_login FOR TESTING.
     METHODS diff_row_found_by_its_start FOR TESTING.
     METHODS diff_row_fits_the_log FOR TESTING.
+    METHODS own_state_is_read_back FOR TESTING.
+    METHODS newest_pull_counts FOR TESTING.
+    METHODS long_own_row_is_left_out FOR TESTING.
+    METHODS own_state_needs_no_go FOR TESTING.
+    METHODS changed_since_the_pull FOR TESTING.
+    METHODS one_changed_file_is_enough FOR TESTING.
+    METHODS no_record_needs_a_go FOR TESTING.
+    METHODS derived_cds_file_is_no_change FOR TESTING.
+    METHODS draft_or_move_needs_a_go FOR TESTING.
+    METHODS removed_file_needs_a_go FOR TESTING.
+    METHODS deleted_part_needs_a_go FOR TESTING.
     METHODS plan_of_an_installation FOR TESTING.
     METHODS plan_of_an_uninstall FOR TESTING.
     METHODS one_foreign_request FOR TESTING.
@@ -15994,6 +16099,83 @@ CLASS ltc_rows IMPLEMENTATION.
     DATA(lv_row) = lcl_kit=>diff_text( i_sha = `abc123` i_file = repeat( val = `x` occ = 400 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 255 act = strlen( lv_row ) ).
     cl_abap_unit_assert=>assert_char_cp( act = lv_row exp = `*...` ).
+  ENDMETHOD.
+
+  METHOD own_state_is_read_back.
+    DATA(lt_files) = VALUE string_table( ( |{ repeat( val = `a` occ = 40 ) } /src/x y.sajc.json| ) ( `missing /src/x.i18n.de.po` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = lt_files
+      act = lcl_kit=>own_read( lcl_kit=>own_rows( i_at = `20261229143012` it_files = lt_files ) ) ).
+  ENDMETHOD.
+
+  METHOD newest_pull_counts.
+    DATA(lt_rows) = lcl_kit=>own_rows( i_at = `20261229143012` it_files = VALUE #( ( `missing /src/old` ) ) ).
+    APPEND LINES OF lcl_kit=>own_rows( i_at = `20261228143012` it_files = VALUE #( ( `missing /src/older` ) ) ) TO lt_rows.
+    cl_abap_unit_assert=>assert_equals( exp = VALUE string_table( ( `missing /src/old` ) ) act = lcl_kit=>own_read( lt_rows ) ).
+    " a later pull without any difference makes the older rows void
+    APPEND LINES OF lcl_kit=>own_rows( i_at = `20261230143012` it_files = VALUE #( ) ) TO lt_rows.
+    cl_abap_unit_assert=>assert_initial( lcl_kit=>own_read( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD long_own_row_is_left_out.
+    DATA(lt_rows) = lcl_kit=>own_rows( i_at = `20261229143012`
+      it_files = VALUE #( ( |missing /{ repeat( val = `x` occ = 300 ) }| ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = lines( lt_rows ) ).
+  ENDMETHOD.
+
+  METHOD own_state_needs_no_go.
+    " the file also has a new version on GitHub: still nobody's change here
+    cl_abap_unit_assert=>assert_true( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x.sajc.json` sha = `a1` lstate = 'M' rstate = 'M' )
+                          ( file = `/src/x.sajc.i18n.de.po` lstate = 'D' )
+                          ( file = `/src/x.other` sha = `c3` rstate = 'M' ) )
+      it_own   = VALUE #( ( `a1 /src/x.sajc.json` ) ( `missing /src/x.sajc.i18n.de.po` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD changed_since_the_pull.
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x.sajc.json` sha = `b2` lstate = 'M' ) )
+      it_own   = VALUE #( ( `a1 /src/x.sajc.json` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD one_changed_file_is_enough.
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x.clas.xml` sha = `a1` lstate = 'M' )
+                          ( file = `/src/x.clas.testclasses.abap` sha = `b2` lstate = 'A' ) )
+      it_own   = VALUE #( ( `a1 /src/x.clas.xml` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD no_record_needs_a_go.
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x.sajc.json` sha = `a1` lstate = 'M' ) ) it_own = VALUE #( ) ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull( it_files = VALUE #( ) it_own = VALUE #( ) ) ).
+  ENDMETHOD.
+
+  METHOD derived_cds_file_is_no_change.
+    cl_abap_unit_assert=>assert_true( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/z.ddls.baseinfo` sha = `a1` lstate = 'A' ) ) it_own = VALUE #( ) ) ).
+    " the source itself was changed
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/z.ddls.baseinfo` sha = `a1` lstate = 'M' )
+                          ( file = `/src/z.ddls.asddls` sha = `b2` lstate = 'M' ) ) it_own = VALUE #( ) ) ).
+  ENDMETHOD.
+
+  METHOD draft_or_move_needs_a_go.
+    DATA(lt_own) = VALUE string_table( ( `a1 /src/x` ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull( it_own = lt_own
+      it_files = VALUE #( ( file = `/src/x` sha = `a1` lstate = 'M' inactive = abap_true ) ) ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull( it_own = lt_own
+      it_files = VALUE #( ( file = `/src/x` sha = `a1` lstate = 'M' moved = abap_true ) ) ) ).
+  ENDMETHOD.
+
+  METHOD removed_file_needs_a_go.
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x` sha = `a1` lstate = 'M' rstate = 'D' ) ) it_own = VALUE #( ( `a1 /src/x` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD deleted_part_needs_a_go.
+    " deleted in the system after the pull had written it
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>unchanged_since_pull(
+      it_files = VALUE #( ( file = `/src/x` lstate = 'D' ) ) it_own = VALUE #( ( `a1 /src/x` ) ) ) ).
   ENDMETHOD.
 
   METHOD plan_of_an_installation.

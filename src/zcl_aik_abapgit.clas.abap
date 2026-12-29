@@ -25,6 +25,24 @@ CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! Every value of the old type fits into the new one
     CLASS-METHODS type_keeps_data IMPORTING is_old TYPE ty_field_type is_new TYPE ty_field_type
                                   RETURNING VALUE(r) TYPE abap_bool.
+    "! A file abapGit compares: LSTATE changed in the system, RSTATE changed on GitHub (A, M, D), hash in the system
+    TYPES: BEGIN OF ty_file_state,
+             file     TYPE string,
+             sha      TYPE string,
+             lstate   TYPE c LENGTH 1,
+             rstate   TYPE c LENGTH 1,
+             moved    TYPE abap_bool,
+             inactive TYPE abap_bool,
+           END OF ty_file_state,
+           tt_file_state TYPE STANDARD TABLE OF ty_file_state WITH EMPTY KEY.
+    "! Instead of a hash: the system does not write this file of the repository
+    CONSTANTS c_no_file TYPE string VALUE `missing`.
+    "! Nobody changed the object since the kit's last pull: every file that differs in the system has
+    "! exactly the content that pull left. In doubt empty - the pull then needs a go
+    "! @parameter it_files | all differing files of one object
+    "! @parameter it_own | "hash file" as the last pull left them
+    CLASS-METHODS unchanged_since_pull IMPORTING it_files TYPE tt_file_state it_own TYPE string_table
+                                       RETURNING VALUE(r) TYPE abap_bool.
     "! Generates the subroutine pool; empty with E_ERROR when the abapGit API of this system does not fit
     CLASS-METHODS generate_pool EXPORTING e_error TYPE string
                                 RETURNING VALUE(r) TYPE program.
@@ -473,8 +491,9 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  ENDTRY.` )
       ( `ENDFORM.` )
       ( `FORM repo_pull USING iv_package TYPE devclass iv_trkorr TYPE trkorr iv_user TYPE string iv_token TYPE string` )
-      ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool` )
-      ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string.` )
+      ( `                     iv_takeover TYPE abap_bool iv_keep TYPE abap_bool it_own TYPE string_table` )
+      ( `              CHANGING ct_messages TYPE string_table cv_status TYPE sy-msgty cv_error TYPE string` )
+      ( `                       ct_own TYPE string_table cv_own TYPE abap_bool.` )
       ( `  DATA li_repo     TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull     TYPE REF TO zif_abapgit_repo_pull.` )
       ( `  DATA ls_checks   TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
@@ -488,8 +507,16 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_loss     TYPE string.` )
       ( `  DATA lv_file     TYPE string.` )
       ( `  DATA lv_listed   TYPE abap_bool.` )
+      ( `  DATA lt_kept     TYPE string_table.` )
+      ( `  DATA lt_items    TYPE string_table.` )
+      ( `  DATA lt_before   TYPE zif_abapgit_definitions=>ty_results_tt.` )
+      ( `  DATA lt_import   TYPE zif_abapgit_definitions=>ty_results_tt.` )
+      ( `  DATA ls_import   TYPE zif_abapgit_definitions=>ty_result.` )
+      ( `  DATA lt_remote   TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
+      ( `  DATA lv_pulled   TYPE abap_bool.` )
       ( `  DATA lx_error    TYPE REF TO zcx_abapgit_exception.` )
       ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
+      ( `  CLEAR: ct_own, cv_own.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
       ( `  IF li_repo IS NOT BOUND.` )
       ( `    RETURN.` )
@@ -498,6 +525,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      li_repo->refresh( iv_drop_cache = abap_true ).` )
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
+      ( `      PERFORM kept_objects USING li_repo it_own CHANGING lt_kept.` )
       " IV_KEEP: the repository's own package is a root the kit did not create, or the package of a kit
       " tool - it keeps its text and attributes. Decision "no" takes it out of the pull; the packages
       " below follow the repository, deletions stay a matter of the go
@@ -529,7 +557,9 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       " with everything that uses it still there. As an overwrite the import updates it in place: the
       " import of an app removes its superfluous pages, the one of a class its tests; other parts can stay
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action = zif_abapgit_objects=>c_deserialize_action-delete_add AND decision <> zif_abapgit_definitions=>c_no.` )
-      ( `        IF iv_takeover = abap_true.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_kept TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF iv_takeover = abap_true AND sy-subrc <> 0.` )
       ( `          CONCATENATE 'W' <ls_item>-obj_type <ls_item>-obj_name 'updated in place, not deleted: a file of it is missing on GitHub, that part can stay in the system'` )
       ( `            INTO lv_line SEPARATED BY space.` )
       ( `          APPEND lv_line TO ct_messages.` )
@@ -537,13 +567,18 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-overwrite.` )
       ( `        DELETE ls_checks-delete_tabl_with_data WHERE obj_type = <ls_item>-obj_type AND obj_name = <ls_item>-obj_name.` )
       ( `      ENDLOOP.` )
-      " objects changed in the system or found in another package: only with a go (REPO_TAKEOVER)
-      ( `      CLEAR lv_line.` )
+      " objects changed in the system or found in another package: only with a go (REPO_TAKEOVER).
+      " An object that is still as the last own pull left it is not changed
+      ( `      CLEAR lv_listed.` )
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update` )
       ( `          AND decision <> zif_abapgit_definitions=>c_no.` )
-      ( `        lv_line = 'X'.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_kept TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF sy-subrc <> 0 OR <ls_item>-action <> zif_abapgit_objects=>c_deserialize_action-overwrite.` )
+      ( `          lv_listed = 'X'.` )
+      ( `        ENDIF.` )
       ( `      ENDLOOP.` )
-      ( `      IF iv_takeover = abap_false AND ( lv_line IS NOT INITIAL OR ls_checks-warning_package IS NOT INITIAL ).` )
+      ( `      IF iv_takeover = abap_false AND ( lv_listed IS NOT INITIAL OR ls_checks-warning_package IS NOT INITIAL ).` )
       ( `        cv_error = 'Not pulled: it would overwrite objects changed in the system or in another package (REPO_TAKEOVER)'.` )
       ( `        RETURN.` )
       ( `      ENDIF.` )
@@ -585,8 +620,20 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      lv_popup = lo_settings->get_activate_wo_popup( ).` )
       ( `      lo_settings->set_activate_wo_popup( abap_true ).` )
       ( `      CREATE OBJECT li_log TYPE zcl_abapgit_log.` )
+      " what this pull imports: only of these objects the state afterwards is its own
+      ( `      lt_before = zcl_abapgit_repo_status=>calculate( li_repo ).` )
+      ( `      lt_remote = li_repo->get_files_remote( iv_ignore_files = abap_true ).` )
+      ( `      lt_import = zcl_abapgit_file_deserialize=>get_results( li_repo ).` )
+      ( `      LOOP AT lt_import INTO ls_import.` )
+      ( `        READ TABLE ls_checks-overwrite TRANSPORTING NO FIELDS WITH KEY obj_type = ls_import-obj_type obj_name = ls_import-obj_name decision = zif_abapgit_definitions=>c_no.` )
+      ( `        IF sy-subrc <> 0.` )
+      ( `          CONCATENATE ls_import-obj_type ls_import-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `          APPEND lv_line TO lt_items.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
       ( `      li_pull->pull( is_checks = ls_checks ii_log = li_log ).` )
       ( `      COMMIT WORK AND WAIT.` )
+      ( `      lv_pulled = abap_true.` )
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
@@ -601,20 +648,152 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      CONCATENATE ls_message-type ls_message-obj_type ls_message-obj_name ls_message-text` )
       ( `        INTO lv_line SEPARATED BY space.` )
       ( `      APPEND lv_line TO ct_messages.` )
+      " an object with an error may still have its old state: not the pull's own. An error without a name
+      " can be any object. Texts abapGit cannot import are no failed object
+      ( `      IF ls_message-type CA 'EA' AND ls_message-text NS 'exceeds ABAP 30-characters' AND ls_message-text NS 'Import of translations for'.` )
+      ( `        IF ls_message-obj_name IS INITIAL.` )
+      ( `          CLEAR lt_items.` )
+      ( `        ELSE.` )
+      ( `          CONCATENATE ls_message-obj_type ls_message-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `          DELETE lt_items WHERE table_line = lv_line.` )
+      ( `        ENDIF.` )
+      ( `      ENDIF.` )
       ( `    ENDLOOP.` )
+      ( `  ENDIF.` )
+      ( `  IF lv_pulled = abap_true.` )
+      ( `    PERFORM own_files USING li_repo lt_before lt_remote lt_items lt_kept it_own CHANGING ct_own cv_own.` )
+      ( `  ENDIF.` )
+      ( `ENDFORM.` )
+      " objects abapGit sees as changed in the system although nobody changed them: every file that differs has
+      " the content the last own pull left (IT_OWN: hash and file, from the run log). Lines "TYPE NAME"
+      ( `FORM kept_objects USING ii_repo TYPE REF TO zif_abapgit_repo it_own TYPE string_table CHANGING ct_kept TYPE string_table.` )
+      ( `  DATA lt_results TYPE zif_abapgit_definitions=>ty_results_tt.` )
+      ( `  DATA ls_result  TYPE zif_abapgit_definitions=>ty_result.` )
+      ( `  DATA lt_local   TYPE zif_abapgit_definitions=>ty_files_item_tt.` )
+      ( `  DATA ls_local   TYPE zif_abapgit_definitions=>ty_file_item.` )
+      ( `  DATA lt_objects TYPE string_table.` )
+      ( `  DATA lv_object  TYPE string.` )
+      ( `  DATA lt_files   TYPE zcl_aik_abapgit=>tt_file_state.` )
+      ( `  DATA ls_file    TYPE zcl_aik_abapgit=>ty_file_state.` )
+      ( `  CLEAR ct_kept.` )
+      ( `  TRY.` )
+      ( `      lt_results = zcl_abapgit_repo_status=>calculate( ii_repo ).` )
+      ( `      lt_local = ii_repo->get_files_local( ).` )
+      ( `    CATCH zcx_abapgit_exception.` )
+      ( `      RETURN.` )
+      ( `  ENDTRY.` )
+      ( `  DELETE lt_results WHERE match = abap_true.` )
+      ( `  LOOP AT lt_results INTO ls_result WHERE obj_type IS NOT INITIAL.` )
+      ( `    CONCATENATE ls_result-obj_type ls_result-obj_name INTO lv_object SEPARATED BY space.` )
+      ( `    APPEND lv_object TO lt_objects.` )
+      ( `  ENDLOOP.` )
+      ( `  SORT lt_objects.` )
+      ( `  DELETE ADJACENT DUPLICATES FROM lt_objects.` )
+      ( `  LOOP AT lt_objects INTO lv_object.` )
+      ( `    CLEAR lt_files.` )
+      ( `    LOOP AT lt_results INTO ls_result WHERE obj_type = lv_object(4) AND obj_name = lv_object+5.` )
+      ( `      CLEAR: ls_file, ls_local.` )
+      ( `      CONCATENATE ls_result-path ls_result-filename INTO ls_file-file.` )
+      ( `      ls_file-lstate   = ls_result-lstate.` )
+      ( `      ls_file-rstate   = ls_result-rstate.` )
+      ( `      ls_file-moved    = ls_result-packmove.` )
+      ( `      ls_file-inactive = ls_result-inactive.` )
+      ( `      LOOP AT lt_local INTO ls_local WHERE file-path = ls_result-path AND file-filename = ls_result-filename.` )
+      ( `        ls_file-sha = ls_local-file-sha1.` )
+      ( `        EXIT.` )
+      ( `      ENDLOOP.` )
+      ( `      APPEND ls_file TO lt_files.` )
+      ( `    ENDLOOP.` )
+      ( `    IF zcl_aik_abapgit=>unchanged_since_pull( it_files = lt_files it_own = it_own ) = abap_true.` )
+      ( `      APPEND lv_object TO ct_kept.` )
+      ( `    ENDIF.` )
+      ( `  ENDLOOP.` )
+      ( `ENDFORM.` )
+      " after a pull: the files the system writes differently from GitHub, with their hash. Only objects this
+      " pull imported (IT_ITEMS); of the others (IT_KEPT) what was known before and is still the same
+      ( `FORM own_files USING ii_repo TYPE REF TO zif_abapgit_repo it_before TYPE zif_abapgit_definitions=>ty_results_tt` )
+      ( `                     it_remote TYPE zif_abapgit_git_definitions=>ty_files_tt it_items TYPE string_table` )
+      ( `                     it_kept TYPE string_table it_own TYPE string_table` )
+      ( `              CHANGING ct_own TYPE string_table cv_done TYPE abap_bool.` )
+      ( `  DATA lt_local  TYPE zif_abapgit_definitions=>ty_files_item_tt.` )
+      ( `  DATA ls_local  TYPE zif_abapgit_definitions=>ty_file_item.` )
+      ( `  DATA ls_before TYPE zif_abapgit_definitions=>ty_result.` )
+      ( `  DATA ls_remote TYPE zif_abapgit_git_definitions=>ty_file.` )
+      ( `  DATA lv_object TYPE string.` )
+      ( `  DATA lv_file   TYPE string.` )
+      ( `  DATA lv_line   TYPE string.` )
+      ( `  DATA lv_known  TYPE abap_bool.` )
+      ( `  DATA lt_there  TYPE SORTED TABLE OF string WITH NON-UNIQUE KEY table_line.` )
+      ( `  CLEAR: ct_own, cv_done.` )
+      ( `  TRY.` )
+      ( `      ii_repo->refresh( iv_drop_cache = abap_true ).` )
+      ( `      lt_local = ii_repo->get_files_local( ).` )
+      ( `    CATCH zcx_abapgit_exception.` )
+      ( `      RETURN.` )
+      ( `  ENDTRY.` )
+      ( `  LOOP AT lt_local INTO ls_local WHERE item-obj_type IS NOT INITIAL.` )
+      ( `    CONCATENATE ls_local-file-path ls_local-file-filename INTO lv_file.` )
+      ( `    INSERT lv_file INTO TABLE lt_there.` )
+      ( `    READ TABLE it_remote INTO ls_remote WITH KEY file_path COMPONENTS path = ls_local-file-path filename = ls_local-file-filename.` )
+      ( `    IF sy-subrc = 0 AND ls_remote-sha1 = ls_local-file-sha1.` )
+      ( `      CONTINUE.` )
+      ( `    ENDIF.` )
+      ( `    CONCATENATE ls_local-item-obj_type ls_local-item-obj_name INTO lv_object SEPARATED BY space.` )
+      ( `    CONCATENATE ls_local-file-sha1 lv_file INTO lv_line SEPARATED BY space.` )
+      ( `    PERFORM own_line USING lv_object lv_line it_items it_kept it_own CHANGING lv_known.` )
+      ( `    IF lv_known = abap_true.` )
+      ( `      APPEND lv_line TO ct_own.` )
+      ( `    ENDIF.` )
+      ( `  ENDLOOP.` )
+      " a file on GitHub the system does not write at all (e.g. a translation abapGit cannot import)
+      ( `  LOOP AT it_before INTO ls_before WHERE obj_type IS NOT INITIAL AND rstate <> 'D'.` )
+      ( `    READ TABLE it_remote TRANSPORTING NO FIELDS WITH KEY file_path COMPONENTS path = ls_before-path filename = ls_before-filename.` )
+      ( `    IF sy-subrc <> 0.` )
+      ( `      CONTINUE.` )
+      ( `    ENDIF.` )
+      ( `    CONCATENATE ls_before-path ls_before-filename INTO lv_file.` )
+      ( `    READ TABLE lt_there TRANSPORTING NO FIELDS WITH TABLE KEY table_line = lv_file.` )
+      ( `    IF sy-subrc = 0.` )
+      ( `      CONTINUE.` )
+      ( `    ENDIF.` )
+      ( `    CONCATENATE ls_before-obj_type ls_before-obj_name INTO lv_object SEPARATED BY space.` )
+      ( `    CONCATENATE zcl_aik_abapgit=>c_no_file lv_file INTO lv_line SEPARATED BY space.` )
+      ( `    PERFORM own_line USING lv_object lv_line it_items it_kept it_own CHANGING lv_known.` )
+      ( `    IF lv_known = abap_true.` )
+      ( `      APPEND lv_line TO ct_own.` )
+      ( `    ENDIF.` )
+      ( `  ENDLOOP.` )
+      ( `  cv_done = abap_true.` )
+      ( `ENDFORM.` )
+      ( `FORM own_line USING iv_object TYPE string iv_line TYPE string it_items TYPE string_table it_kept TYPE string_table` )
+      ( `                    it_own TYPE string_table CHANGING cv_known TYPE abap_bool.` )
+      ( `  cv_known = abap_false.` )
+      ( `  READ TABLE it_items TRANSPORTING NO FIELDS WITH KEY table_line = iv_object.` )
+      ( `  IF sy-subrc = 0.` )
+      ( `    cv_known = abap_true.` )
+      ( `    RETURN.` )
+      ( `  ENDIF.` )
+      ( `  READ TABLE it_kept TRANSPORTING NO FIELDS WITH KEY table_line = iv_object.` )
+      ( `  IF sy-subrc = 0.` )
+      ( `    READ TABLE it_own TRANSPORTING NO FIELDS WITH KEY table_line = iv_line.` )
+      ( `    IF sy-subrc = 0.` )
+      ( `      cv_known = abap_true.` )
+      ( `    ENDIF.` )
       ( `  ENDIF.` )
       ( `ENDFORM.` )
       " what a pull would overwrite: objects changed in the system, same-named objects in other packages
       ( `FORM repo_takeover USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string iv_keep TYPE abap_bool` )
-      ( `                   CHANGING ct_items TYPE string_table cv_error TYPE string.` )
+      ( `                         it_own TYPE string_table` )
+      ( `                   CHANGING ct_items TYPE string_table ct_kept TYPE string_table cv_error TYPE string.` )
       ( `  DATA li_repo   TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA li_pull   TYPE REF TO zif_abapgit_repo_pull.` )
       ( `  DATA ls_checks TYPE zif_abapgit_definitions=>ty_deserialize_checks.` )
       ( `  DATA lx_error  TYPE REF TO zcx_abapgit_exception.` )
       ( `  DATA lv_line   TYPE string.` )
       ( `  DATA lv_known  TYPE devclass.` )
+      ( `  DATA lt_kept   TYPE string_table.` )
       ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
-      ( `  CLEAR ct_items.` )
+      ( `  CLEAR: ct_items, ct_kept.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
       ( `  IF li_repo IS NOT BOUND.` )
       ( `    RETURN.` )
@@ -622,6 +801,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  TRY.` )
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
+      ( `      PERFORM kept_objects USING li_repo it_own CHANGING lt_kept.` )
       " new objects (add) and plain updates of unchanged objects (update) replace nothing
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
       " the repository's own package stays as it is with IV_KEEP (repo_pull)
@@ -631,6 +811,13 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          IF sy-subrc = 0.` )
       ( `            CONTINUE.` )
       ( `          ENDIF.` )
+      ( `        ENDIF.` )
+      " as the last own pull left it: no change of anybody, named but no go needed
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_kept TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF sy-subrc = 0 AND ( <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-overwrite OR <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add ).` )
+      ( `          APPEND lv_line TO ct_kept.` )
+      ( `          CONTINUE.` )
       ( `        ENDIF.` )
       ( `        IF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete.` )
           " the action first: the kit sorts by it, deletions on top
@@ -971,6 +1158,32 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       e_error = |abapGit API not usable (generated line { lv_line }): { lv_message }|.
       CLEAR r.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD unchanged_since_pull.
+    CHECK it_files IS NOT INITIAL.
+    LOOP AT it_files INTO DATA(ls_file).
+      " a developer's draft, another package or a file removed on GitHub is always for a person to decide
+      IF ls_file-inactive = abap_true OR ls_file-moved = abap_true.
+        RETURN.
+      ENDIF.
+      " derived by the system from the CDS source, no one edits it: a changed source is its own file
+      IF ls_file-file CP '*.ddls.baseinfo'.
+        CONTINUE.
+      ENDIF.
+      IF ls_file-rstate = 'D'.
+        RETURN.
+      ENDIF.
+      IF ls_file-lstate IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_line) = |{ COND string( WHEN ls_file-lstate = 'D' THEN c_no_file ELSE ls_file-sha ) } { ls_file-file }|.
+      IF NOT line_exists( it_own[ table_line = lv_line ] ).
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+    r = abap_true.
   ENDMETHOD.
 
 
