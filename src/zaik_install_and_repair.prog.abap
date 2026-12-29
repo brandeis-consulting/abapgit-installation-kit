@@ -380,6 +380,10 @@
 *&  LP_BROKEN_REF business catalogs point to apps of the technical
 *&                catalog that no longer exist (hint)
 *&  SU24_MISSING  SU24 default values of an application missing
+*&  SU24_UPDATE   objects or values of the descriptor missing in SU24:
+*&                added, nothing is removed or replaced
+*&  SU24_DIFFERS  SU24 has another check indicator, or * where the
+*&                descriptor leaves the value open: stays (hint)
 *&  SU24_WAITING  application not registered yet (activate the binding)
 *&  CONTENT       which objects have deployment data (every run)
 *&  CONTENT_ERROR content that cannot be created (e.g. an app in a
@@ -393,6 +397,8 @@
 *&                project, SU24 authorizations merged (no *) and
 *&                generated profile (PFCG APIs, recorded in P_RLTRK)
 *&  ROLE_OPEN     fields without a default value stay open (hint)
+*&  ROLE_STALE    the active profile does not match the authorization
+*&                data of the role: generate it in PFCG (hint)
 *&  ROLE_WAITING  the technical catalog does not exist yet (hint)
 *&  ROLE_FOREIGN  P_ROLE is an SAP role (SAP_*): never changed
 *&  BCAT_UPDATE   business catalog P_BCAT references all apps of the
@@ -1132,6 +1138,9 @@ CLASS lcl_kit DEFINITION FINAL.
     DATA mt_record_pkgs TYPE string_table.
     " a pull or purge ran: service groups may be new, the gateway hub cache is outdated
     DATA mv_gw_cache TYPE abap_bool.
+    " LP_APP failed: the app can exist without a UI5 app index of its own files (the deployer says so),
+    " and the next round has no finding for it any more
+    DATA mv_app_index TYPE abap_bool.
 
     METHODS detect.
     METHODS fix_all.
@@ -1248,7 +1257,8 @@ CLASS lcl_kit DEFINITION FINAL.
     " the authority check of /IWFND/R_MED_CACHE_CLEANUP before it runs: that report ends with MESSAGE
     " TYPE E on a missing authorization, which cancels a background job - empty = allowed
     METHODS gw_cache_denied RETURNING VALUE(r) TYPE string.
-    METHODS refresh_caches RETURNING VALUE(r) TYPE string.
+    METHODS refresh_caches IMPORTING i_index_only TYPE abap_bool DEFAULT abap_false
+                           RETURNING VALUE(r) TYPE string.
     METHODS catalog_references IMPORTING i_catalog TYPE string i_broken TYPE abap_bool
                                RETURNING VALUE(r) TYPE string.
     " app deployer (report ZFAD_APP_DEPLOYER, a tool of the kit's descriptor): checks, creates and deletes launchpad
@@ -3403,13 +3413,17 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " after a pull or purge: the gateway hub still has the old service groups in its cache (apps
     " fail with "Failed to load UI5 component", gateway log: service alias cache outdated)
-    IF mv_gw_cache = abap_true.
+    " after a failed LP_APP the index is calculated once more: when it fails again, this row says so -
+    " the LP_APP row counts as resolved as soon as the app exists
+    IF mv_gw_cache = abap_true OR ( mv_app_index = abap_true AND p_uninst = abap_false ).
       add( i_kind = c_follow i_category = 'GW_CACHE' i_object = 'DEVC' i_name = CONV #( p_all )
-           i_info = `Pull or uninstall ran: gateway cache and UI5 app index refreshed`
+           i_info = COND string( WHEN mv_gw_cache = abap_true
+                                 THEN `Pull or uninstall ran: gateway cache and UI5 app index refreshed`
+                                 ELSE `A launchpad app was not created completely: UI5 app index calculated again` )
            i_action = 'Refresh caches (SAP reports)' ).
       ASSIGN mt_issues[ lines( mt_issues ) ] TO FIELD-SYMBOL(<ls_cache>).
       CLEAR mv_failed.
-      <ls_cache>-result = refresh_caches( ).
+      <ls_cache>-result = refresh_caches( i_index_only = xsdbool( mv_gw_cache = abap_false ) ).
       <ls_cache>-status = COND #( WHEN mv_failed = abap_true THEN c_failed ELSE c_done ).
     ENDIF.
     " REPO_SYNTAX comes from a pull only: a later round that pulls nothing does not check again, so
@@ -4897,9 +4911,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `SAP's SU24 API CL_SU2X_API incl. its consistency check, recorded in P_TRKORR. Only when ` &&
                                  `no SU24 values exist yet. Long-term: PFCG proposes these values for every role that ` &&
                                  `contains the application. Reversible: SU24, delete the values.`
-      WHEN 'SU24_UPDATE'    THEN `Via the app deployer: the SU24 values of objects of the installation descriptor differ ` &&
-                                 `from the system - written again from the descriptor (CL_SU2X_API, P_TRKORR); objects ` &&
-                                 `only in SU24 stay. Roles take the new values with their next merge. Reversible: SU24.`
+      WHEN 'SU24_UPDATE'    THEN `Via the app deployer: objects or values of the installation descriptor are missing in ` &&
+                                 `SU24 - added (CL_SU2X_API, recorded in P_TRKORR). Nothing is removed or replaced: your own ` &&
+                                 `objects, values and check indicators stay. A value you deleted in SU24 on purpose is added ` &&
+                                 `again. Roles take the new values with their next merge. Reversible: SU24.`
+      WHEN 'SU24_DIFFERS'   THEN `Hint only (app deployer): SU24 of the application differs from the installation descriptor in a ` &&
+                                 `way that is not changed automatically (check indicator, or * where the descriptor leaves ` &&
+                                 `the value open). It stays. Check it in SU24.`
       WHEN 'SU24_WAITING'   THEN `Hint only: the application has no hash yet (USOBHASH) - it appears after the service ` &&
                                  `binding is activated; the next run writes the SU24 values.`
       WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (a test run only announces it; there ` &&
@@ -4940,7 +4958,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `deployer reports invalid content. Its content is not created - correct the descriptor.`
       WHEN 'UNINST_LP'      THEN `CRITICAL (uninstall): deletes the launchpad apps that the installation descriptor ` &&
                                  `defines for the repository and the catalogs only they use (SAP launchpad API, recorded in ` &&
-                                 `P_TRKORR) and the SU24 values of its applications (SU24 API CL_SU2X_API, recorded ` &&
+                                 `P_TRKORR) and all SU24 values of its applications, your own additions included (SU24 API CL_SU2X_API, recorded ` &&
                                  `in P_TRKORR; otherwise they keep its authorization objects alive). Runs before the purge ` &&
                                  `because the service bindings and job catalogs that tie the content to the ` &&
                                  `repository go with it. Apps, SU24 values and catalogs are deleted ` &&
@@ -4985,6 +5003,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `takes it once it exists; run again after LP_CATALOG.`
       WHEN 'ROLE_FOREIGN'   THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): P_ROLE is an SAP role (SAP_*, SAP namespace) - never ` &&
                                  `changed. Copy it to the customer namespace and use the copy as P_ROLE.`
+      WHEN 'ROLE_STALE'     THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the active profile of the role does not match its ` &&
+                                 `authorization data (e.g. saved in PFCG without generating) - users work with the old ` &&
+                                 `authorizations. Generate the profile in PFCG.`
       WHEN 'ROLE_OPEN'      THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the role has fields without a value (SU24 has no ` &&
                                  `default value, e.g. which processes a monitoring app shows). Nothing is filled with * - maintain ` &&
                                  `them in PFCG and generate the profile there: PFCG generates none while a field is open, so until then ` &&
@@ -5994,6 +6015,9 @@ CLASS lcl_kit IMPLEMENTATION.
     READ TABLE lt_rows INTO DATA(ls_row) WITH KEY category = CONV #( i_category ).
     IF sy-subrc = 0.
       r = COND #( WHEN ls_row-failed = abap_true THEN fail( ls_row-result ) ELSE ls_row-result ).
+      IF ls_row-failed = abap_true AND i_category = 'LP_APP' AND i_test = abap_false.
+        mv_app_index = abap_true.
+      ENDIF.
       RETURN.
     ENDIF.
     " the step of the finding was skipped: the user lacks authorizations of SAP's APIs
@@ -6703,8 +6727,10 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD refresh_caches.
     " SAP's own reports, no objects changed, nothing to transport: the gateway model and service
     " alias cache (/IWFND/CACHE_CLEANUP) and the UI5 app index of the apps' BSP applications
-    DATA(lv_gw_denied) = gw_cache_denied( ).
-    IF lv_gw_denied IS NOT INITIAL.
+    DATA(lv_gw_denied) = COND string( WHEN i_index_only = abap_false THEN gw_cache_denied( ) ).
+    IF i_index_only = abap_true.
+      r = `Gateway cache not touched`.
+    ELSEIF lv_gw_denied IS NOT INITIAL.
       r = fail( |ERROR gateway cache not cleared - { lv_gw_denied }. Have it cleared with transaction | &&
                 |/IWFND/CACHE_CLEANUP by a user with this authorization| ).
     ELSE.
@@ -8297,7 +8323,8 @@ CLASS lcl_kit IMPLEMENTATION.
     " the deployer used to clear the caches after every single step (a run with 12 apps: about 15 times);
     " now each step skips it and the kit asks for it once, only when the run changed the launchpad
     CHECK p_test = abap_false OR i_click = abap_true.
-    DATA(lv_changed) = abap_false.
+    DATA(lv_changed) = mv_app_index.   " a failed LP_APP can have created the app
+    CLEAR mv_app_index.
     LOOP AT mt_issues INTO DATA(ls_changed) WHERE status = c_done.
       IF clears_lp_cache( ls_changed-category ) = abap_true.
         lv_changed = abap_true.
