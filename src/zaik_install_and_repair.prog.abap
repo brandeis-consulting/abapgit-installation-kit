@@ -1660,6 +1660,8 @@ CLASS lcl_kit DEFINITION FINAL.
     " repositories pulled in this run: what is inactive there now comes from the pull
     DATA mt_pulled TYPE string_table.
     DATA mt_left_out TYPE string_table.
+    " objects ("TYPE NAME") whose draft an open takeover or branch switch may lose: not activated before that is decided
+    DATA mt_held_drafts TYPE string_table.
     " repositories this run switched to another branch: nobody has seen yet what their pull overwrites
     DATA mt_switched TYPE string_table.
     " check after a real installation (P_VERIFY): unit tests and ATC per repository
@@ -1793,6 +1795,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS inactive_objects IMPORTING i_stale     TYPE abap_bool DEFAULT abap_false
                                        it_packages TYPE tt_devclass OPTIONAL
                              RETURNING VALUE(rt) TYPE tt_inactive.
+    "! the repository cannot be compared yet: its drafts wait until the takeover list can name them
+    METHODS hold_drafts IMPORTING i_package TYPE devclass RETURNING VALUE(r) TYPE i.
+    "! inactive objects the run activates: without the drafts that wait for a go
+    METHODS to_activate RETURNING VALUE(rt) TYPE tt_inactive.
     METHODS register_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                           RETURNING VALUE(r) TYPE string.
     METHODS pull_repo IMPORTING i_name     TYPE sobj_name
@@ -4496,7 +4502,7 @@ CLASS lcl_kit IMPLEMENTATION.
       " application logs deleted by UNINST_APPLOG ("Deleted N application log(s) ...")
       DATA(lv_logs_deleted) = 0.
       LOOP AT mt_issues INTO DATA(ls_applog) WHERE category = 'UNINST_APPLOG' AND status = c_done.
-        FIND PCRE `^Deleted (\d+) application log` IN ls_applog-result SUBMATCHES DATA(lv_logs_text).
+        FIND PCRE `(?-x)^Deleted (\d+) application log` IN ls_applog-result SUBMATCHES DATA(lv_logs_text).
         IF sy-subrc = 0.
           lv_logs_deleted += CONV i( lv_logs_text ).
         ENDIF.
@@ -4525,7 +4531,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD detect.
     " Prio 0 - the kit itself: this report up to date (KIT_OUTDATED, warning), its tools (KIT_UPDATE)
-    CLEAR: mt_compared, mt_left_out.
+    CLEAR: mt_compared, mt_left_out, mt_held_drafts.
     find_kit( ).
     IF p_kitonl = abap_true.
       RETURN.
@@ -5181,7 +5187,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `where GitHub has it, else the branch the descriptor names for it, else main; with P_BRANCH an ` &&
                                  `installed repository without that branch stays where it is). With your go the kit switches it via the abapGit ` &&
                                  `API; the pull after it brings that branch's state into the system, recorded in ` &&
-                                 `P_TRKORR. When that pull would overwrite, move or delete objects of this system, the run lists them and stops there ` &&
+                                 `P_TRKORR. Inactive drafts are not activated before the switch, so the list below can name them. When that pull would overwrite, move or delete objects of this system, the run lists them and stops there ` &&
                                  `(REPO_TAKEOVER needs a new go). Without the go the pull stays on the current branch. Long-term: abapGit and ` &&
                                  `every later run follow the new branch. Reversible by switching back and pulling.`
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
@@ -5189,7 +5195,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that misses a file on ` &&
                                  `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. An inactive ` &&
-                                 `draft of a listed object is discarded, else it would be activated over the pulled version. Check the whole ` &&
+                                 `draft of a listed object is discarded, else it would be activated over the pulled version; until your go the run ` &&
+                                 `does not activate it. Check the whole ` &&
                                  `list first (double-click the row). Reversible only from version management or by restoring the objects.`
       WHEN 'REPO_DATALOSS'  THEN `Warning: GitHub removes a field of these tables or gives it a type that does not hold ` &&
                                  `every old value, so a pull could lose data. The kit leaves these tables as they are and ` &&
@@ -10103,6 +10110,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                    ELSE |: pulls stay on it. Not wanted: select its branch again in abapGit| )
              i_action = COND #( WHEN lv_own_pin = abap_true THEN 'Follow the branch again' ) ).
         IF lv_own_pin = abap_true.
+          hold_drafts( ls_repo-package ).
           APPEND ls_repo-name TO lt_open.
           CONTINUE.
         ENDIF.
@@ -10112,9 +10120,11 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_branch_want) = branch_for( ls_repo-url ).
       DATA(lv_branch_have) = replace( val = lv_branch sub = `refs/heads/` with = `` ).
       IF lv_url_have = lv_url_want AND lv_branch_have IS NOT INITIAL AND lv_branch_have <> lv_branch_want.
+        DATA(lv_held_count) = hold_drafts( ls_repo-package ).
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_BRANCH' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } is on branch { lv_branch_have }, this run wants { lv_branch_want }| &&
-                      COND string( WHEN p_branch IS INITIAL AND lv_branch_want = `main` THEN ` (no branch given: main)` )
+                      COND string( WHEN p_branch IS INITIAL AND lv_branch_want = `main` THEN ` (no branch given: main)` ) &&
+                      COND string( WHEN lv_held_count > 0 THEN | - { lv_held_count } inactive draft(s) stay inactive until the switch| )
              i_action = |Switch to { lv_branch_want }| ).
         " no pull or takeover row before the switch: it would compare with the old branch, and a click
         " on it would pull that branch (deleting objects of the wanted one); the next round or run checks
@@ -10358,6 +10368,10 @@ CLASS lcl_kit IMPLEMENTATION.
           LOOP AT lt_takeover INTO DATA(lv_take_line).
             add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
                  i_info = |takeover: { lv_take_line }| ).
+            IF lv_take_line CS 'the inactive draft of'.
+              SPLIT lv_take_line AT ` ` INTO DATA(lv_take_do) DATA(lv_take_type) DATA(lv_take_name) DATA(lv_take_rest).
+              APPEND |{ lv_take_type } { lv_take_name }| TO mt_held_drafts.
+            ENDIF.
           ENDLOOP.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_TAKEOVER' i_object = 'DEVC' i_name = lv_name
                " what is lost here first, then what comes: a changed class of the pull was not named
@@ -10477,6 +10491,28 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF lv_stale = i_stale.
         APPEND ls_sub TO rt.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD hold_drafts.
+    LOOP AT drafts( i_package ) INTO DATA(lv_draft).
+      SPLIT lv_draft AT ` ` INTO DATA(lv_type) DATA(lv_name) DATA(lv_users).
+      APPEND |{ lv_type } { lv_name }| TO mt_held_drafts.
+      r += 1.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD to_activate.
+    rt = inactive_objects( ).
+    CHECK mt_held_drafts IS NOT INITIAL.
+    LOOP AT rt INTO DATA(ls_row).
+      DATA(lv_index) = sy-tabix.
+      DATA(ls_main) = main_object( ls_row ).
+      IF line_exists( mt_held_drafts[ table_line = |{ ls_main-object } { ls_main-obj_name }| ] ).
+        DELETE rt INDEX lv_index.
       ENDIF.
     ENDLOOP.
   ENDMETHOD.
@@ -10636,7 +10672,7 @@ CLASS lcl_kit IMPLEMENTATION.
                     |next activation of the object in SE11 or by a pull| ).
     ENDLOOP.
 
-    DATA(lt_inactive) = inactive_objects( ).
+    DATA(lt_inactive) = to_activate( ).
     CHECK lt_inactive IS NOT INITIAL.
     DATA(lv_list) = ``.
     LOOP AT lt_inactive INTO DATA(ls_object) TO 5.
@@ -11649,7 +11685,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " mass activation of everything inactive below the root in up to 5 passes, as long as the
     " number decreases (solves order problems, e.g. CDS views with virtual elements whose class
     " uses CDS types)
-    DATA(lt_objects) = inactive_objects( ).
+    DATA(lt_objects) = to_activate( ).
     DATA(lv_before) = lines( lt_objects ).
     IF lv_before = 0.
       " found before an earlier step of this run (e.g. the pull) activated the objects
@@ -11686,7 +11722,7 @@ CLASS lcl_kit IMPLEMENTATION.
             OTHERS                = 1.
         COMMIT WORK.
       ENDDO.
-      lt_objects = inactive_objects( ).
+      lt_objects = to_activate( ).
       IF lines( lt_objects ) >= lv_count.
         lv_count = lines( lt_objects ).
         EXIT.   " no progress
@@ -13751,14 +13787,14 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_errors  TYPE i.
     LOOP AT it_lines INTO DATA(lv_line) WHERE table_line CP 'E *' OR table_line CP 'A *'.
       lv_errors += 1.
-      FIND PCRE `^[EA] ([A-Z0-9]{4}) (\S+) (.*)$` IN lv_line SUBMATCHES DATA(lv_type) DATA(lv_name) DATA(lv_text).
+      FIND PCRE `(?-x)^[EA] ([A-Z0-9]{4}) (\S+) (.*)$` IN lv_line SUBMATCHES DATA(lv_type) DATA(lv_name) DATA(lv_text).
       IF sy-subrc = 0.
         INSERT |{ lv_type } { lv_name }| INTO TABLE lt_objects.
       ELSE.
         lv_text = lv_line+2.
       ENDIF.
       IF lv_request IS INITIAL.
-        FIND PCRE `locked in request (\w+)` IN lv_line SUBMATCHES DATA(lv_locked).
+        FIND PCRE `(?-x)locked in request (\w+)` IN lv_line SUBMATCHES DATA(lv_locked).
         IF sy-subrc = 0.
           lv_request = lv_locked.
         ENDIF.
@@ -14283,7 +14319,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD without_hash.
-    r = replace( val = condense( CONV string( i_text ) ) pcre = `( of| for)? hash [0-9A-F]{20,}` with = `` occ = 0 ).
+    " (?-x): ABAP runs PCRE in extended mode, blanks in the pattern would be ignored
+    r = replace( val = condense( CONV string( i_text ) ) pcre = `(?-x)( of| for)? hash [0-9A-F]{20,}` with = `` occ = 0 ).
   ENDMETHOD.
 
 
@@ -14291,7 +14328,7 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK is_issue-status = c_done AND is_issue-action IS NOT INITIAL AND is_issue-result IS NOT INITIAL.
     DATA(lv_result) = without_hash( is_issue-result ).
     IF is_issue-category = 'SU24_MISSING' OR is_issue-category = 'SU24_UPDATE'.
-      FIND PCRE `(?<!not )recorded in (\w+)` IN lv_result SUBMATCHES DATA(lv_request).
+      FIND PCRE `(?-x)(?<!not )recorded in (\w+)` IN lv_result SUBMATCHES DATA(lv_request).
       DATA(lv_recorded) = xsdbool( sy-subrc = 0 ).
       IF lv_result CS 'unchanged' AND lv_recorded = abap_true.
         r = |SU24 values recorded in { lv_request }|.
@@ -14303,7 +14340,7 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     " the finding of a repository starts with its name: the root package is not in the object column
     IF is_issue-category CP 'REPO_*' OR is_issue-category CP 'UNINST_*'.
-      FIND PCRE `^([^:()]{1,40}): ` IN is_issue-info SUBMATCHES DATA(lv_name).
+      FIND PCRE `(?-x)^([^:()]{1,40}): ` IN is_issue-info SUBMATCHES DATA(lv_name).
     ENDIF.
     IF is_issue-category = 'REPO_INITCLASS'.
       lv_result = |init class { condense( CONV string( is_issue-obj_name ) ) } ran|.    " its output is in the details
@@ -14323,7 +14360,7 @@ CLASS lcl_kit IMPLEMENTATION.
         RETURN.    " the verdict of the run: always in full
       WHEN 'APP_AUTH'.
         " "User X: OK, has all ... (S_START ...)" -> "X: OK"
-        FIND PCRE `^User (\S+): (OK|MISSING|nothing to check)` IN lv_info SUBMATCHES DATA(lv_user) DATA(lv_word).
+        FIND PCRE `(?-x)^User (\S+): (OK|MISSING|nothing to check)` IN lv_info SUBMATCHES DATA(lv_user) DATA(lv_word).
         IF sy-subrc = 0.
           r = |{ lv_user }: { SWITCH string( lv_word WHEN `MISSING` THEN `authorizations missing (details)`
                                                     ELSE lv_word ) }|.
@@ -14567,7 +14604,7 @@ CLASS lcl_kit IMPLEMENTATION.
         ls_keep = ls_row.
       ENDIF.
       INSERT ls_row-line_no INTO TABLE lt_lines.
-      FIND PCRE `^(.+?): (\d+) translation` IN ls_row-info SUBMATCHES DATA(lv_repo) DATA(lv_files).
+      FIND PCRE `(?-x)^(.+?): (\d+) translation` IN ls_row-info SUBMATCHES DATA(lv_repo) DATA(lv_files).
       lv_i18n = |{ lv_i18n }{ COND string( WHEN lv_i18n IS NOT INITIAL THEN `, ` ) }| &&
                 COND string( WHEN sy-subrc = 0 THEN |{ lv_repo } { lv_files }| ELSE condense( CONV string( ls_row-obj_name ) ) ).
       lv_list = |{ lv_list }{ COND string( WHEN lv_list IS NOT INITIAL THEN `; ` ) }{ condense( CONV string( ls_row-info ) ) }|.
