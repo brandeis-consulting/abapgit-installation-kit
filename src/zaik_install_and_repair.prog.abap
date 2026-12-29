@@ -840,6 +840,284 @@ CLASS lcl_classrun_out IMPLEMENTATION.
 ENDCLASS.
 
 
+"! abapGit as the kit uses it. The tests replace it by a double
+INTERFACE lif_git.
+    METHODS repo_offline
+      IMPORTING i_package TYPE devclass
+      CHANGING  c_found   TYPE abap_bool
+                c_error   TYPE string.
+    METHODS repo_info
+      IMPORTING i_package TYPE devclass
+      CHANGING  c_found   TYPE abap_bool
+                c_url     TYPE string
+                c_branch  TYPE string
+                c_error   TYPE string.
+    METHODS repo_register
+      IMPORTING i_package TYPE devclass
+                i_url     TYPE string
+                i_user    TYPE string
+                i_token   TYPE string
+      CHANGING  c_error   TYPE string.
+    METHODS repo_exclude
+      IMPORTING i_package  TYPE devclass
+                it_sub     TYPE string_table
+                i_apply    TYPE abap_bool
+      CHANGING  ct_missing TYPE string_table
+                c_error    TYPE string.
+    METHODS objects_delete
+      IMPORTING it_objects  TYPE string_table
+                i_trkorr    TYPE trkorr
+      CHANGING  ct_messages TYPE string_table
+                c_error     TYPE string.
+    METHODS repo_changes
+      IMPORTING i_package TYPE devclass
+                i_user    TYPE string
+                i_token   TYPE string
+                i_keep    TYPE abap_bool
+      CHANGING  c_count   TYPE i
+                c_i18n    TYPE i
+                c_error   TYPE string
+                ct_files  TYPE string_table
+                ct_local  TYPE string_table
+                ct_unread TYPE string_table
+                ct_i18n   TYPE string_table.
+    METHODS repo_package_parent
+      IMPORTING i_package TYPE devclass
+                i_sub     TYPE devclass
+                i_user    TYPE string
+                i_token   TYPE string
+      CHANGING  c_parent  TYPE devclass.
+    METHODS repo_tables_held
+      IMPORTING i_package TYPE devclass
+                i_user    TYPE string
+                i_token   TYPE string
+      CHANGING  ct_names  TYPE string_table
+                ct_files  TYPE string_table
+                ct_texts  TYPE string_table
+                c_error   TYPE string.
+    METHODS repo_pull
+      IMPORTING i_package   TYPE devclass
+                i_trkorr    TYPE trkorr
+                i_user      TYPE string
+                i_token     TYPE string
+                i_takeover  TYPE abap_bool
+                i_keep      TYPE abap_bool
+                it_own      TYPE string_table
+                it_drafts   TYPE string_table
+      CHANGING  ct_messages TYPE string_table
+                c_status    TYPE sy-msgty
+                c_error     TYPE string
+                ct_own      TYPE string_table
+                c_own       TYPE abap_bool.
+    METHODS repo_takeover
+      IMPORTING i_package TYPE devclass
+                i_user    TYPE string
+                i_token   TYPE string
+                i_keep    TYPE abap_bool
+                it_own    TYPE string_table
+                it_drafts TYPE string_table
+      CHANGING  ct_items  TYPE string_table
+                ct_kept   TYPE string_table
+                c_error   TYPE string.
+    METHODS repo_purge
+      IMPORTING i_package   TYPE devclass
+                i_trkorr    TYPE trkorr
+      CHANGING  ct_messages TYPE string_table
+                c_error     TYPE string.
+    METHODS repo_object_names
+      IMPORTING i_package TYPE devclass
+                i_user    TYPE string
+                i_token   TYPE string
+      CHANGING  ct_names  TYPE string_table
+                ct_keys   TYPE string_table.
+    METHODS repo_delete
+      IMPORTING i_package TYPE devclass
+      CHANGING  c_error   TYPE string.
+    METHODS repo_pinned
+      IMPORTING i_package TYPE devclass
+      CHANGING  c_sha     TYPE string.
+    METHODS repo_pin
+      IMPORTING i_package TYPE devclass
+                i_sha     TYPE string
+      CHANGING  c_error   TYPE string.
+    METHODS remote_branch_head
+      IMPORTING i_url    TYPE string
+                i_branch TYPE string
+      CHANGING  c_sha    TYPE string
+                c_error  TYPE string.
+    METHODS repo_url_branch
+      IMPORTING i_url     TYPE string
+                i_package TYPE devclass
+      CHANGING  c_branch  TYPE string.
+    METHODS repo_url_packages
+      IMPORTING i_url       TYPE string
+                i_package   TYPE devclass
+      CHANGING  ct_packages TYPE string_table.
+    METHODS repo_register_branch
+      IMPORTING i_package TYPE devclass
+                i_url     TYPE string
+                i_user    TYPE string
+                i_token   TYPE string
+                i_branch  TYPE string
+      CHANGING  c_error   TYPE string.
+    METHODS repo_switch_branch
+      IMPORTING i_package TYPE devclass
+                i_branch  TYPE string
+      CHANGING  c_error   TYPE string.
+    METHODS repo_exclude_remote_names
+      IMPORTING i_package  TYPE devclass
+                i_user     TYPE string
+                i_token    TYPE string
+                it_names   TYPE string_table
+                i_apply    TYPE abap_bool
+      CHANGING  ct_missing TYPE string_table
+                c_error    TYPE string.
+ENDINTERFACE.
+
+
+"! abapGit through the subroutine pool of ZCL_AIK_ABAPGIT
+CLASS lcl_git DEFINITION FINAL.
+  PUBLIC SECTION.
+    INTERFACES lif_git.
+    METHODS constructor IMPORTING i_pool TYPE program.
+  PRIVATE SECTION.
+    DATA mv_pool TYPE program.
+ENDCLASS.
+
+
+CLASS lcl_git IMPLEMENTATION.
+  METHOD constructor.
+    mv_pool = i_pool.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_offline.
+    PERFORM repo_offline IN PROGRAM (mv_pool)
+      USING i_package
+      CHANGING c_found c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_info.
+    PERFORM repo_info IN PROGRAM (mv_pool)
+      USING i_package
+      CHANGING c_found c_url c_branch c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_register.
+    PERFORM repo_register IN PROGRAM (mv_pool)
+      USING i_package i_url i_user i_token
+      CHANGING c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_exclude.
+    PERFORM repo_exclude IN PROGRAM (mv_pool)
+      USING i_package it_sub i_apply
+      CHANGING ct_missing c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~objects_delete.
+    PERFORM objects_delete IN PROGRAM (mv_pool)
+      USING it_objects i_trkorr
+      CHANGING ct_messages c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_changes.
+    PERFORM repo_changes IN PROGRAM (mv_pool)
+      USING i_package i_user i_token i_keep
+      CHANGING c_count c_i18n c_error ct_files ct_local ct_unread ct_i18n.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_package_parent.
+    PERFORM repo_package_parent IN PROGRAM (mv_pool)
+      USING i_package i_sub i_user i_token
+      CHANGING c_parent.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_tables_held.
+    PERFORM repo_tables_held IN PROGRAM (mv_pool)
+      USING i_package i_user i_token
+      CHANGING ct_names ct_files ct_texts c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pull.
+    PERFORM repo_pull IN PROGRAM (mv_pool)
+      USING i_package i_trkorr i_user i_token i_takeover i_keep it_own it_drafts
+      CHANGING ct_messages c_status c_error ct_own c_own.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_takeover.
+    PERFORM repo_takeover IN PROGRAM (mv_pool)
+      USING i_package i_user i_token i_keep it_own it_drafts
+      CHANGING ct_items ct_kept c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_purge.
+    PERFORM repo_purge IN PROGRAM (mv_pool)
+      USING i_package i_trkorr
+      CHANGING ct_messages c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_object_names.
+    PERFORM repo_object_names IN PROGRAM (mv_pool)
+      USING i_package i_user i_token
+      CHANGING ct_names ct_keys.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_delete.
+    PERFORM repo_delete IN PROGRAM (mv_pool)
+      USING i_package
+      CHANGING c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pinned.
+    PERFORM repo_pinned IN PROGRAM (mv_pool)
+      USING i_package
+      CHANGING c_sha.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_pin.
+    PERFORM repo_pin IN PROGRAM (mv_pool)
+      USING i_package i_sha
+      CHANGING c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~remote_branch_head.
+    PERFORM remote_branch_head IN PROGRAM (mv_pool)
+      USING i_url i_branch
+      CHANGING c_sha c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_url_branch.
+    PERFORM repo_url_branch IN PROGRAM (mv_pool)
+      USING i_url i_package
+      CHANGING c_branch.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_url_packages.
+    PERFORM repo_url_packages IN PROGRAM (mv_pool)
+      USING i_url i_package
+      CHANGING ct_packages.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_register_branch.
+    PERFORM repo_register_branch IN PROGRAM (mv_pool)
+      USING i_package i_url i_user i_token i_branch
+      CHANGING c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_switch_branch.
+    PERFORM repo_switch_branch IN PROGRAM (mv_pool)
+      USING i_package i_branch
+      CHANGING c_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_exclude_remote_names.
+    PERFORM repo_exclude_remote_names IN PROGRAM (mv_pool)
+      USING i_package i_user i_token it_names i_apply
+      CHANGING ct_missing c_error.
+  ENDMETHOD.
+ENDCLASS.
+
+
 CLASS lcl_kit DEFINITION FINAL.
   PUBLIC SECTION.
     "! Rule of foreign_namespace without database: the namespace of the package when its role is C
@@ -1812,6 +2090,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! private repositories of this run (entry repository, then those of the descriptor)
     DATA mt_git_urls TYPE string_table.
     METHODS git_pool RETURNING VALUE(r) TYPE program.
+    METHODS git RETURNING VALUE(ro) TYPE REF TO lif_git.
+    DATA mo_git TYPE REF TO lif_git.
     METHODS find_repositories.
     "! Prio 2 - other projects with their own descriptor (references[]): one run of the kit each
     METHODS find_references.
@@ -6595,7 +6875,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF p_kitsrc IS INITIAL AND abapgit_installed( ) = abap_true.
         DATA(lv_pool) = git_pool( ).
         IF lv_pool IS NOT INITIAL.
-          PERFORM repo_info IN PROGRAM (lv_pool) USING p_kitpkg CHANGING lv_found lv_url lv_branch lv_error.
+          git( )->repo_info(
+            EXPORTING i_package = p_kitpkg
+            CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
         ENDIF.
         IF lv_found = abap_true AND same_repo( i_url1 = lv_url i_url2 = c_kit_repo ) = abap_true.
           REPLACE FIRST OCCURRENCE OF `refs/heads/` IN lv_branch WITH ``.
@@ -6877,7 +7159,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_tool_url    TYPE string.
     DATA lv_tool_branch TYPE string.
     DATA lv_tool_error  TYPE string.
-    PERFORM repo_info IN PROGRAM (lv_pool) USING i_package CHANGING lv_tool_found lv_tool_url lv_tool_branch lv_tool_error.
+    git( )->repo_info(
+      EXPORTING i_package = i_package
+      CHANGING  c_found = lv_tool_found c_url = lv_tool_url c_branch = lv_tool_branch c_error = lv_tool_error ).
     REPLACE FIRST OCCURRENCE OF `refs/heads/` IN lv_tool_branch WITH ``.
     IF lv_tool_found = abap_true AND lv_tool_branch IS NOT INITIAL AND p_kitpkg <> i_package.
       DATA(lv_tool_want) = tool_branch( lv_tool_url ).
@@ -6894,8 +7178,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_local TYPE string_table.
     DATA lt_unread TYPE string_table.
     DATA lt_i18n TYPE string_table.
-    PERFORM repo_changes IN PROGRAM (lv_pool) USING i_package lv_empty lv_empty abap_true
-                                              CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
+    git( )->repo_changes(
+      EXPORTING i_package = i_package i_user = lv_empty i_token = lv_empty i_keep = abap_true
+      CHANGING  c_count = lv_count c_i18n = lv_i18n c_error = lv_error ct_files = lt_files ct_local = lt_local
+                ct_unread = lt_unread ct_i18n = lt_i18n ).
     DATA(lv_no_display) = display_missing( lt_files ).
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { github_error( lv_error ) }| ).
@@ -6990,7 +7276,9 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA lv_url    TYPE string.
         DATA lv_branch TYPE string.
         DATA lv_error  TYPE string.
-        PERFORM repo_info IN PROGRAM (lv_pool) USING p_kitpkg CHANGING lv_found lv_url lv_branch lv_error.
+        git( )->repo_info(
+          EXPORTING i_package = p_kitpkg
+          CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
         REPLACE FIRST OCCURRENCE OF `refs/heads/` IN lv_branch WITH ``.
         IF lv_found = abap_true AND lv_branch IS NOT INITIAL.
           mv_kit_branch = lv_branch.
@@ -7010,7 +7298,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_url) = git_url( i_url ).
     DATA(lv_sha) = ``.
     DATA(lv_error) = ``.
-    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_kit CHANGING lv_sha lv_error.
+    git( )->remote_branch_head(
+      EXPORTING i_url = lv_url i_branch = lv_kit
+      CHANGING  c_sha = lv_sha c_error = lv_error ).
     IF lv_sha IS NOT INITIAL.
       r = lv_kit.
     ENDIF.
@@ -7030,7 +7320,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_branch TYPE string.
     DATA lv_error  TYPE string.
     DATA(lv_old) = c_old_deployer_package.
-    PERFORM repo_info IN PROGRAM (lv_pool) USING lv_old CHANGING lv_found lv_url lv_branch lv_error.
+    git( )->repo_info(
+      EXPORTING i_package = lv_old
+      CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
     IF lv_found = abap_true AND same_repo( i_url1 = lv_url i_url2 = is_tool-url ) = abap_true.
       r = c_old_deployer_package.
     ENDIF.
@@ -7076,8 +7368,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lv_old_trkorr   TYPE trkorr.
       " directory entries without object first: abapGit's purge stops on them
       remove_ghosts( lv_old ).
-      PERFORM repo_purge IN PROGRAM (lv_old_pool) USING lv_old lv_old_trkorr
-                                                  CHANGING lt_old_messages lv_old_error.
+      git( )->repo_purge(
+        EXPORTING i_package = lv_old i_trkorr = lv_old_trkorr
+        CHANGING  ct_messages = lt_old_messages c_error = lv_old_error ).
       " what counts is what is left: a purge that failed after the objects were gone kept the registration
       " and the empty package, and every run repeated the error
       IF release_content( lv_old ) IS NOT INITIAL.
@@ -7087,15 +7380,18 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       DATA lv_old_rest TYPE string.
       IF repo_registered( lv_old ) = abap_true.
-        PERFORM repo_delete IN PROGRAM (lv_old_pool) USING lv_old CHANGING lv_old_rest.
+        git( )->repo_delete(
+          EXPORTING i_package = lv_old
+          CHANGING  c_error = lv_old_rest ).
       ENDIF.
       IF package_exists( lv_old ) = abap_true.
         DATA(lt_old_tree) = subtree( lv_old ).
         DATA(lv_old_index) = lines( lt_old_tree ).
         WHILE lv_old_index > 0.
           DATA(lt_old_list) = VALUE string_table( ( |DEVC\|{ lt_old_tree[ lv_old_index ] }\|{ lt_old_tree[ lv_old_index ] }| ) ).
-          PERFORM objects_delete IN PROGRAM (lv_old_pool) USING lt_old_list lv_old_trkorr
-                                                          CHANGING lt_old_messages lv_old_rest.
+          git( )->objects_delete(
+            EXPORTING it_objects = lt_old_list i_trkorr = lv_old_trkorr
+            CHANGING  ct_messages = lt_old_messages c_error = lv_old_rest ).
           lv_old_index -= 1.
         ENDWHILE.
       ENDIF.
@@ -7167,10 +7463,13 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_branch) = COND string( WHEN i_package = p_kitpkg THEN kit_branch( ) ELSE tool_branch( lv_url ) ).
     IF repo_registered( i_package ) = abap_false.
       IF lv_branch = `main`.
-        PERFORM repo_register IN PROGRAM (lv_pool) USING i_package lv_url lv_empty lv_empty CHANGING lv_error.
+        git( )->repo_register(
+          EXPORTING i_package = i_package i_url = lv_url i_user = lv_empty i_token = lv_empty
+          CHANGING  c_error = lv_error ).
       ELSE.
-        PERFORM repo_register_branch IN PROGRAM (lv_pool) USING i_package lv_url lv_empty lv_empty lv_branch
-                                                          CHANGING lv_error.
+        git( )->repo_register_branch(
+          EXPORTING i_package = i_package i_url = lv_url i_user = lv_empty i_token = lv_empty i_branch = lv_branch
+          CHANGING  c_error = lv_error ).
       ENDIF.
       IF lv_error IS NOT INITIAL.
         r = fail( |{ r }ERROR: not registered: { github_error( lv_error ) }| ).
@@ -7181,10 +7480,14 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lv_reg_found  TYPE abap_bool.
       DATA lv_reg_url    TYPE string.
       DATA lv_reg_branch TYPE string.
-      PERFORM repo_info IN PROGRAM (lv_pool) USING i_package CHANGING lv_reg_found lv_reg_url lv_reg_branch lv_error.
+      git( )->repo_info(
+        EXPORTING i_package = i_package
+        CHANGING  c_found = lv_reg_found c_url = lv_reg_url c_branch = lv_reg_branch c_error = lv_error ).
       REPLACE FIRST OCCURRENCE OF `refs/heads/` IN lv_reg_branch WITH ``.
       IF lv_reg_found = abap_true AND lv_reg_branch IS NOT INITIAL AND lv_reg_branch <> lv_branch.
-        PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING i_package lv_branch CHANGING lv_error.
+        git( )->repo_switch_branch(
+          EXPORTING i_package = i_package i_branch = lv_branch
+          CHANGING  c_error = lv_error ).
         IF lv_error IS NOT INITIAL.
           r = fail( |{ r }ERROR: branch { lv_branch } not set: { github_error( lv_error ) }| ).
           RETURN.
@@ -7213,8 +7516,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_own TYPE abap_bool.
     DATA lt_own_new TYPE string_table.
     DATA(lt_drafts) = drafts( i_package ).
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING i_package lv_trkorr lv_empty lv_empty abap_true abap_true lt_own lt_drafts
-                                           CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
+    git( )->repo_pull(
+      EXPORTING i_package = i_package i_trkorr = lv_trkorr i_user = lv_empty i_token = lv_empty i_takeover = abap_true
+                i_keep = abap_true it_own = lt_own it_drafts = lt_drafts
+      CHANGING  ct_messages = lt_messages c_status = lv_status c_error = lv_error ct_own = lt_own_new c_own = lv_own ).
     IF lv_error IS NOT INITIAL.
       DATA(lv_ddic) = ddic_error( i_date = lv_date i_time = lv_time ).
       r = fail( |{ r }ERROR: pull: { COND string( WHEN lv_ddic IS NOT INITIAL THEN |{ lv_ddic }. | ) }{ github_error( lv_error ) }| ).
@@ -8316,7 +8621,9 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
-    PERFORM repo_package_parent IN PROGRAM (lv_pool) USING i_repo lv_pack lv_user lv_token CHANGING lv_parent.
+    git( )->repo_package_parent(
+      EXPORTING i_package = i_repo i_sub = lv_pack i_user = lv_user i_token = lv_token
+      CHANGING  c_parent = lv_parent ).
     IF lv_parent IS INITIAL OR package_exists( lv_parent ) = abap_false.
       r = fail( |ERROR: parent of { lv_pack } not found in the repository folders ('{ lv_parent }')| ).
       RETURN.
@@ -8741,8 +9048,9 @@ CLASS lcl_kit IMPLEMENTATION.
       CHECK repo_registered( ls_repo-package ) = abap_true.
       " another abapGit repository's objects are not the project's: no checks, no steps
       CHECK repo_foreign( ls_repo-package ) IS INITIAL.
-      PERFORM repo_object_names IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
-                                                    CHANGING lt_names mt_repo_keys.
+      git( )->repo_object_names(
+        EXPORTING i_package = ls_repo-package i_user = lv_user i_token = lv_token
+        CHANGING  ct_names = lt_names ct_keys = mt_repo_keys ).
     ENDLOOP.
     SORT mt_repo_keys.
     DELETE ADJACENT DUPLICATES FROM mt_repo_keys.
@@ -8978,7 +9286,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_branch) = branch_for( is_repo-url ).
     DATA(lv_sha) = ``.
     DATA(lv_error) = ``.
-    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_sha lv_error.
+    git( )->remote_branch_head(
+      EXPORTING i_url = lv_url i_branch = lv_branch
+      CHANGING  c_sha = lv_sha c_error = lv_error ).
     CHECK lv_sha IS INITIAL.
     add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = CONV #( is_repo-package ) i_warn = abap_true
          i_info = |{ is_repo-name } cannot be read, the real run would not install it: { lv_url }, branch { lv_branch } - | &&
@@ -9697,13 +10007,17 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_after) = ``.
       DATA(lv_error) = ``.
       IF lv_pool IS NOT INITIAL.
-        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_before lv_error.
+        git( )->remote_branch_head(
+          EXPORTING i_url = lv_url i_branch = lv_branch
+          CHANGING  c_sha = lv_before c_error = lv_error ).
       ENDIF.
       r = zcl_aik_descriptor=>load( i_url = p_url i_json = p_desc i_branch = lv_branch ).
       IF lv_before IS INITIAL OR r = abap_false.
         RETURN.
       ENDIF.
-      PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_after lv_error.
+      git( )->remote_branch_head(
+        EXPORTING i_url = lv_url i_branch = lv_branch
+        CHANGING  c_sha = lv_after c_error = lv_error ).
       IF lv_after = lv_before.
         mv_desc_sha = lv_before.
         mv_desc_branch = lv_branch.
@@ -9950,7 +10264,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_sha) = ``.
     DATA(lv_error) = ``.
-    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_want CHANGING lv_sha lv_error.
+    git( )->remote_branch_head(
+      EXPORTING i_url = lv_url i_branch = lv_want
+      CHANGING  c_sha = lv_sha c_error = lv_error ).
     " GitHub not reachable: keep the wanted branch, the read or pull then fails visibly instead of
     " silently taking main
     lv_has = xsdbool( lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL ).
@@ -9988,7 +10304,9 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     DATA(lv_branch) = ``.
-    PERFORM repo_url_branch IN PROGRAM (lv_pool) USING lv_url lv_package CHANGING lv_branch.
+    git( )->repo_url_branch(
+      EXPORTING i_url = lv_url i_package = lv_package
+      CHANGING  c_branch = lv_branch ).
     " a tag or a commit is no branch to stay on
     IF lv_branch NP 'refs/heads/*'.
       RETURN.
@@ -9996,7 +10314,9 @@ CLASS lcl_kit IMPLEMENTATION.
     lv_branch = substring_after( val = lv_branch sub = `refs/heads/` ).
     DATA(lv_sha) = ``.
     DATA(lv_error) = ``.
-    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_sha lv_error.
+    git( )->remote_branch_head(
+      EXPORTING i_url = lv_url i_branch = lv_branch
+      CHANGING  c_sha = lv_sha c_error = lv_error ).
     IF lv_sha IS NOT INITIAL OR lv_error IS NOT INITIAL.
       r = lv_branch.
     ENDIF.
@@ -10111,6 +10431,14 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD git.
+    IF mo_git IS NOT BOUND.
+      mo_git = NEW lcl_git( git_pool( ) ).
+    ENDIF.
+    ro = mo_git.
+  ENDMETHOD.
+
+
   METHOD git_pool.
     " the abapGit API through the subroutine pool of ZCL_AIK_ABAPGIT, generated once per run
     IF mv_pool IS NOT INITIAL OR mv_pool_error IS NOT INITIAL.
@@ -10189,8 +10517,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lv_url)    = ``.
       DATA(lv_branch) = ``.
       DATA(lv_error)  = ``.
-      PERFORM repo_info IN PROGRAM (lv_pool) USING ls_repo-package
-                                             CHANGING lv_found lv_url lv_branch lv_error.
+      git( )->repo_info(
+        EXPORTING i_package = ls_repo-package
+        CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
              i_info = |{ ls_repo-name }: { lv_error }| ).
@@ -10216,7 +10545,9 @@ CLASS lcl_kit IMPLEMENTATION.
       " fixed to a commit: every pull would stay there without a word. The kit pins only the entry
       " repository, for the time of its pull - a pin left there is released; any other one is the user's
       DATA(lv_pinned) = ``.
-      PERFORM repo_pinned IN PROGRAM (lv_pool) USING ls_repo-package CHANGING lv_pinned.
+      git( )->repo_pinned(
+        EXPORTING i_package = ls_repo-package
+        CHANGING  c_sha = lv_pinned ).
       IF lv_pinned IS NOT INITIAL.
         DATA(lv_own_pin) = same_repo( i_url1 = ls_repo-url i_url2 = p_url ).
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_PINNED' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
@@ -10258,8 +10589,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA(lt_release) = release_packages( ls_repo-package ).
       IF lt_release IS NOT INITIAL.
         DATA(lt_missing) = VALUE string_table( ).
-        PERFORM repo_exclude IN PROGRAM (lv_pool) USING ls_repo-package lt_release abap_false
-                                                  CHANGING lt_missing lv_error.
+        git( )->repo_exclude(
+          EXPORTING i_package = ls_repo-package it_sub = lt_release i_apply = abap_false
+          CHANGING  ct_missing = lt_missing c_error = lv_error ).
         IF lv_error IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
                i_info = |{ ls_repo-name }: { lv_error }| ).
@@ -10282,9 +10614,10 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lt_other_rel IS NOT INITIAL.
         DATA(lt_other_missing) = VALUE string_table( ).
         git_credentials( IMPORTING e_user = DATA(lv_rel_user) e_token = DATA(lv_rel_token) ).
-        PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING ls_repo-package lv_rel_user lv_rel_token
-                                                                      lt_other_rel abap_false
-                                                                CHANGING lt_other_missing lv_error.
+        git( )->repo_exclude_remote_names(
+          EXPORTING i_package = ls_repo-package i_user = lv_rel_user i_token = lv_rel_token it_names = lt_other_rel
+                    i_apply = abap_false
+          CHANGING  ct_missing = lt_other_missing c_error = lv_error ).
         IF lv_error IS INITIAL AND lt_other_missing IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_RELEASE' i_object = 'DEVC' i_name = lv_name
                i_info = |{ ls_repo-name }: { concat_lines_of( table = lt_other_rel sep = `, ` ) } not for this | &&
@@ -10315,8 +10648,10 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lt_i18n TYPE string_table.
       " a root the kit did not create keeps its text: its package.devc.xml is no difference
       DATA(lv_keep) = keep_package( ls_repo-package ).
-      PERFORM repo_changes IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep
-                                                CHANGING lv_count lv_i18n lv_error lt_files lt_local lt_unread lt_i18n.
+      git( )->repo_changes(
+        EXPORTING i_package = ls_repo-package i_user = lv_user i_token = lv_token i_keep = lv_keep
+        CHANGING  c_count = lv_count c_i18n = lv_i18n c_error = lv_error ct_files = lt_files ct_local = lt_local
+                  ct_unread = lt_unread ct_i18n = lt_i18n ).
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
              i_info = |{ ls_repo-name }: { github_error( lv_error ) }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
@@ -10348,8 +10683,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF sy-subrc = 0.
         DATA(lt_held_files) = VALUE string_table( ).
         DATA(lt_held_texts) = VALUE string_table( ).
-        PERFORM repo_tables_held IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token
-                                                      CHANGING lt_held_names lt_held_files lt_held_texts lv_error.
+        git( )->repo_tables_held(
+          EXPORTING i_package = ls_repo-package i_user = lv_user i_token = lv_token
+          CHANGING  ct_names = lt_held_names ct_files = lt_held_files ct_texts = lt_held_texts c_error = lv_error ).
         IF lv_error IS NOT INITIAL.
           add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
                i_info = |{ ls_repo-name }: { github_error( lv_error ) }| ).
@@ -10383,7 +10719,9 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lv_i18n_head) = ``.
         DATA(lv_i18n_error) = ``.
         DATA(lv_i18n_url) = git_url( ls_repo-url ).
-        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_i18n_url lv_branch_want CHANGING lv_i18n_head lv_i18n_error.
+        git( )->remote_branch_head(
+          EXPORTING i_url = lv_i18n_url i_branch = lv_branch_want
+          CHANGING  c_sha = lv_i18n_head c_error = lv_i18n_error ).
         DATA(lv_i18n_known) = diff_known( i_package = ls_repo-package i_sha = lv_i18n_head it_files = lt_i18n ).
         READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_i18n_seen>) WITH TABLE KEY package = ls_repo-package.
         DATA(lv_i18n_pulled) = COND abap_bool( WHEN sy-subrc = 0 THEN <ls_i18n_seen>-pulled ).
@@ -10413,7 +10751,9 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_count > 0.
         DATA(lv_head_error) = ``.
         DATA(lv_head_url) = git_url( ls_repo-url ).
-        PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_head_url lv_branch_want CHANGING lv_diff_head lv_head_error.
+        git( )->remote_branch_head(
+          EXPORTING i_url = lv_head_url i_branch = lv_branch_want
+          CHANGING  c_sha = lv_diff_head c_error = lv_head_error ).
         IF lt_unread IS INITIAL.
           lv_diff_known = diff_known( i_package = ls_repo-package i_sha = lv_diff_head it_files = lt_files ).
         ENDIF.
@@ -10458,8 +10798,10 @@ CLASS lcl_kit IMPLEMENTATION.
         DATA(lt_own) = own_files( ls_repo-package ).
         DATA(lt_kept) = VALUE string_table( ).
         DATA(lt_drafts) = drafts( ls_repo-package ).
-        PERFORM repo_takeover IN PROGRAM (lv_pool) USING ls_repo-package lv_user lv_token lv_keep lt_own lt_drafts
-                                                   CHANGING lt_takeover lt_kept lv_take_error.
+        git( )->repo_takeover(
+          EXPORTING i_package = ls_repo-package i_user = lv_user i_token = lv_token i_keep = lv_keep it_own = lt_own
+                    it_drafts = lt_drafts
+          CHANGING  ct_items = lt_takeover ct_kept = lt_kept c_error = lv_take_error ).
         LOOP AT lt_kept INTO DATA(lv_kept).
           add( i_prio = 2 i_kind = c_install i_category = 'LOG_DETAIL' i_object = 'DEVC' i_name = lv_name
                i_info = |unchanged since the last pull, no go needed: { lv_kept } (this system writes it differently from GitHub)| ).
@@ -10844,8 +11186,10 @@ CLASS lcl_kit IMPLEMENTATION.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
     DATA(lv_error) = ``.
     DATA(lv_branch) = branch_for( ls_repo-url ).
-    PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
-                                                      CHANGING lv_error.
+    git( )->repo_register_branch(
+      EXPORTING i_package = ls_repo-package i_url = ls_repo-url i_user = lv_user i_token = lv_token
+                i_branch = lv_branch
+      CHANGING  c_error = lv_error ).
     " abapGit refuses a package tree that mixes packages with and without change recording: name them
     " (e.g. subpackages CTS created with recording below a local root)
     IF lv_error CS 'Mix of transportable'.
@@ -10917,8 +11261,10 @@ CLASS lcl_kit IMPLEMENTATION.
       " a deletion that failed: no retry (it would fail again), the row names both
       IF lv_removed IS NOT INITIAL AND lv_mix_fail IS INITIAL.
         CLEAR lv_error.
-        PERFORM repo_register_branch IN PROGRAM (lv_pool) USING ls_repo-package ls_repo-url lv_user lv_token lv_branch
-                                                          CHANGING lv_error.
+        git( )->repo_register_branch(
+          EXPORTING i_package = ls_repo-package i_url = ls_repo-url i_user = lv_user i_token = lv_token
+                    i_branch = lv_branch
+          CHANGING  c_error = lv_error ).
         IF lv_error IS INITIAL.
           r = |Registered in abapGit (branch { lv_branch }) after deleting the empty recording package(s) | &&
               |{ lv_removed } - the pull creates again those that are folders of the repository|.
@@ -10994,7 +11340,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_error) = ``.
-    PERFORM repo_pin IN PROGRAM (lv_pool) USING lv_package `` CHANGING lv_error.
+    git( )->repo_pin(
+      EXPORTING i_package = lv_package i_sha = ``
+      CHANGING  c_error = lv_error ).
     r = COND #( WHEN lv_error IS INITIAL THEN `Follows its branch again`
                 ELSE fail( |ERROR: still fixed to a commit ({ lv_error }) - select the branch again in abapGit| ) ).
   ENDMETHOD.
@@ -11019,7 +11367,9 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
     DATA(lv_error) = ``.
-    PERFORM repo_switch_branch IN PROGRAM (lv_pool) USING ls_repo-package lv_branch CHANGING lv_error.
+    git( )->repo_switch_branch(
+      EXPORTING i_package = ls_repo-package i_branch = lv_branch
+      CHANGING  c_error = lv_error ).
     IF lv_error IS INITIAL.
       APPEND condense( CONV string( i_name ) ) TO mt_switched.
     ENDIF.
@@ -11200,8 +11550,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_names TYPE string_table.
     DATA lt_keys  TYPE string_table.
     git_credentials( IMPORTING e_user = DATA(lv_user) e_token = DATA(lv_token) ).
-    PERFORM repo_object_names IN PROGRAM (i_pool) USING i_package lv_user lv_token
-                                                CHANGING lt_names lt_keys.
+    git( )->repo_object_names(
+      EXPORTING i_package = i_package i_user = lv_user i_token = lv_token
+      CHANGING  ct_names = lt_names ct_keys = lt_keys ).
     CHECK lt_names IS NOT INITIAL.
     DATA lt_name_set TYPE HASHED TABLE OF string WITH UNIQUE KEY table_line.
     lt_name_set = VALUE #( FOR lv_n IN lt_names ( lv_n ) ).
@@ -11288,7 +11639,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_pin_error) = ``.
     DATA(lv_unpin_error) = ``.
     IF lv_pin = abap_true.
-      PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package mv_desc_sha CHANGING lv_pin_error.
+      git( )->repo_pin(
+        EXPORTING i_package = ls_repo-package i_sha = mv_desc_sha
+        CHANGING  c_error = lv_pin_error ).
     ENDIF.
     DATA(lv_keep) = keep_package( ls_repo-package ).
     GET TIME.
@@ -11298,8 +11651,10 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_own_new TYPE string_table.
     DATA lv_own TYPE abap_bool.
     DATA(lt_drafts) = drafts( ls_repo-package ).
-    PERFORM repo_pull IN PROGRAM (lv_pool) USING ls_repo-package p_trkorr lv_user lv_token i_takeover lv_keep lt_own lt_drafts
-                                           CHANGING lt_messages lv_status lv_error lt_own_new lv_own.
+    git( )->repo_pull(
+      EXPORTING i_package = ls_repo-package i_trkorr = p_trkorr i_user = lv_user i_token = lv_token
+                i_takeover = i_takeover i_keep = lv_keep it_own = lt_own it_drafts = lt_drafts
+      CHANGING  ct_messages = lt_messages c_status = lv_status c_error = lv_error ct_own = lt_own_new c_own = lv_own ).
     IF lv_error IS INITIAL OR lv_status IS NOT INITIAL.
       APPEND ls_repo-package TO mt_pulled.
     ENDIF.
@@ -11329,7 +11684,9 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     IF lv_pin = abap_true.
       " back to the branch head: abapGit and the next run follow the branch again
-      PERFORM repo_pin IN PROGRAM (lv_pool) USING ls_repo-package `` CHANGING lv_unpin_error.
+      git( )->repo_pin(
+        EXPORTING i_package = ls_repo-package i_sha = ``
+        CHANGING  c_error = lv_unpin_error ).
       IF lv_pin_error IS NOT INITIAL.
         APPEND |W DEVC { ls_repo-package } pulled at the head of its branch, not at commit | &&
                |{ substring( val = mv_desc_sha len = 7 ) } of the descriptor: { lv_pin_error }| TO lt_messages.
@@ -11499,8 +11856,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_error)   = ``.
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_apply)   = xsdbool( i_test = abap_false ).
-    PERFORM repo_exclude IN PROGRAM (lv_pool) USING lv_package lt_release lv_apply
-                                              CHANGING lt_missing lv_error.
+    git( )->repo_exclude(
+      EXPORTING i_package = lv_package it_sub = lt_release i_apply = lv_apply
+      CHANGING  ct_missing = lt_missing c_error = lv_error ).
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN i_test = abap_true      THEN |Exclude { concat_lines_of( table = lt_missing sep = `, ` ) }|
                 ELSE |Excluded { concat_lines_of( table = lt_missing sep = `, ` ) }| ).
@@ -11529,8 +11887,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_apply)   = xsdbool( i_test = abap_false ).
     DATA(lv_error)   = ``.
-    PERFORM repo_exclude_remote_names IN PROGRAM (lv_pool) USING lv_package lv_user lv_token lt_other lv_apply
-                                                          CHANGING lt_missing lv_error.
+    git( )->repo_exclude_remote_names(
+      EXPORTING i_package = lv_package i_user = lv_user i_token = lv_token it_names = lt_other i_apply = lv_apply
+      CHANGING  ct_missing = lt_missing c_error = lv_error ).
     r = COND #( WHEN lv_error IS NOT INITIAL THEN fail( |ERROR: { lv_error }| )
                 WHEN lt_missing IS INITIAL   THEN `Nothing to exclude (remote)`
                 WHEN i_test = abap_true      THEN |Exclude before the first pull: { concat_lines_of( table = lt_missing sep = `, ` ) }|
@@ -11596,8 +11955,9 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_pass += 1.
       DATA(lv_before) = lines( lt_content ).
       CLEAR lv_error.
-      PERFORM objects_delete IN PROGRAM (lv_pool) USING lt_content p_trkorr
-                                                  CHANGING lt_messages lv_error.
+      git( )->objects_delete(
+        EXPORTING it_objects = lt_content i_trkorr = p_trkorr
+        CHANGING  ct_messages = lt_messages c_error = lv_error ).
       lv_ghosts += remove_ghosts( CONV #( i_name ) ).
       lt_content = release_content( CONV #( i_name ) ).
       IF lines( lt_content ) >= lv_before.
@@ -13012,8 +13372,9 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lv_branch TYPE string.
       DATA lv_error  TYPE string.
       DATA(lv_devclass) = CONV devclass( lv_package ).
-      PERFORM repo_info IN PROGRAM (lv_pool) USING lv_devclass
-                                             CHANGING lv_found lv_url lv_branch lv_error.
+      git( )->repo_info(
+        EXPORTING i_package = lv_devclass
+        CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
       IF lv_found = abap_true.
         DATA(lv_have) = replace( val = to_lower( lv_url ) pcre = `(\.git)?/?$` with = `` ).
         DATA(lv_want) = replace( val = to_lower( ls_desc_repo-url ) pcre = `(\.git)?/?$` with = `` ).
@@ -13031,7 +13392,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       ELSE |registered in abapGit for { lv_url }| ).
         ENDIF.
       ELSEIF lv_error IS INITIAL.
-        PERFORM repo_offline IN PROGRAM (lv_pool) USING lv_devclass CHANGING lv_found lv_error.
+        git( )->repo_offline(
+          EXPORTING i_package = lv_devclass
+          CHANGING  c_found = lv_found c_error = lv_error ).
         IF lv_found = abap_true.
           r = `registered in abapGit as an offline repository (ZIP import)`.
         ENDIF.
@@ -13151,7 +13514,9 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK lv_pool IS NOT INITIAL AND is_repo-url IS NOT INITIAL.
     DATA(lv_url) = git_url( is_repo-url ).
     DATA(lv_package) = CONV devclass( is_repo-package ).
-    PERFORM repo_url_packages IN PROGRAM (lv_pool) USING lv_url lv_package CHANGING lt_packages.
+    git( )->repo_url_packages(
+      EXPORTING i_url = lv_url i_package = lv_package
+      CHANGING  ct_packages = lt_packages ).
     r = concat_lines_of( table = lt_packages sep = `, ` ).
   ENDMETHOD.
 
@@ -13163,7 +13528,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lv_error  TYPE string.
     DATA(lv_pool) = git_pool( ).
     CHECK lv_pool IS NOT INITIAL.
-    PERFORM repo_info IN PROGRAM (lv_pool) USING i_package CHANGING lv_found lv_url lv_branch lv_error.
+    git( )->repo_info(
+      EXPORTING i_package = i_package
+      CHANGING  c_found = lv_found c_url = lv_url c_branch = lv_branch c_error = lv_error ).
     r = lv_found.
   ENDMETHOD.
 
@@ -13200,7 +13567,9 @@ CLASS lcl_kit IMPLEMENTATION.
     APPEND LINES OF inactive_objects( i_stale = abap_true it_packages = subtree( lv_package ) ) TO lt_work.
     remove_ghosts( lv_package ).
     IF lv_registered = abap_true.
-      PERFORM repo_purge IN PROGRAM (lv_pool) USING lv_package p_trkorr CHANGING lt_messages lv_error.
+      git( )->repo_purge(
+        EXPORTING i_package = lv_package i_trkorr = p_trkorr
+        CHANGING  ct_messages = lt_messages c_error = lv_error ).
       add_log( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_LOG' i_name = i_name it_lines = lt_messages ).
     ENDIF.
 
@@ -13318,7 +13687,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_index) = lines( lt_tree ).
     WHILE lv_index > 0.
       DATA(lt_list) = VALUE string_table( ( |DEVC\|{ lt_tree[ lv_index ] }\|{ lt_tree[ lv_index ] }| ) ).
-      PERFORM objects_delete IN PROGRAM (lv_pool) USING lt_list p_trkorr CHANGING lt_messages lv_error.
+      git( )->objects_delete(
+        EXPORTING it_objects = lt_list i_trkorr = p_trkorr
+        CHANGING  ct_messages = lt_messages c_error = lv_error ).
       lv_index -= 1.
     ENDWHILE.
     SORT lt_messages.
@@ -13364,7 +13735,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_pool)    = git_pool( ).
     DATA(lv_package) = CONV devclass( i_name ).
     DATA(lv_error)   = ``.
-    PERFORM repo_delete IN PROGRAM (lv_pool) USING lv_package CHANGING lv_error.
+    git( )->repo_delete(
+      EXPORTING i_package = lv_package
+      CHANGING  c_error = lv_error ).
     r = COND #( WHEN lv_error IS NOT INITIAL                THEN fail( |ERROR: { lv_error }| )
                 WHEN repo_registered( lv_package ) = abap_true THEN fail( `ERROR: still registered in abapGit` )
                 ELSE `Unregistered in abapGit` ).
