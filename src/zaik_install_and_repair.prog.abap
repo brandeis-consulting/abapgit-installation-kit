@@ -76,6 +76,8 @@
 *&  GIT_DEST      private repositories (P_GITDST): the SM59 destination is
 *&                missing or GitHub refuses it (token invalid, expired or
 *&                without read access to the entry repository)
+*&  GIT_RESTART   the run created that exit: it stops there, start again -
+*&                abapGit looks for its exit only once per session
 *&  GIT_EXIT      private repositories (P_GITDST): abapGit needs its user
 *&                exit ZCL_ABAPGIT_USER_EXIT to send requests to github.com
 *&                through the destination - created by the kit in $TMP
@@ -863,11 +865,13 @@ CLASS lcl_kit DEFINITION FINAL.
            tt_issue TYPE STANDARD TABLE OF ty_issue WITH EMPTY KEY.
     "! Rules of the init class without database: needed when the run installs, pulls or takes over
     "! the repository (a row REPO_MISSING, REPO_PULL or REPO_TAKEOVER of its package), when it is still
-    "! pending from an earlier run (I_PENDING, from the run log) or when forced
+    "! pending from an earlier run (I_PENDING, from the run log), when forced, or when the repository waits
+    "! for its first installation (I_FIRST)
     CLASS-METHODS init_class_needed IMPORTING it_issues  TYPE tt_issue
                                               i_package  TYPE csequence
                                               i_forced   TYPE abap_bool
                                               i_pending  TYPE abap_bool DEFAULT abap_false
+                                              i_first    TYPE abap_bool DEFAULT abap_false
                                     RETURNING VALUE(r)   TYPE abap_bool.
     "! Verdict of the init class gate from the facts (no database): foreign I, stop W, open steps O (the
     "! row stays a step), repository not complete W, not own class or not runnable E - in this order, so
@@ -1051,6 +1055,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS shared_request_text IMPORTING it_required TYPE string_table it_optional TYPE string_table
                                                 i_request TYPE csequence
                                       RETURNING VALUE(r) TYPE string.
+    "! A stop that only asks for a new start: yellow, no error
+    CLASS-METHODS is_restart IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
     "! The rows of a list from its findings, in the order of the list
     CLASS-METHODS list_of IMPORTING it_issues TYPE tt_issue it_durations TYPE tt_duration OPTIONAL
                                     is_run TYPE ty_list_run
@@ -1615,6 +1621,12 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_role_next.
     "! Test run: optional repositories that would share the request of the required ones (REQUEST_SHARED)
     METHODS find_shared_request.
+    "! The run installs this repository for the first time: REPO_MISSING, or REPO_WAITING for an earlier
+    "! one and not registered yet (a waiting repository that is registered may need nothing)
+    METHODS first_install IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Test run: a repository that is not registered yet is read on GitHub, so a wrong URL, a missing
+    "! branch or a missing login shows before the real run (REPO_ERROR)
+    METHODS check_remote IMPORTING is_repo TYPE ty_repo i_pool TYPE csequence.
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
@@ -1784,7 +1796,6 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS status_text IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
     " the row reports an error that is still there (not one a later round resolved)
     METHODS is_error IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
-    CLASS-METHODS is_restart IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE abap_bool.
     METHODS fail IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
     "! Run log. I_RUNNING: written during the run (head at the start, rows after every round), so a
     "! run that dumps leaves a record - FINISHED_AT stays empty until the end
@@ -2721,6 +2732,7 @@ CLASS lcl_kit IMPLEMENTATION.
                |{ COND string( WHEN ls_run-run_user <> sy-uname THEN |, { ls_run-run_user }| ) }: | &&
                |{ COND string( WHEN ls_run-finished_at IS INITIAL THEN `running (Enter)`
                                WHEN lv_blocker = 'KIT_RUNNING' THEN `blocked: another run`
+                               WHEN lv_blocker = 'GIT_RESTART' THEN `exit created, run again`
                                WHEN lv_blocker IS NOT INITIAL THEN |blocked ({ lv_blocker })|
                                WHEN ls_run-verdict = 'R' THEN `errors`
                                WHEN ls_run-verdict = 'Y' THEN `steps open`
@@ -3375,6 +3387,19 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         RETURN.
       ENDLOOP.
+      " created just now: ZCL_ABAPGIT_EXIT=>GET_INSTANCE looks for the exit once per session, and creating
+      " the class already went through it - this session reads the private repositories without login
+      IF line_exists( mt_issues[ category = 'GIT_EXIT' status = c_done ] ).
+        add( i_prio = 0 i_kind = c_install i_category = 'GIT_RESTART' i_object = 'CLAS' i_name = CONV #( c_git_exit )
+             i_info = |abapGit exit created, nothing else changed: start the kit again with the same settings - | &&
+                      |abapGit looks for its exit only once per session, this run cannot read private repositories| ).
+        add_summary( ).
+        save( ).
+        IF p_nodisp = abap_false.
+          display( ).
+        ENDIF.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     " installation descriptor: read again for every run (the screen may show an older state)
@@ -4679,8 +4704,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                        WHEN i_action IS NOT INITIAL THEN c_open
                                        WHEN i_warn = abap_true     THEN c_warn
                                        WHEN i_ok = abap_true       THEN c_ok
-                                       " a stop (priority 0) without repair is an error - except another run holding the lock
-                                       WHEN i_prio = 0 AND i_category <> 'KIT_RUNNING' THEN c_failed
+                                       " a stop (priority 0) without repair is an error - except a stop that only asks for a new start
+                                       WHEN i_prio = 0 AND i_category <> 'KIT_RUNNING' AND i_category <> 'GIT_RESTART' THEN c_failed
                                        ELSE c_hint )
                     kind     = i_kind
                     category = i_category
@@ -4772,6 +4797,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `GitHub user and a token with read access (fine-grained, read-only, expiry date) as ` &&
                                  `password. The kit tests it with a read of the entry repository; fix the destination ` &&
                                  `in SM59 (or renew the token), then run again. Nothing is changed.`
+      WHEN 'GIT_RESTART'    THEN `Hint only: this run created the abapGit user exit and stopped. abapGit looks for its exit once per ` &&
+                                 `session, so it takes effect with the next start of the kit: same settings, job or dialog. Needed once per system.`
       WHEN 'GIT_EXIT'       THEN `Creates the abapGit user exit ZCL_ABAPGIT_USER_EXIT in $TMP (abapGit's own class API): ` &&
                                  `it holds no token and no destination. A run of the kit with P_GITDST passes the destination and ` &&
                                  `its private repositories in its ABAP memory (ID ZAIK_GIT_LOGIN): only these requests go ` &&
@@ -8623,7 +8650,7 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       CHECK line_exists( mt_repo_sel[ table_line = to_upper( condense( ls_repo-name ) ) ] ).
       DATA(lv_package) = CONV sobj_name( to_upper( condense( ls_repo-package ) ) ).
-      CHECK line_exists( mt_issues[ category = 'REPO_MISSING' obj_name = lv_package ] ).
+      CHECK first_install( lv_package ) = abap_true.
       IF ls_repo-optional = abap_true.
         APPEND ls_repo-name TO lt_optional.
       ELSE.
@@ -8633,6 +8660,33 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA(lv_text) = shared_request_text( it_required = lt_required it_optional = lt_optional i_request = p_trkorr ).
     CHECK lv_text IS NOT INITIAL.
     add( i_kind = c_follow i_category = 'REQUEST_SHARED' i_object = 'TRKO' i_name = CONV #( p_trkorr ) i_info = lv_text ).
+  ENDMETHOD.
+
+
+  METHOD first_install.
+    DATA(lv_name) = CONV sobj_name( i_package ).
+    r = xsdbool( line_exists( mt_issues[ category = 'REPO_MISSING' obj_name = lv_name ] ) ).
+    IF r = abap_false AND line_exists( mt_issues[ category = 'REPO_WAITING' obj_name = lv_name ] ).
+      r = xsdbool( repo_registered( CONV #( i_package ) ) = abap_false ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD check_remote.
+    CHECK p_test = abap_true.
+    DATA(lv_pool) = CONV progname( i_pool ).
+    DATA(lv_url) = git_url( is_repo-url ).
+    DATA(lv_branch) = branch_for( is_repo-url ).
+    DATA(lv_sha) = ``.
+    DATA(lv_error) = ``.
+    PERFORM remote_branch_head IN PROGRAM (lv_pool) USING lv_url lv_branch CHANGING lv_sha lv_error.
+    CHECK lv_sha IS INITIAL.
+    add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = CONV #( is_repo-package ) i_warn = abap_true
+         i_info = |{ is_repo-name } cannot be read, the real run would not install it: { lv_url }, branch { lv_branch } - | &&
+                  |{ COND string( WHEN lv_error IS INITIAL THEN `no such branch`
+                                  WHEN p_gitdst IS INITIAL AND login_error( lv_error ) = abap_true
+                                    THEN |{ lv_error } - wrong URL, or private: SM59 destination in P_GITDST (F1)|
+                                  ELSE github_error( lv_error ) ) }| ).
   ENDMETHOD.
 
 
@@ -8704,6 +8758,7 @@ CLASS lcl_kit IMPLEMENTATION.
         lv_forced = abap_true.
       ENDLOOP.
       IF init_class_needed( it_issues = mt_issues i_package = ls_repo-package i_forced = lv_forced
+                            i_first   = first_install( ls_repo-package )
                             i_pending = init_class_pending( i_class = lv_name i_package = CONV #( ls_repo-package ) ) )
          = abap_false.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_INITCLASS' i_object = 'CLAS' i_name = lv_name
@@ -8777,7 +8832,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD init_class_needed.
     DATA(lv_package) = CONV sobj_name( i_package ).
-    r = xsdbool( i_forced = abap_true OR i_pending = abap_true
+    r = xsdbool( i_forced = abap_true OR i_pending = abap_true OR i_first = abap_true
               OR line_exists( it_issues[ category = 'REPO_PULL'     obj_name = lv_package ] )
               OR line_exists( it_issues[ category = 'REPO_TAKEOVER' obj_name = lv_package ] )
               OR line_exists( it_issues[ category = 'REPO_MISSING'  obj_name = lv_package ] )
@@ -9316,7 +9371,8 @@ CLASS lcl_kit IMPLEMENTATION.
     SELECT SINGLE clsname FROM seoclass WHERE clsname = @c_git_exit INTO @DATA(lv_exit).
     IF sy-subrc <> 0.
       add( i_prio = 1 i_kind = c_install i_category = 'GIT_EXIT' i_object = 'CLAS' i_name = CONV #( c_git_exit )
-           i_info = |No abapGit user exit: abapGit would read the private repositories without the destination { lv_dest }|
+           i_info = |No abapGit user exit: abapGit would read the private repositories without the destination { lv_dest }. | &&
+                    |First create it, then start the kit again: only then a test run shows the plan|
            i_action = 'Create abapGit exit ($TMP)' ).
       RETURN.
     ENDIF.
@@ -9613,7 +9669,7 @@ CLASS lcl_kit IMPLEMENTATION.
       r = fail( |ERROR: { c_git_exit } created but still inactive - activate it in SE24| ).
       RETURN.
     ENDIF.
-    r = |Class { c_git_exit } active in $TMP: routes only runs of the kit that pass a destination|.
+    r = |Class { c_git_exit } active in $TMP: routes only runs of the kit that pass a destination - from the next start of the kit on|.
   ENDMETHOD.
 
 
@@ -9684,6 +9740,9 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_WAITING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name }: installed after { lv_waits_for } in the same run| &&
                       COND string( WHEN p_test = abap_true THEN ` (a test run shows its steps once that is there)` ) ).
+        IF p_test = abap_true AND repo_registered( ls_repo-package ) = abap_false.
+          check_remote( is_repo = ls_repo i_pool = lv_pool ).
+        ENDIF.
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
@@ -9705,6 +9764,7 @@ CLASS lcl_kit IMPLEMENTATION.
              i_info = |{ ls_repo-name }: not registered in abapGit yet - will be registered and pulled into | &&
                       |{ ls_repo-package } ({ ls_repo-url }, branch { branch_for( ls_repo-url ) })|
              i_action = 'Register repository' ).
+        check_remote( is_repo = ls_repo i_pool = lv_pool ).
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
@@ -13576,11 +13636,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD is_restart.
     " a stop that is no error: nothing is broken, the user only starts the report again - another
-    " run holds the lock. Yellow, counted as open.
+    " run holds the lock, or this one created abapGit's exit. Yellow, counted as open.
     " Every other priority-0 row is a blocker: an error (red, counted)
     r = xsdbool( is_issue-prio = 0 AND is_issue-status <> c_failed AND is_issue-status <> c_done
              AND is_issue-status <> c_ok
-             AND is_issue-category = 'KIT_RUNNING' ).
+             AND ( is_issue-category = 'KIT_RUNNING' OR is_issue-category = 'GIT_RESTART' ) ).
   ENDMETHOD.
 
 
@@ -13809,6 +13869,7 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'NO_REQUEST'    THEN `Enter a workbench request, then run again`
       WHEN 'NO_AUTH_DEV' OR 'NO_AUTH'
                            THEN `Hand this over to someone who has the authorization`
+      WHEN 'GIT_RESTART'   THEN `Start the kit again with the same settings`
       WHEN 'KIT_RUNNING'   THEN `Start again when the other run has ended` ).
   ENDMETHOD.
 
@@ -15234,6 +15295,8 @@ CLASS ltc_init_class DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION S
     METHODS pull_or_install_is_needed FOR TESTING.
     METHODS forced_is_needed FOR TESTING.
     METHODS pending_is_needed FOR TESTING.
+    METHODS first_install_is_needed FOR TESTING.
+    METHODS waiting_alone_is_not_needed FOR TESTING.
     METHODS other_package_is_not_needed FOR TESTING.
     METHODS open_critical_step_waits FOR TESTING.
     METHODS done_steps_do_not_wait FOR TESTING.
@@ -15247,6 +15310,17 @@ CLASS ltc_init_class IMPLEMENTATION.
   METHOD unchanged_is_not_needed.
     cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_needed(
       it_issues = VALUE #( ( prio = 3 category = 'REPO_DONE' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
+  ENDMETHOD.
+
+  METHOD first_install_is_needed.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_WAITING' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false
+      i_first = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD waiting_alone_is_not_needed.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>init_class_needed(
+      it_issues = VALUE #( ( prio = 2 category = 'REPO_WAITING' obj_name = 'ZPKG' ) ) i_package = `ZPKG` i_forced = abap_false ) ).
   ENDMETHOD.
 
   METHOD pull_or_install_is_needed.
@@ -15693,6 +15767,7 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS ddic_log_names_the_object FOR TESTING.
     METHODS ddic_log_of_a_view FOR TESTING.
     METHODS ddic_log_without_error FOR TESTING.
+    METHODS created_exit_is_no_error FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
@@ -15782,6 +15857,11 @@ CLASS ltc_rows IMPLEMENTATION.
                                                ( `A1EESDDL_PARSER_MSG 010 The column "SIMULATION" is unknown` )
                                                ( `A1EESDDL_PARSER_MSG 010 The column "TEST" is unknown` ) ) )
       exp = `Activate DDL source ZI_X: The column SIMULATION is unknown - and 1 more error(s)` ).
+  ENDMETHOD.
+
+  METHOD created_exit_is_no_error.
+    cl_abap_unit_assert=>assert_true( lcl_kit=>is_restart( VALUE #( prio = 0 category = 'GIT_RESTART' ) ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>is_restart( VALUE #( prio = 0 category = 'NO_DESCRIPTOR' ) ) ).
   ENDMETHOD.
 
   METHOD ddic_log_without_error.
