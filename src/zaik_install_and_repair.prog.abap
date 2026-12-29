@@ -4022,8 +4022,12 @@ CLASS lcl_kit IMPLEMENTATION.
       ELSEIF ls_issue-status = c_warn.
         lv_warn += 1.
         " one warning: the verdict names it ("done - 1 warning: ATC in Demos"), not a generic yellow
-        lv_warn_what = |{ topic( ls_issue-category ) } { repo_label( COND #( WHEN ls_issue-object = 'DEVC' THEN CONV devclass( ls_issue-obj_name )
-                                                                         ELSE ls_issue-devclass ) ) }|.
+        lv_warn_what = repo_label( COND #( WHEN ls_issue-object = 'DEVC' THEN CONV devclass( ls_issue-obj_name )
+                                           ELSE ls_issue-devclass ) ).
+        IF lv_warn_what IS INITIAL.
+          lv_warn_what = ls_issue-obj_name.    " no package: the object, e.g. the kit's report
+        ENDIF.
+        lv_warn_what = condense( |{ topic( ls_issue-category ) } { lv_warn_what }| ).
       ELSEIF ls_issue-status = c_hint.
         lv_hint += 1.
         IF ls_issue-category = 'REPO_WAITING'.
@@ -10805,7 +10809,11 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD language_version_value.
-    r = COND #( WHEN i_version = space OR i_version = 'X' THEN `' ' (blank, Standard ABAP)` ELSE |{ i_version }| ).
+    " condensed: a string with one blank is not equal to SPACE
+    r = condense( |{ i_version }| ).
+    IF r IS INITIAL OR r = `X`.
+      r = `' ' (blank, Standard ABAP)`.
+    ENDIF.
   ENDMETHOD.
 
 
@@ -16438,6 +16446,9 @@ CLASS ltc_rows IMPLEMENTATION.
 
   METHOD standard_abap_is_blank.
     cl_abap_unit_assert=>assert_equals( exp = `' ' (blank, Standard ABAP)` act = lcl_kit=>language_version_value( ` ` ) ).
+    " as the check calls it: one character
+    cl_abap_unit_assert=>assert_equals( exp = `' ' (blank, Standard ABAP)` act = lcl_kit=>language_version_value( VALUE trdir-uccheck( ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `' ' (blank, Standard ABAP)` act = lcl_kit=>language_version_value( CONV trdir-uccheck( 'X' ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `5` act = lcl_kit=>language_version_value( `5` ) ).
   ENDMETHOD.
 
