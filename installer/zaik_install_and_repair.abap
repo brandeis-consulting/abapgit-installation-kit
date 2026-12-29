@@ -386,8 +386,8 @@
 *&  SU24_MISSING  SU24 default values of an application missing
 *&  SU24_UPDATE   objects or values of the descriptor missing in SU24:
 *&                added, nothing is removed or replaced
-*&  SU24_DIFFERS  SU24 has another check indicator, or * where the
-*&                descriptor leaves the value open: stays (hint)
+*&  SU24_DIFFERS  SU24 has another check indicator or proposes values
+*&                the descriptor does not: stays (hint)
 *&  SU24_WAITING  application not registered yet (activate the binding)
 *&  CONTENT       which objects have deployment data (every run)
 *&  CONTENT_ERROR content that cannot be created (e.g. an app in a
@@ -403,6 +403,8 @@
 *&  ROLE_OPEN     fields without a default value stay open (hint)
 *&  ROLE_STALE    the active profile does not match the authorization
 *&                data of the role: generate it in PFCG (hint)
+*&  ROLE_SURPLUS  the role holds values SU24 no longer proposes: they
+*&                stay until it is merged again in PFCG (hint)
 *&  ROLE_WAITING  the technical catalog does not exist yet (hint)
 *&  ROLE_FOREIGN  P_ROLE is an SAP role (SAP_*): never changed
 *&  BCAT_UPDATE   business catalog P_BCAT references all apps of the
@@ -5015,9 +5017,12 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `SU24 - added (CL_SU2X_API, recorded in P_TRKORR). Nothing is removed or replaced: your own ` &&
                                  `objects, values and check indicators stay. A value you deleted in SU24 on purpose is added ` &&
                                  `again. Roles take the new values with their next merge. Reversible: SU24.`
-      WHEN 'SU24_DIFFERS'   THEN `Hint only (app deployer): SU24 of the application differs from the installation descriptor in a ` &&
-                                 `way that is not changed automatically (check indicator, or * where the descriptor leaves ` &&
-                                 `the value open). It stays. Check it in SU24.`
+      WHEN 'SU24_DIFFERS'   THEN `Hint only (app deployer): for an authorization object of the installation descriptor, ` &&
+                                 `SU24 proposes values the descriptor does not propose (e.g. * or delete, 06), or has ` &&
+                                 `another check indicator. It is your own setting, which is fine, or left from an earlier ` &&
+                                 `version of the application: then remove it in SU24 before the role step runs, else the ` &&
+                                 `role gets it again. Nothing is changed here. Objects the descriptor does not name, and ` &&
+                                 `single values in a field it leaves open, are not named.`
       WHEN 'SU24_WAITING'   THEN `Hint only: the application has no hash yet (USOBHASH) - it appears after the service ` &&
                                  `binding is activated; the next run writes the SU24 values.`
       WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (a test run only announces it; there ` &&
@@ -5106,10 +5111,17 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'ROLE_STALE'     THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the active profile of the role does not match its ` &&
                                  `authorization data (e.g. saved in PFCG without generating) - users work with the old ` &&
                                  `authorizations. Generate the profile in PFCG.`
+      WHEN 'ROLE_SURPLUS'   THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the role holds standard values that SU24 of ` &&
+                                 `its applications no longer proposes, e.g. * or delete (06) removed in SU24. They stay ` &&
+                                 `until the authorizations are merged again: that takes them away from the users, so it is ` &&
+                                 `not done for this reason alone. Merge in PFCG and generate the profile. Values changed ` &&
+                                 `in PFCG are not named.`
       WHEN 'ROLE_OPEN'      THEN `Hint only (app deployer, P_LPBAS/P_LPUSR): the role has fields without a value (SU24 has no ` &&
                                  `default value, e.g. which processes a monitoring app shows). Nothing is filled with * - maintain ` &&
-                                 `them in PFCG and generate the profile there: PFCG generates none while a field is open, so until then ` &&
-                                 `a new role grants nothing and an existing one keeps its old profile.`
+                                 `them in PFCG first, then generate the profile there. This run generates none while a field is open: ` &&
+                                 `a new role grants nothing until then, an existing one keeps its old profile. PFCG itself asks and ` &&
+                                 `then generates with empty values: the users see empty lists, without an error. Users with SAP_ALL ` &&
+                                 `need no profile of this role, only its menu (the tiles).`
       WHEN 'BCAT_UPDATE'    THEN `Via the app deployer, step Basis (only with P_LPBAS/P_LPUSR and P_BCAT): creates the business ` &&
                                  `catalog P_BCAT if missing and adds a reference to every tile and target mapping of the technical ` &&
                                  `catalog(s); references to apps that no longer exist are removed, other entries stay. SAP's page builder ` &&
