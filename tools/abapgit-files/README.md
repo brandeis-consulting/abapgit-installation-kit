@@ -147,6 +147,9 @@ A bare array or a single object is accepted as well. Rules:
 - `type`, `name`: required. Names are case-insensitive (stored upper case).
 - `package`: required for new objects, ignored (but checked) for existing ones.
   Moving objects between packages is not supported.
+  Exception: the same object may exist once per release, each copy in a package with its own
+  `packages[].stacks` (or a parent's) in the installation descriptor and no release in both. For such an object always give
+  `package`: it selects the copy. In `read_objects` write `TYPE:NAME@PACKAGE`.
   **For a `DEVC` object, `package` is the parent package** (same as
   `parentPackage`). If omitted, the parent listed for the package in the
   installation descriptor is used; otherwise it is an error - except in a new

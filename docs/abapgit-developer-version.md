@@ -4,24 +4,28 @@ For the basis administrator, or a developer with authorization for STRUST and SE
 
 The kit needs the abapGit developer version (report `ZABAPGIT` plus the classes `ZCL_ABAPGIT_*`), not only the
 standalone report `ZABAPGIT_STANDALONE`: it calls abapGit's global classes. Without them it stops with
-"abapGit developer version missing" (row `ABAPGIT_ABSENT`, in an uninstall `REPO_ERROR`). Once per system, local objects only, nothing transported:
+"abapGit developer version missing" (row `ABAPGIT_ABSENT`, in an uninstall `REPO_ERROR`). Once per system, local
+objects only, nothing transported:
 
 1. **SSL (STRUST):** the system must reach `github.com`, `codeload.github.com` and `raw.githubusercontent.com`
-   over HTTPS. Import the root certificate of their chain (shown in the browser) into **SSL client Anonymous**
-   (`ANONYM`) and **SSL client Standard** (`DFAULT`), save. Behind a proxy: maintain it in abapGit's settings.
-2. **Standalone version:** SE38 – create report `ZABAPGIT_STANDALONE` in `$TMP`, paste
-   [`zabapgit_standalone.prog.abap`](https://raw.githubusercontent.com/abapGit/build/main/zabapgit_standalone.prog.abap),
-   activate.
-3. **Developer version:** run `ZABAPGIT_STANDALONE` – *New Online* – URL `https://github.com/abapGit/abapGit`,
-   new local package `$ZABAPGIT`, branch `main` – *Create Online Repo*, then *Pull*. Activate everything that stays
-   inactive (ADT: Activate Inactive Objects). Result: report `ZABAPGIT` and the classes in `$ZABAPGIT`.
-4. **Update later:** run `ZABAPGIT` (or the standalone version), open the repository `$ZABAPGIT`, *Pull*.
-5. **The kit:** with `ZABAPGIT` the same way – *New Online*, URL
-   `https://github.com/brandeis-consulting/abapgit-installation-kit`, new local package `$ZAIK`, branch `main`,
-   *Create Online Repo*, *Pull* ([quickstart](../README.md#quickstart-install-a-project)).
+   over HTTPS. For all three the root certificate is **ISRG Root X1** (Let's Encrypt; checked on 2026-12-28). Import
+   it into **SSL client Anonymous** (`ANONYM`) and
+   **SSL client Standard** (`DFAULT`), save; it is listed under
+   [Let's Encrypt: certificates](https://letsencrypt.org/certificates/). Behind a proxy: maintain the proxy in
+   abapGit's settings. Step by step: [SSL setup](https://docs.abapgit.org/user-guide/setup/ssl-setup.html).
 
-The standalone report can stay; the kit uses only the developer version. Details:
-[abapGit installation](https://docs.abapgit.org/user-guide/getting-started/install.html).
+   **Error `SSSLERR_PEER_CERT_UNTRUSTED`:** the root certificate is missing, or GitHub changed its issuer. Your
+   browser shows the current one for each address. Import only a certificate you know: one of a public certificate
+   authority (compare the fingerprint on its website) or the one of your company's proxy.
+2. **Install abapGit** in this order, as described in the
+   [abapGit installation](https://docs.abapgit.org/user-guide/getting-started/install.html): the standalone version
+   first, with it the developer version from `https://github.com/abapGit/abapGit` into the local package
+   `$ZABAPGIT`, then activate everything that stayed inactive (ADT: Activate Inactive Objects). Result: report
+   `ZABAPGIT` and the classes `ZCL_ABAPGIT_*`.
+3. **Update later:** [Upgrading abapGit](https://docs.abapgit.org/user-guide/getting-started/upgrade.html). If the
+   pull ends with the dump `LOAD_PROGRAM_INTF_MISMATCH` (seen in background jobs), pull again and check `$ZABAPGIT`
+   for inactive objects.
+The standalone report can stay; the kit uses only the developer version.
 
-**Check:** start `ZAIK_INSTALL_AND_REPAIR`, press **Load** for a project and run its test run: no message
-"abapGit developer version missing" and no row `ABAPGIT_ABSENT`.
+**Check:** start `ZABAPGIT` and add a public GitHub repository with *New Online*: abapGit reads it without an SSL
+error. Next: the [quickstart](../README.md#quickstart-install-a-project).

@@ -1,72 +1,98 @@
 # Private repositories
 
-The standard case is a public repository: it needs no login and no setup. This page is for projects in
-private GitHub repositories.
+For developers who install a project from private GitHub repositories. A public repository needs no login and
+nothing of this page.
 
 Private repositories go through an **SM59 destination** that holds the GitHub token in the SAP secure store. The
-kit never shows, stores or logs the token: it is not on the kit's screen, in a variant, in a job or in the run log.
-Whoever may use the destination can act with the token, so protect it like any credential – limit who may use the
-destination (SM59, *Logon & Security* → *Authorization for Destination*; SAP checks it with `S_ICF`, fields
-`ICF_FIELD` = `DEST` and `ICF_VALUE` = that value) and give the token read access to these repositories only.
-Set up once per system:
+kit never shows, stores or logs the token.
+
+**Who does what:** steps 1 and 2 need the owner of the repositories and somebody who may maintain SM59; steps 3 and 4
+are yours. You need `S_ICF` for the destination if it is protected.
+
+## Protect the token
+
+Whoever may use the destination can act with the token. So:
+
+- **Limit who may use the destination:** SM59, *Logon & Security* → *Authorization for Destination*. SAP checks
+  that value with `S_ICF`, fields `ICF_FIELD` = `DEST` and `ICF_VALUE` = the value. **Empty means no check:** every
+  user who can run a program with this destination can use the token.
+- **Give the token read access to these repositories only,** with an expiry date (step 1).
+- **Prefer a GitHub account for the system** (machine user) or a token owned by your organization over a personal
+  one: everyone who may use the destination acts as that user on GitHub.
+- **Revoke the token on GitHub** when it leaked or is no longer needed, and delete the
+  destination. Deleting the destination or uninstalling the kit does not revoke the token.
+
+## Set up once per system
 
 1. **Token** on GitHub (Settings → Developer settings → Personal access tokens → Fine-grained tokens): resource
-   owner = the owner of the repositories, repository access = only the repositories of the descriptor, permission
-   *Contents: Read-only*, with an expiry date.
+   owner = the owner of the repositories, repository access = only the entry repository and the repositories of its
+   descriptor, permission *Contents: Read-only*, with an expiry date.
 2. **Destination** in SM59: type **G** (HTTP connection to external server), e.g. `GIT_GENERAL`.
    - Technical settings: host `github.com`, service no. `443`, path prefix empty.
-   - Logon & security: basic authentication, user = the GitHub user of the token, password = the token. Everyone
-     who may use the destination acts as that user on GitHub: prefer a GitHub account for the system (machine
-     user) or a token owned by your organization over a personal one. Status of secure
-     protocol: SSL **active**, SSL certificate `ANONYM` (as for abapGit).
-   - The connection test should answer HTTP 200 (or 301).
-3. **First use on a system: create abapGit's user exit.** Until the exit `ZCL_ABAPGIT_USER_EXIT` exists, abapGit
-   reads the private repository without the destination, so **Load** cannot read the descriptor – and the screen
-   starts no run, not even a test run, before **Load** has read it. Create the exit once in one of two ways:
-   - **Test run with a list, then one click** (nothing of the project is changed): call the kit from your own
-     program in dialog, without `P_NODISP`:
+   - Logon & security: basic authentication, user = the GitHub user of the token, password = the token. Status of
+     secure protocol: SSL **active**, SSL certificate `ANONYM` (as for abapGit).
+   - The connection test should answer HTTP 200 (or 301). It does not check the token; the first
+     run of the kit does (row `GIT_DEST`).
+3. **Create abapGit's user exit** – only if the class `ZCL_ABAPGIT_USER_EXIT` does not exist yet (look in SE24).
+   Without it abapGit reads a private repository without the destination, so **Load** cannot read the descriptor
+   and the screen starts no run.
 
-     ```abap
-     SUBMIT zaik_install_and_repair
-       WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
-       WITH p_gitdst = 'GIT_GENERAL'         " your SM59 destination
-       WITH p_all    = 'Z_MY_PROJECT_ALL'    " root package
-       WITH p_inst   = abap_true
-       WITH p_uninst = space
-       WITH p_test   = abap_true
-       WITH p_safe   = space
-       WITH p_full   = space
-       WITH p_trkorr = 'DEVK900123'          " needed when the root package records changes
-       AND RETURN.
-     ```
+   Call the kit once from a small program of your own:
 
-     The test run stops at the open row `GIT_EXIT`. Click its action **Create abapGit exit ($TMP)** and confirm:
-     only the exit is created. The click needs `S_DEVELOP` for the root package, like every click in the list.
-   - **A real run as a job** (or a `SUBMIT` with `P_NODISP` = `abap_true`) with `P_GITDST` and `P_SAFE`: it creates
-     the exit and then goes on with all safe steps of the project – without a test run before them.
+   ```abap
+   SUBMIT zaik_install_and_repair
+     WITH p_url    = 'https://github.com/<owner>/<entry-repository>'
+     WITH p_gitdst = 'GIT_GENERAL'         " your SM59 destination: must be filled
+     WITH p_all    = 'Z_MY_PROJECT_ALL'    " root package
+     WITH p_trkorr = 'DEVK900123'          " needed when the root package records changes
+     WITH p_inst   = abap_true
+     WITH p_uninst = space
+     WITH p_test   = space
+     WITH p_safe   = abap_true             " safe steps only
+     WITH p_full   = space
+     WITH p_nodisp = abap_true
+     AND RETURN.
+   ```
+
+   The kit creates the exit in `$TMP` and stops with the yellow row `GIT_RESTART` (screen: **Last run**); nothing else
+   is changed. If the kit's exit already exists, this call starts the installation with its
+   safe steps instead.
+
+   Without a program: `ZAIK_REGRESSION` (SA38) with entry repository, request, **Git destination**, root package,
+   **Install** and the go (`P_GO`). **Only if the class does not exist and the destination is filled:** otherwise this
+   installs the whole project, optional repositories included, with all critical steps. It runs as a background
+   job: wait until it has ended (SM37); its spool shows the result.
+
+   Then open a new session (`/n`): abapGit looks for its exit only once per session.
 4. **Run the kit** with the destination in **Private repo: SM59 destination** (`P_GITDST`), in dialog or as a job.
-   The field sits right below the URL; it appears when the descriptor of the entry repository cannot be read
-   without it (or when it is filled). Enter the destination and press **Load** again: until then the other fields
-   stay read-only.
-
-What the kit does with it:
-
-- `GIT_DEST` tests the destination with a read of the entry repository and stops with a clear message when it is
-  missing, has the wrong type, does not reach github.com (SSL: STRUST, client `ANONYM`) or GitHub refuses it
-  (HTTP 401/403/404: token invalid, expired or without access to the repository).
-- `GIT_EXIT` creates abapGit's user exit `ZCL_ABAPGIT_USER_EXIT` in `$TMP` once (abapGit's own class API, not
-  transported). The exit holds **no token and no destination**: a run of the kit with `P_GITDST` passes the
-  destination and the private repositories of that run in its ABAP memory (ID `ZAIK_GIT_LOGIN`), and only these
-  requests go through the destination. When no program has filled this memory ID in the session – abapGit's own
-  screens included – the exit does nothing. The kit does not clear the memory ID at the end of its run: a program
-  that calls the kit with `SUBMIT ... AND RETURN` and `P_GITDST` keeps the routing for its own later abapGit calls
-  to these repositories in the same session. A run without a destination reads a private repository without login
-  and stops with a clear row. abapGit calls exactly this class name, so there is one per system: a foreign exit
-  is never changed – the warning names the `IMPORT ... FROM MEMORY ID 'ZAIK_GIT_LOGIN'` to add to its method
-  `CREATE_HTTP_CLIENT`. Remove it by deleting the class (SE24).
-- The installation descriptor of a private entry repository is not readable via `raw.githubusercontent.com`; the
-  kit reads it through abapGit (and thus through the destination), or you pass it with `p_desc`.
+   The field appears below the URL when the descriptor cannot be read without it. Enter the destination, press
+   **Load** again, and **start with a test run**.
 
 **Check:** **Load** fills the repository rows and the fields become editable; the test run shows no `GIT_DEST`
 row and no open `GIT_EXIT` row.
 
+**Projects that reference other projects**
+([`references`](make-your-project-installable.md#use-another-project-references)), limits of kit 0.4:
+
+- **A project with private repositories references another one:** the kit uses the same destination for both. If the
+  other project is private too, the token needs read access to its repositories; otherwise its run stops with
+  `GIT_DEST`. A complete installation of such a project has not been tested yet: start with a test run.
+- **A public project references a private one:** install the private one first with its own entry repository and this
+  destination, **below the same root package**; otherwise the run of the other project can move its packages.
+  Then run the public project by `SUBMIT` with `P_GITDST`: the screen does not show the field for a public project, and
+  without it the row `REF_PROJECT` is red. Uninstall the private one with its own entry repository.
+
+## What the kit does with the destination
+
+- **It tests it** and stops with the row `GIT_DEST` when the destination is missing, has the wrong type, does not
+  reach github.com (SSL: STRUST, client `ANONYM`, [root certificate](abapgit-developer-version.md)) or GitHub
+  refuses it (HTTP 401/403/404: token invalid, expired or without access to the repository).
+- **The exit holds no token and no destination.** A run with `P_GITDST` passes both in ABAP memory (ID
+  `ZAIK_GIT_LOGIN`): the destination and the private repositories of that run. Only these requests use the destination.
+  After the first one abapGit keeps the login in memory for all requests to github.com until the run ends, also those to
+  public repositories; abapGit's own screens are not affected. To remove the exit, delete the class in SE24.
+- **The kit does not clear the memory ID:** a program that calls it with `SUBMIT ... AND RETURN` and `P_GITDST` keeps
+  the routing for its own later abapGit calls to these repositories in the same session.
+- **A system has only one such exit.** The kit never changes an exit you wrote yourself, and kit 0.4 cannot install
+  private repositories next to it: every run with `P_GITDST` stops with the warning `GIT_EXIT`, also after you
+  added the `IMPORT` it names. The exit of kit 0.1 stops the run as well: delete it in SE24 and do step 3 again.
