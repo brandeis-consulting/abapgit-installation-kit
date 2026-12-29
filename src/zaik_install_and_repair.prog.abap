@@ -369,9 +369,14 @@
 *& P_TRKORR):
 *&  LP_CATALOG    technical launchpad catalog (UIAC) missing
 *&  LP_APP        launchpad app descriptor item (UIAD) missing
+*&  LP_APP_HIDDEN level Developer: apps the existing business catalog or
+*&                role does not show yet (hint: level Basis adds them)
 *&  GW_CACHE      after a pull/uninstall: gateway cache and UI5 app
 *&                index refreshed (done automatically; the gateway cache
-*&                cleanup is system-wide: all models, all users)
+*&                cleanup is system-wide: all models, all users; a test
+*&                run announces it)
+*&  LP_CACHE      after a launchpad change: launchpad caches cleared, of
+*&                all users if authorized (a test run announces it)
 *&  LP_BROKEN_REF business catalogs point to apps of the technical
 *&                catalog that no longer exist (hint)
 *&  SU24_MISSING  SU24 default values of an application missing
@@ -845,6 +850,12 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
     "! Text of NO_DESCRIPTOR; I_ASK = the repository may be private (no destination set, not read without login)
     CLASS-METHODS no_descriptor_text IMPORTING i_error TYPE csequence i_ask TYPE abap_bool RETURNING VALUE(r) TYPE string.
+    "! A step that ends with a cleared gateway cache: pulls and uninstalls, and what a pull follows
+    CLASS-METHODS clears_gw_cache IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! A step that changes the launchpad: the kit clears the launchpad caches once after it
+    CLASS-METHODS clears_lp_cache IMPORTING i_category TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Names for a row: the first three and how many more
+    CLASS-METHODS first_names IMPORTING it_names TYPE string_table RETURNING VALUE(r) TYPE string.
     "! Repositories a run could not compare with GitHub, for verdict and title (empty for 0)
     CLASS-METHODS not_compared IMPORTING i_count TYPE i RETURNING VALUE(r) TYPE string.
     CLASS-METHODS login_error IMPORTING i_error TYPE string RETURNING VALUE(r) TYPE abap_bool.
@@ -1450,6 +1461,12 @@ CLASS lcl_kit DEFINITION FINAL.
     "! deployer skips its own clearing in every single step, P_NOCACH) - row LP_CACHE
     "! I_CLICK: a step clicked in the result list (also of a test run)
     METHODS lp_cache_once IMPORTING i_click TYPE abap_bool DEFAULT abap_false.
+    "! The cache-only run of the app deployer; a test run returns what it would clear
+    METHODS lp_cache_row IMPORTING i_test TYPE abap_bool RETURNING VALUE(rs) TYPE ty_d_row.
+    "! Test run: the caches the real run clears for all users (GW_CACHE, LP_CACHE)
+    METHODS cache_preview.
+    "! Level Developer: apps the existing business catalog or role does not show (LP_APP_HIDDEN)
+    METHODS find_hidden_apps.
     METHODS verify.
     METHODS verify_unit IMPORTING is_repo TYPE ty_repo.
     METHODS verify_atc IMPORTING is_repo TYPE ty_repo.
@@ -3472,6 +3489,8 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
 
     lp_cache_once( ).
+    cache_preview( ).
+    find_hidden_apps( ).
     run_init_classes( ).
     verify( ).
     add_plan( ).
@@ -4863,7 +4882,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `in the Standard ABAP package for Fiori and authorization content (P_FACNAC), recorded in P_TRKORR - a ` &&
                                  `transport brings it to the follow-on systems. Never overwrites. Business catalogs, spaces ` &&
                                  `and roles stay with the role administration (client-dependent). Reversible: delete the UIAC.`
-      WHEN 'LP_CACHE'       THEN `Via the app deployer (ZFAD_APP_DEPLOYER), once per real run after the launchpad changes of the run: ` &&
+      WHEN 'LP_CACHE'       THEN `Via the app deployer (ZFAD_APP_DEPLOYER), once per real run after the launchpad changes of the run ` &&
+                                 `(a test run only announces it; there is no option to leave it out): ` &&
                                  `clears the launchpad caches (SAP's report /UI2/INVALIDATE_GLOBAL_CACHES if authorized, else the ` &&
                                  `caches of the own user and P_USER), so users see the new catalogs, apps and roles. No request, no ` &&
                                  `object change; nothing to reverse. If it is not done: transaction /UI2/INVAL_CACHES.`
@@ -4882,13 +4902,18 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `only in SU24 stay. Roles take the new values with their next merge. Reversible: SU24.`
       WHEN 'SU24_WAITING'   THEN `Hint only: the application has no hash yet (USOBHASH) - it appears after the service ` &&
                                  `binding is activated; the next run writes the SU24 values.`
-      WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (SAP report ` &&
+      WHEN 'GW_CACHE'       THEN `After a pull or uninstall the kit clears the gateway cache (a test run only announces it; there ` &&
+                                 `is no option to leave it out; SAP report ` &&
                                  `/IWFND/R_MED_CACHE_CLEANUP, like transaction /IWFND/CACHE_CLEANUP) and recalculates the ` &&
                                  `UI5 app index of the apps (/UI5/APP_INDEX_CALCULATE). Otherwise the hub may still know the ` &&
                                  `old service groups and the apps fail with "Failed to load UI5 component", and browsers keep the old ` &&
                                  `version of an updated app. The cleanup is system-wide (all ` &&
                                  `models of all services; the hub rebuilds them on the next call, the first calls are slower). No objects ` &&
                                  `change, nothing to transport; in follow-on systems do the same after the import.`
+      WHEN 'LP_APP_HIDDEN'  THEN `Hint only: the app is or will be in the technical catalog, but users see a tile only through the ` &&
+                                 `business catalog and the role. Level Developer changes neither. Run again with level Basis ` &&
+                                 `(P_LPBAS): BCAT_UPDATE and ROLE_UPDATE add what is missing. Without the authorization for ` &&
+                                 `that, send this row to the role administration.`
       WHEN 'LP_BROKEN_REF'  THEN `Hint only: business catalogs (role administration) reference tiles ` &&
                                  `or target mappings of the technical catalog that no longer exist - after an uninstall ` &&
                                  `and a new installation of apps that an older kit had created with random IDs (today ` &&
@@ -8112,25 +8137,14 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD lp_cache_once.
-    " the deployer used to clear the caches after every single step (a run with 12 apps: about 15 times);
-    " now each step skips it and the kit asks for it once, only when the run changed the launchpad
-    CHECK p_test = abap_false OR i_click = abap_true.
-    DATA(lv_changed) = abap_false.
-    LOOP AT mt_issues TRANSPORTING NO FIELDS
-         WHERE status = c_done AND ( category = 'LP_CATALOG' OR category = 'LP_APP' OR category = 'ROLE_UPDATE'
-                                     OR category = 'BCAT_UPDATE' OR category = 'USER_ASSIGN' OR category = 'UNINST_LP' ).
-      lv_changed = abap_true.
-      EXIT.
-    ENDLOOP.
-    CHECK lv_changed = abap_true.
+  METHOD lp_cache_row.
     DATA lt_rows TYPE tt_d_row.
     DATA(lv_prog) = CONV progname( c_deployer ).
     FREE MEMORY ID c_deployer.
     TRY.
         SUBMIT (lv_prog) WITH p_cache  = abap_true
                          WITH p_nodisp = abap_true
-                         WITH p_test   = abap_false
+                         WITH p_test   = i_test
                          WITH p_user   = p_user
                          AND RETURN.
         IMPORT rows = lt_rows FROM MEMORY ID c_deployer.
@@ -8138,11 +8152,164 @@ CLASS lcl_kit IMPLEMENTATION.
         CLEAR lt_rows.
     ENDTRY.
     FREE MEMORY ID c_deployer.
+    rs = VALUE #( lt_rows[ category = 'LP_CACHE' ] OPTIONAL ).
+  ENDMETHOD.
+
+
+  METHOD cache_preview.
+    " both caches are cleared for all users of the system: whoever starts the kit has to know it before
+    " the real run. That run clears them after the steps, so no finding of the test run says it
+    CHECK p_test = abap_true.
+    DATA(lv_gw)   = abap_false.
+    DATA(lv_lp)   = abap_false.
+    DATA(lv_new)  = abap_false.   " a repository is registered first: its file list is not known yet
+    LOOP AT mt_issues INTO DATA(ls_step) WHERE status = c_tested.
+      IF clears_gw_cache( ls_step-category ) = abap_true.
+        lv_gw = abap_true.
+      ENDIF.
+      " new SU24 values: with step Basis the role takes them in the next round
+      IF clears_lp_cache( ls_step-category ) = abap_true
+         OR ( p_uninst = abap_false AND p_lpdev = abap_false AND p_role IS NOT INITIAL
+              AND ( ls_step-category = 'SU24_MISSING' OR ls_step-category = 'SU24_UPDATE' ) ).
+        lv_lp = abap_true.
+      ENDIF.
+      IF ls_step-category = 'REPO_MISSING' OR ls_step-category = 'REPO_BRANCH'.
+        lv_new = abap_true.
+      ENDIF.
+    ENDLOOP.
+    IF lv_gw = abap_true.
+      DATA(lv_denied) = gw_cache_denied( ).
+      add( i_kind = c_follow i_category = 'GW_CACHE' i_object = 'DEVC' i_name = CONV #( p_all )
+           i_warn = xsdbool( lv_denied IS NOT INITIAL )
+           i_info = COND string(
+             WHEN lv_denied IS INITIAL
+               THEN `After a pull or uninstall the real run clears the gateway cache of the whole system (first calls ` &&
+                    `of all services and users are slower once) and recalculates the UI5 app index of the project's apps`
+             ELSE |The real run cannot clear the gateway cache - { lv_denied }. Have /IWFND/CACHE_CLEANUP run after it| ) ).
+    ENDIF.
+    " the detection already showed it for launchpad findings; an app that comes with the pull has none yet
+    CHECK NOT line_exists( mt_issues[ category = 'LP_CACHE' ] ).
+    IF lv_lp = abap_false AND lv_gw = abap_true AND p_uninst = abap_false.
+      LOOP AT zcl_aik_descriptor=>gs-apps INTO DATA(ls_app) WHERE launchpad_app-semantic_object IS NOT INITIAL.
+        SELECT SINGLE @abap_true FROM sui_tm_mm_app
+          WHERE cat_id = @ls_app-launchpad_app-catalog AND sem_obj = @ls_app-launchpad_app-semantic_object
+            AND sem_act = @ls_app-launchpad_app-action
+          INTO @DATA(lv_exists).
+        CHECK sy-subrc <> 0.
+        IF lv_new = abap_true OR repo_delivers( i_object = 'SRVB' i_name = ls_app-service_binding ) = abap_true
+           OR repo_delivers( i_object = 'WAPA' i_name = to_upper( ls_app-launchpad_app-bsp ) ) = abap_true.
+          lv_lp = abap_true.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    CHECK lv_lp = abap_true.
+    DATA(ls_row) = lp_cache_row( abap_true ).
+    IF ls_row IS INITIAL.
+      " the app deployer comes with this run
+      ls_row = VALUE #( object = 'TRAN' obj_name = '/UI2/INVAL_CACHES'
+                        info   = `After the launchpad changes the real run clears the launchpad caches of all users ` &&
+                                 `(/UI2/INVALIDATE_GLOBAL_CACHES, if authorized): their next start of the launchpad is slower once` ).
+    ENDIF.
+    add( i_kind = c_follow i_category = 'LP_CACHE' i_object = ls_row-object i_name = ls_row-obj_name i_info = ls_row-info ).
+  ENDMETHOD.
+
+
+  METHOD find_hidden_apps.
+    " level Developer creates an app in the technical catalog only. Users see its tile through the
+    " business catalog and the role: when the project has them already, say what they lack. Read here
+    " and not by the deployer's step Basis: a developer often has no authorization for that step
+    CHECK p_uninst = abap_false AND p_lpdev = abap_true AND p_kitonl = abap_false.
+    DATA(ls_content) = content( ).
+    CHECK ls_content-apps IS NOT INITIAL.
+    DATA lt_hidden TYPE string_table.
+    DATA(lv_found) = 0.
+    DATA(lv_bcat)  = condense( CONV string( p_bcat ) ).
+    DATA(lv_page)  = |X-SAP-UI2-CATALOGPAGE:{ lv_bcat }|.
+    DATA(lv_local) = abap_false.
+    DATA(lv_conf)  = abap_false.
+    IF lv_bcat IS NOT INITIAL.
+      SELECT SINGLE @abap_true FROM /ui2/pb_c_pagem WHERE id = @lv_page INTO @lv_local.
+      SELECT SINGLE @abap_true FROM /ui2/pb_c_page WHERE id = @lv_page INTO @lv_conf.
+    ENDIF.
+    DATA(lv_exists) = xsdbool( lv_local = abap_true OR lv_conf = abap_true ).
+    LOOP AT ls_content-apps INTO DATA(ls_app) WHERE semantic_object IS NOT INITIAL.
+      DATA(lv_title) = |"{ VALUE string( ls_app-texts[ langu = CONV string( sy-langu ) ]-title
+                                    DEFAULT VALUE string( ls_app-texts[ 1 ]-title OPTIONAL ) ) }"|.
+      SELECT SINGLE app_id FROM sui_tm_mm_app
+        WHERE cat_id = @ls_app-catalog AND sem_obj = @ls_app-semantic_object AND sem_act = @ls_app-action
+        INTO @DATA(lv_app_id).
+      IF sy-subrc <> 0.
+        " a test run: the app is still to be created. A real run: LP_APP says why it is missing
+        IF p_test = abap_true.
+          lv_found += 1.
+          APPEND lv_title TO lt_hidden.
+        ENDIF.
+        CONTINUE.
+      ENDIF.
+      lv_found += 1.
+      CHECK lv_exists = abap_true.
+      " a business catalog references the target mapping <app ID>_TM of the technical catalog
+      DATA(lv_chip) = |X-SAP-UI2-PAGE:X-SAP-UI2-CATALOGPAGE:{ ls_app-catalog }:{ lv_app_id }_TM|.
+      SELECT SINGLE @abap_true FROM /ui2/pb_c_chipm WHERE parentid = @lv_page AND referencechipid = @lv_chip
+        INTO @DATA(lv_ref).
+      IF sy-subrc <> 0.
+        SELECT SINGLE @abap_true FROM /ui2/pb_c_chip WHERE parentid = @lv_page AND referencechipid = @lv_chip
+          INTO @lv_ref.
+      ENDIF.
+      IF sy-subrc <> 0.
+        APPEND lv_title TO lt_hidden.
+      ENDIF.
+    ENDLOOP.
+    CHECK lv_found > 0.
+    IF lv_exists = abap_true AND lt_hidden IS NOT INITIAL.
+      add( i_kind = c_follow i_category = 'LP_APP_HIDDEN' i_object = 'UIAC' i_name = CONV #( lv_bcat )
+           i_info = |{ lines( lt_hidden ) } app(s) not in business catalog { lv_bcat }, its users do not see them: | &&
+                    |{ first_names( lt_hidden ) }. | &&
+                    COND string( WHEN lv_conf = abap_true
+                                 THEN `The catalog is cross-client: add them in /UI2/FLPCM_CONF`
+                                 ELSE `Launchpad level Basis (P_LPBAS) adds them and updates the role` ) ).
+    ENDIF.
+    " the role: its menu holds the business catalog, or without one the technical catalogs
+    CHECK p_role IS NOT INITIAL.
+    SELECT SINGLE @abap_true FROM agr_define WHERE agr_name = @p_role INTO @DATA(lv_role).
+    CHECK sy-subrc = 0.
+    DATA lt_lacks TYPE string_table.
+    LOOP AT COND string_table( WHEN lv_exists = abap_true THEN VALUE #( ( lv_bcat ) )
+                               ELSE VALUE #( FOR ls_cat IN ls_content-catalogs ( CONV #( ls_cat-id ) ) ) ) INTO DATA(lv_cat).
+      DATA(lv_url)  = |X-SAP-UI2-CATALOGPAGE:{ lv_cat }|.
+      DATA(lv_like) = |{ lv_url }?%|.
+      SELECT SINGLE @abap_true FROM agr_buffi WHERE agr_name = @p_role AND ( url = @lv_url OR url LIKE @lv_like )
+        INTO @DATA(lv_node).
+      IF sy-subrc <> 0.
+        APPEND lv_cat TO lt_lacks.
+      ENDIF.
+    ENDLOOP.
+    IF lt_lacks IS NOT INITIAL.
+      add( i_kind = c_follow i_category = 'LP_APP_HIDDEN' i_object = 'ACGR' i_name = CONV #( p_role )
+           i_info = |Role { p_role } does not hold catalog(s) { first_names( lt_lacks ) }: its users do not see the | &&
+                    |apps. Launchpad level Basis (P_LPBAS) adds them| ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD lp_cache_once.
+    " the deployer used to clear the caches after every single step (a run with 12 apps: about 15 times);
+    " now each step skips it and the kit asks for it once, only when the run changed the launchpad
+    CHECK p_test = abap_false OR i_click = abap_true.
+    DATA(lv_changed) = abap_false.
+    LOOP AT mt_issues INTO DATA(ls_changed) WHERE status = c_done.
+      IF clears_lp_cache( ls_changed-category ) = abap_true.
+        lv_changed = abap_true.
+        EXIT.
+      ENDIF.
+    ENDLOOP.
+    CHECK lv_changed = abap_true.
+    DATA(ls_row) = lp_cache_row( abap_false ).
     " the row of this call replaces the preview row of a detection round, in place (a click in the
     " result list addresses MT_ISSUES by row index: no row may move)
     DATA(lv_at) = line_index( mt_issues[ category = 'LP_CACHE' ] ).
-    READ TABLE lt_rows INTO DATA(ls_row) WITH KEY category = 'LP_CACHE'.
-    IF sy-subrc <> 0.
+    IF ls_row IS INITIAL.
       " a deployer without the cache-only run (older than the kit): the users see the changes later
       ls_row = VALUE #( object = 'TRAN' obj_name = '/UI2/INVAL_CACHES' failed = abap_true
                         info   = `Launchpad caches not cleared (the app deployer did not report it) - run ` &&
@@ -11818,6 +11985,28 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD clears_gw_cache.
+    r = xsdbool( i_category = 'REPO_PULL' OR i_category = 'REPO_TAKEOVER' OR i_category = 'UNINST_OBJ'
+              OR i_category = 'UNINST_REF' OR i_category = 'REPO_MISSING' OR i_category = 'REPO_BRANCH' ).
+  ENDMETHOD.
+
+
+  METHOD clears_lp_cache.
+    r = xsdbool( i_category = 'LP_CATALOG' OR i_category = 'LP_APP' OR i_category = 'ROLE_UPDATE'
+              OR i_category = 'BCAT_UPDATE' OR i_category = 'USER_ASSIGN' OR i_category = 'UNINST_LP' ).
+  ENDMETHOD.
+
+
+  METHOD first_names.
+    LOOP AT it_names INTO DATA(lv_name) TO 3.
+      r = |{ r }{ COND string( WHEN sy-tabix > 1 THEN `, ` ) }{ lv_name }|.
+    ENDLOOP.
+    IF lines( it_names ) > 3.
+      r = |{ r } and { lines( it_names ) - 3 } more|.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD not_compared.
     r = COND #( WHEN i_count = 1 THEN `1 repository not compared with GitHub`
                 WHEN i_count > 1 THEN |{ i_count } repositories not compared with GitHub| ).
@@ -13394,7 +13583,7 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'APP_AUTH' OR 'FIORI_AUTH' OR 'AUTH_REQUEST' OR 'NO_AUTH' OR 'UNINST_AUTH' OR 'SU24_EMPTY'
             THEN `Authorizations`
           WHEN 'DEPLOYER' OR 'CONTENT' OR 'CONTENT_ERROR' OR 'FAC_MISSING' OR 'ROLE_UPDATE' OR 'USER_ASSIGN'
-            OR 'GW_CACHE' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
+            OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
             OR 'UNINST_MENU' OR 'SRVB_NO_G4BA' OR 'G4BA_NOHASH' OR 'G4BA_NOPUBL' THEN `Launchpad`
           WHEN 'VERIFY_UNIT' THEN `Unit tests`
           WHEN 'VERIFY_ATC'  THEN `ATC`
@@ -13987,9 +14176,7 @@ CLASS lcl_kit IMPLEMENTATION.
     fix( EXPORTING i_test = abap_false CHANGING cs_issue = <issue> ).
     COMMIT WORK.
     " a launchpad step clicked alone: its caches cleared now, as at the end of a run
-    IF <issue>-status = c_done AND ( <issue>-category = 'LP_CATALOG' OR <issue>-category = 'LP_APP'
-                                     OR <issue>-category = 'ROLE_UPDATE' OR <issue>-category = 'BCAT_UPDATE'
-                                     OR <issue>-category = 'USER_ASSIGN' OR <issue>-category = 'UNINST_LP' ).
+    IF <issue>-status = c_done AND clears_lp_cache( <issue>-category ) = abap_true.
       lp_cache_once( i_click = abap_true ).
     ENDIF.
     " messages of this step: out of the list like the others (appended, so row indexes stay valid)
@@ -14492,6 +14679,8 @@ CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
     METHODS jobs_alone_fill_the_role FOR TESTING.
     METHODS jobs_wait_for_the_catalog FOR TESTING.
     METHODS role_stays_for_other_jobs FOR TESTING.
+    METHODS caches_are_announced FOR TESTING.
+    METHODS names_are_cut FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_rows IMPLEMENTATION.
@@ -14517,6 +14706,22 @@ CLASS ltc_rows IMPLEMENTATION.
   METHOD role_stays_for_other_jobs.
     cl_abap_unit_assert=>assert_false( lcl_kit=>fills_role(
       i_catalogs = 0 i_jobs = 1 i_project = 0 i_others = abap_true ) ).
+  ENDMETHOD.
+
+  METHOD caches_are_announced.
+    " #251: the test run did not say that the real run clears caches of all users
+    cl_abap_unit_assert=>assert_true( lcl_kit=>clears_gw_cache( `REPO_PULL` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>clears_gw_cache( `REPO_MISSING` ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>clears_gw_cache( `PKG_TEXT` ) ).
+    cl_abap_unit_assert=>assert_true( lcl_kit=>clears_lp_cache( `LP_APP` ) ).
+    cl_abap_unit_assert=>assert_false( lcl_kit=>clears_lp_cache( `REPO_PULL` ) ).
+  ENDMETHOD.
+
+  METHOD names_are_cut.
+    cl_abap_unit_assert=>assert_equals( exp = `A, B, C`
+      act = lcl_kit=>first_names( VALUE #( ( `A` ) ( `B` ) ( `C` ) ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `A, B, C and 2 more`
+      act = lcl_kit=>first_names( VALUE #( ( `A` ) ( `B` ) ( `C` ) ( `D` ) ( `E` ) ) ) ).
   ENDMETHOD.
 
   METHOD translations_are_pulled_once.
