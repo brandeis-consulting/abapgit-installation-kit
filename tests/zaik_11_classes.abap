@@ -48,7 +48,7 @@ CLASS ltc_run_log IMPLEMENTATION.
   METHOD no_tables.
     run( ).
     cl_abap_unit_assert=>assert_true( zcl_aik_run_log=>available( ) ).
-    DELETE FROM dd02l WHERE tabname = 'ZAIK_RUN_ITEM'.
+    ltd_tables=>drop( i_table = 'DD02L' i_where = |tabname = 'ZAIK_RUN_ITEM'| ).
     cl_abap_unit_assert=>assert_false( zcl_aik_run_log=>available( ) ).
     cl_abap_unit_assert=>assert_initial( projects( ) ).
   ENDMETHOD.

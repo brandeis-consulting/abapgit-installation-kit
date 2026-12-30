@@ -7,8 +7,8 @@ ENDCLASS.
 CLASS ltd_git_purging IMPLEMENTATION.
   METHOD lif_git~repo_purge.
     super->lif_git~repo_purge( EXPORTING i_package = i_package i_trkorr = i_trkorr CHANGING ct_messages = ct_messages c_error = c_error ).
-    DELETE FROM tadir WHERE devclass = @i_package.
-    DELETE FROM tdevc WHERE devclass = @i_package.
+    ltd_tables=>drop( i_table = 'TADIR' i_where = |devclass = '{ i_package }'| ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ i_package }'| ).
   ENDMETHOD.
 ENDCLASS.
 
@@ -290,7 +290,7 @@ CLASS ltc_run_db IMPLEMENTATION.
 
   METHOD no_root.
     CLEAR p_all.
-    DELETE FROM tdevc WHERE devclass IS NOT INITIAL.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass IS NOT INITIAL| ).
     run_it( i_test = abap_false ).
     stopped_with( i_category = 'ROOT_MISSING' i_text = `No root package chosen and none installed*` ).
   ENDMETHOD.

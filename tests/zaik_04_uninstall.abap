@@ -300,7 +300,7 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     fill( i_table = 'SUI_TM_MM_CAT' i_rows = `ID=ZUT_CAT` ).
     fill( i_table = '/UI2/PB_C_CHIP' i_rows = `ID=C1;PARENTID=X-SAP-UI2-CATALOGPAGE:ZBC_A;REFERENCECHIPID=X-SAP-UI2-PAGE:X-SAP-UI2-CATALOGPAGE:ZUT_CAT:A1` ).
     " the demo package is gone already
-    DELETE FROM tdevc WHERE devclass = @c_demo.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
     mo->detect_uninstall( ).
     says( i_category = 'UNINST_LP_REF' i_name = 'ZUT_CAT' i_text = `Used by business catalog(s) ZBC_A (1)*` ).
   ENDMETHOD.
@@ -353,7 +353,7 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     mo_git->mt_repos = VALUE #( ).
     put( VALUE tt_tdevc( ( devclass = 'ZUT_FAC' parentcl = c_root ) ) ).
     object( i_object = 'UIAC' i_name = 'ZUT_CAT' i_package = 'ZUT_FAC' ).
-    DELETE FROM tdevc WHERE devclass = @c_demo OR devclass = @c_core.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }' OR devclass = '{ c_core }'| ).
     mo->detect_uninstall( ).
     says( i_category = 'UNINST_OBJ' i_name = c_root i_text = `Root tree: 1 object(s) in packages of the descriptor outside the repositories*` ).
   ENDMETHOD.
@@ -362,7 +362,7 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     p_fac = 'ZUT_FAC'.
     mo_git->mt_repos = VALUE #( ).
     put( VALUE tt_tdevc( ( devclass = 'ZUT_FAC' parentcl = c_root ) ) ).
-    DELETE FROM tdevc WHERE devclass = @c_demo OR devclass = @c_core.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }' OR devclass = '{ c_core }'| ).
     mo->detect_uninstall( ).
     says( i_category = 'UNINST_PKG' i_name = c_root i_text = `Root tree: 1 empty package(s) left (the root package stays)` ).
   ENDMETHOD.

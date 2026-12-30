@@ -45,6 +45,8 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
     CLASS-METHODS class_teardown.
     "! ends all tests when a table is not replaced: a step would change the real one
     CLASS-METHODS only_doubles.
+    "! the kit deletes from the tables OBJSL names: each one is a double or does not exist
+    METHODS only_doubles_of_objects IMPORTING it TYPE STANDARD TABLE.
     METHODS setup.
 ENDCLASS.
 
@@ -65,6 +67,8 @@ CLASS ltc_db IMPLEMENTATION.
       INTO TABLE @DATA(lt_there).
     gt_doubles = VALUE #( FOR lv_there IN lt_there ( lv_there-tabname ) ).
     go_db = cl_osql_test_environment=>create( VALUE #( FOR lv_double IN gt_doubles ( CONV #( lv_double ) ) ) ).
+    ltd_tables=>go_db = go_db.
+    ltd_tables=>gt_names = gt_doubles.
     only_doubles( ).
   ENDMETHOD.
 
@@ -79,6 +83,18 @@ CLASS ltc_db IMPLEMENTATION.
     " what the kit changes itself has to be in the list
     LOOP AT VALUE tt_tabname( ( 'TADIR' ) ( 'TDEVC' ) ( 'DD02L' ) ( 'DDDDLSRC' ) ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'OBJSL' ) ) INTO lv_table.
       IF NOT line_exists( gt_doubles[ table_line = lv_table ] ).
+        cl_abap_unit_assert=>abort( |{ lv_table } has no test double| ).
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD only_doubles_of_objects.
+    LOOP AT it ASSIGNING FIELD-SYMBOL(<ls_part>).
+      ASSIGN COMPONENT 'TOBJ_NAME' OF STRUCTURE <ls_part> TO FIELD-SYMBOL(<lv_name>).
+      DATA(lv_table) = CONV tabname( <lv_name> ).
+      CHECK NOT line_exists( gt_doubles[ table_line = lv_table ] ).
+      cl_abap_typedescr=>describe_by_name( EXPORTING p_name = lv_table EXCEPTIONS type_not_found = 1 OTHERS = 2 ).
+      IF sy-subrc = 0.
         cl_abap_unit_assert=>abort( |{ lv_table } has no test double| ).
       ENDIF.
     ENDLOOP.
@@ -112,7 +128,7 @@ CLASS ltc_db IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD put.
-    go_db->insert_test_data( it ).
+    ltd_tables=>insert( it ).
   ENDMETHOD.
 
   METHOD fill.
@@ -140,6 +156,9 @@ CLASS ltc_db IMPLEMENTATION.
         <lv_value> = lv_value.
       ENDLOOP.
     ENDLOOP.
+    IF i_table = 'OBJSL'.
+      only_doubles_of_objects( <lt_table> ).
+    ENDIF.
     put( <lt_table> ).
   ENDMETHOD.
 

@@ -90,7 +90,7 @@ CLASS ltc_screen IMPLEMENTATION.
     " the first screen of a program start with an URL loads the project
     gv_started = abap_false.
     p_desc = replace( val = json( ) sub = `"dependsOn":["Core"]` with = `"dependsOn":["Core"],"optional":true` ).
-    DELETE FROM tdevc WHERE devclass = @c_demo.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
     lcl_kit=>screen_output( ).
     text_like( i_text = t_r1 i_pattern = `Core (required): only empty packages -*` ).
     text_like( i_text = t_r2 i_pattern = `Demo (optional): not installed -*` ).
@@ -138,7 +138,7 @@ CLASS ltc_screen IMPLEMENTATION.
 
   METHOD check_boxes_of_a_project.
     p_desc = replace( val = json( ) sub = `"dependsOn":["Core"]` with = `"dependsOn":["Core"],"optional":true` ).
-    DELETE FROM tdevc WHERE devclass = @c_demo.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
     gv_fill_repos = 'XX'.
     ready( ).
     cl_abap_unit_assert=>assert_true( p_r2 ).
@@ -353,7 +353,7 @@ CLASS ltc_screen IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD real_run_needs_a_request.
-    UPDATE tdevc SET korrflag = @abap_true WHERE devclass = @c_core.
+    ltd_tables=>set( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| i_field = 'KORRFLAG' i_value = 'X' ).
     p_kitchk = abap_false.
     p_all = c_root.
     ready( ).
@@ -377,9 +377,10 @@ CLASS ltc_screen IMPLEMENTATION.
     p_rltrk = c_req.
     request( i_request = c_req ).
     text_like( i_text = lcl_kit=>role_request_problem( ) i_pattern = `*is no customizing request*` ).
-    UPDATE e070 SET trfunction = 'W', trstatus = 'R' WHERE trkorr = @c_req.
+    ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRFUNCTION' i_value = 'W' ).
+    ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRSTATUS' i_value = 'R' ).
     text_like( i_text = lcl_kit=>role_request_problem( ) i_pattern = `*is not modifiable*` ).
-    UPDATE e070 SET trstatus = 'D' WHERE trkorr = @c_req.
+    ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRSTATUS' i_value = 'D' ).
     cl_abap_unit_assert=>assert_initial( lcl_kit=>role_request_problem( ) ).
   ENDMETHOD.
 
@@ -482,7 +483,7 @@ CLASS ltc_clicks IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD recording_needs_a_request.
-    UPDATE tdevc SET korrflag = @abap_true WHERE devclass = @c_core.
+    ltd_tables=>set( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| i_field = 'KORRFLAG' i_value = 'X' ).
     list( ).
     mo->run_step( 1 ).
     cl_abap_unit_assert=>assert_equals( act = row( 'INACTIVE' )-status exp = lcl_kit=>c_open ).

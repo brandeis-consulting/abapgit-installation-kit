@@ -2,7 +2,7 @@ CLASS ltc_directory DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING R
   " object directory and requests
   PRIVATE SECTION.
     METHODS doubles_are_in_place FOR TESTING.
-    METHODS writes_go_to_the_double FOR TESTING.
+    METHODS only_named_rows_change FOR TESTING.
     METHODS tree_of_the_project FOR TESTING.
     METHODS deleted_flag_of_an_object FOR TESTING.
     METHODS stale_entry_is_deleted FOR TESTING.
@@ -24,18 +24,20 @@ CLASS ltc_directory IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = lv_objects exp = 0 ).
   ENDMETHOD.
 
-  METHOD writes_go_to_the_double.
-    " what makes the tests of the changing steps safe: a write never reaches the real table
+  METHOD only_named_rows_change.
+    " the helper of these tests changes the rows of the condition and leaves the others
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
-    UPDATE tadir SET delflag = 'X' WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = 'ZUT_REPORT'.
-    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 1 msg = `UPDATE` ).
-    DELETE FROM tadir WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = 'ZUT_REPORT'.
-    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 1 msg = `DELETE` ).
-    DELETE FROM tdevc WHERE devclass = @c_demo OR devclass = @c_core.
-    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 2 msg = `DELETE TDEVC` ).
+    object( i_object = 'PROG' i_name = 'ZUT_OTHER' ).
+    ltd_tables=>set( i_table = 'TADIR' i_where = `obj_name = 'ZUT_REPORT'` i_field = 'DELFLAG' i_value = 'X' ).
+    SELECT obj_name FROM tadir WHERE delflag = 'X' INTO TABLE @DATA(lt_flagged).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( lt_flagged ) exp = `ZUT_REPORT` ).
+    ltd_tables=>drop( i_table = 'TADIR' i_where = `obj_name = 'ZUT_REPORT'` ).
+    SELECT obj_name FROM tadir INTO TABLE @DATA(lt_objects).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( lt_objects ) exp = `ZUT_OTHER` ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }' OR devclass = '{ c_core }'| ).
     SELECT devclass FROM tdevc INTO TABLE @DATA(lt_left).
-    cl_abap_unit_assert=>assert_equals( act = lines( lt_left ) exp = 1 msg = `TDEVC left` ).
-    cl_abap_unit_assert=>assert_false( act = mo->package_exists( c_demo ) msg = `SELECT SINGLE` ).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( lt_left ) exp = c_root ).
+    cl_abap_unit_assert=>assert_false( mo->package_exists( c_demo ) ).
   ENDMETHOD.
 
   METHOD tree_of_the_project.

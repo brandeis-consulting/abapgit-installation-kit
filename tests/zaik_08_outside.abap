@@ -68,7 +68,7 @@ CLASS ltc_packages_api IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD root_missing.
-    DELETE FROM tdevc WHERE devclass = @c_root.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_root }'| ).
     text_like( i_text = create( 'ZUT_NEW' ) i_pattern = `ERROR: root package ZUT does not exist - create it first*` ).
     text_like( i_text = mo->create_package( i_name = 'ZUT_NEW' i_test = abap_false i_depth = 31 ) i_pattern = `ERROR: package hierarchy has no end*` ).
   ENDMETHOD.
@@ -279,7 +279,7 @@ CLASS ltc_references IMPLEMENTATION.
     mo->find_reference_uninstall( ).
     says( i_category = 'UNINST_REFKEPT' i_name = 'LIB' i_text = `*stays installed: used by https://github.com/o/other` ).
     " the other project is not in the system any more
-    DELETE FROM tdevc WHERE devclass = 'ZOTHER'.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = 'ZOTHER'| ).
     cl_abap_unit_assert=>assert_initial( mo->reference_users( c_lib ) ).
     CLEAR p_unref.
   ENDMETHOD.
@@ -448,7 +448,7 @@ CLASS ltc_tools IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tool_test_run.
-    DELETE FROM tdevc WHERE devclass = @c_dep.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_dep }'| ).
     mo_git->mt_repos = VALUE #( ).
     cl_abap_unit_assert=>assert_equals( act = update( i_test = abap_true )
       exp = `Create local package $ZUTD below $TMP, register https://github.com/o/deployer, pull (no request: local objects)` ).
@@ -456,14 +456,14 @@ CLASS ltc_tools IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tool_is_created.
-    DELETE FROM tdevc WHERE devclass = @c_dep.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_dep }'| ).
     mo_git->mt_repos = VALUE #( ).
     text_like( i_text = update( ) i_pattern = `Package $ZUTD created / registered / pulled` ).
     asked( `package $ZUTD below $TMP 'App deployer' LOCAL` ).
   ENDMETHOD.
 
   METHOD tool_create_errors.
-    DELETE FROM tdevc WHERE devclass = @c_dep.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_dep }'| ).
     mo_git->mt_repos = VALUE #( ).
     mo_out->mv_new_error = `not allowed`.
     text_like( i_text = update( ) i_pattern = `ERROR: package $ZUTD not created: *not allowed*` ).
@@ -676,7 +676,7 @@ CLASS ltc_programs IMPLEMENTATION.
     asked( `app index ZUT_BSP` ).
     fill( i_table = '/UI5/APPIDX' i_rows = `BSP_APPL_NAME=ZUT_BSP;UPDATED_ON=99991231235959` ).
     text_like( i_text = mo->refresh_caches( i_index_only = abap_true ) i_pattern = `*UI5 app index of 1 app(s) recalculated*` ).
-    UPDATE /ui5/appidx SET ui5_rep_error = @abap_true WHERE bsp_appl_name = 'ZUT_BSP'.
+    ltd_tables=>set( i_table = '/UI5/APPIDX' i_where = |bsp_appl_name = 'ZUT_BSP'| i_field = 'UI5_REP_ERROR' i_value = 'X' ).
     text_like( i_text = mo->refresh_caches( i_index_only = abap_true ) i_pattern = `*app index ZUT_BSP recalculated with errors*` ).
   ENDMETHOD.
 

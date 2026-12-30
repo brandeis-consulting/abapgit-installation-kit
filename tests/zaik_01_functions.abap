@@ -95,20 +95,20 @@ CLASS ltd_function IMPLEMENTATION.
         DATA(lv_name) = CONV sobj_name( value( 'WI_TADIR_OBJ_NAME' ) ).
         DATA(lv_package) = CONV devclass( value( 'WI_TADIR_DEVCLASS' ) ).
         IF value( 'WI_DELETE_TADIR_ENTRY' ) = abap_true.
-          DELETE FROM tadir WHERE pgmid = 'R3TR' AND object = @lv_object AND obj_name = @lv_name.
+          ltd_tables=>drop( i_table = 'TADIR' i_where = |pgmid = 'R3TR' AND object = '{ lv_object }' AND obj_name = '{ lv_name }'| ).
         ELSEIF lv_package IS NOT INITIAL.
-          UPDATE tadir SET devclass = @lv_package WHERE pgmid = 'R3TR' AND object = @lv_object AND obj_name = @lv_name.
+          ltd_tables=>set( i_table = 'TADIR' i_where = |pgmid = 'R3TR' AND object = '{ lv_object }' AND obj_name = '{ lv_name }'| i_field = 'DEVCLASS' i_value = lv_package ).
         ENDIF.
       WHEN 'RS_DELETE_FROM_WORKING_AREA'.
         DATA(lv_work_name) = value( 'OBJ_NAME' ).
-        DELETE FROM dwinactiv WHERE obj_name = @lv_work_name.
+        ltd_tables=>drop( i_table = 'DWINACTIV' i_where = |obj_name = '{ lv_work_name }'| ).
       WHEN 'RS_WORKING_OBJECTS_ACTIVATE'.
-        DELETE FROM dwinactiv WHERE uname <> 'STAYS'.
+        ltd_tables=>drop( i_table = 'DWINACTIV' i_where = |uname <> 'STAYS'| ).
       WHEN 'BP_JOB_DELETE'.
         DATA(lv_job) = CONV tbtco-jobname( value( 'JOBNAME' ) ).
-        DELETE FROM tbtco WHERE jobname = @lv_job.
+        ltd_tables=>drop( i_table = 'TBTCO' i_where = |jobname = '{ lv_job }'| ).
       WHEN 'BAL_DB_DELETE'.
-        DELETE FROM balhdr WHERE object LIKE 'ZUT%'.
+        ltd_tables=>drop( i_table = 'BALHDR' i_where = |object LIKE 'ZUT%'| ).
     ENDCASE.
   ENDMETHOD.
 ENDCLASS.

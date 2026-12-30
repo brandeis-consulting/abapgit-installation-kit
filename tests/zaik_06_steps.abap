@@ -427,13 +427,13 @@ CLASS ltc_steps_db IMPLEMENTATION.
     mo_git->mv_stays = abap_true.
     fails( i_result = step( i_category = 'UNINST_OBJ' ) i_text = `ERROR: the purge left 1 package(s) and the abapGit registration (see UNINST_LOG)` ).
     mo_git->mv_stays = abap_false.
-    DELETE FROM tdevc WHERE devclass = @c_core.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| ).
     is( i_result = step( i_category = 'UNINST_OBJ' ) i_text = `No objects left; packages and abapGit registration removed (abapGit purge)` ).
   ENDMETHOD.
 
   METHOD purge_registration_stays.
     " the directory entry of a deleted package goes, unless an open request still holds it
-    DELETE FROM tdevc WHERE devclass = @c_demo.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
     mo->remove_flagged_tadir( VALUE #( ( sign = 'I' option = 'EQ' low = c_core ) ) ).
     cl_abap_unit_assert=>assert_initial( ltd_function=>gt_calls ).
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' i_deleted = abap_true ).
@@ -496,7 +496,7 @@ CLASS ltc_steps_db IMPLEMENTATION.
 
   METHOD packages_deleted.
     object( i_object = 'DEVC' i_name = c_core ).
-    DELETE FROM tdevc WHERE devclass = @c_core.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| ).
     is( i_result = step( i_category = 'UNINST_PKG' ) i_text = `1 package(s) deleted` ).
     called( `TADIR delete DEVC ZUT_CORE` ).
   ENDMETHOD.
@@ -520,7 +520,7 @@ CLASS ltc_steps_db IMPLEMENTATION.
     mo->mt_pkg_created = VALUE #( ( c_core ) ).
     is( i_result = step( i_category = 'PKG_MISSING' ) i_text = `Created in this run*` ).
     p_all = 'ZGONE'.
-    DELETE FROM tdevc WHERE devclass = @c_core.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| ).
     fails( i_result = step( i_category = 'PKG_MISSING' ) i_text = `ERROR: root package ZGONE does not exist*` ).
   ENDMETHOD.
 

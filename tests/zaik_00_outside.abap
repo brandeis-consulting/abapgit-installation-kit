@@ -38,6 +38,7 @@ CLASS ltd_outside DEFINITION FINAL FOR TESTING.
   " GitHub, package API, other programs, ABAP Unit and ATC: nothing leaves the test
   PUBLIC SECTION.
     INTERFACES lif_outside.
+    TYPES tt_new_tdevc TYPE STANDARD TABLE OF tdevc WITH EMPTY KEY.
     TYPES: BEGIN OF ty_answer,
              url   TYPE string,    " pattern
              json  TYPE string,
@@ -162,8 +163,8 @@ CLASS ltd_outside IMPLEMENTATION.
       MESSAGE e398(00) WITH mv_new_error INTO DATA(lv_text).
       RAISE failed.
     ENDIF.
-    INSERT tdevc FROM @( VALUE #( devclass = cs_data-devclass parentcl = cs_data-parentcl dlvunit = cs_data-dlvunit
-                                  package_kind = cs_data-packkind korrflag = cs_data-korrflag ) ).
+    ltd_tables=>insert( VALUE tt_new_tdevc( ( devclass = cs_data-devclass parentcl = cs_data-parentcl dlvunit = cs_data-dlvunit
+                                  package_kind = cs_data-packkind korrflag = cs_data-korrflag ) ) ).
     e_package = mo_package.
   ENDMETHOD.
 
