@@ -4,17 +4,9 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## v0.5.0 (Beta) – 2026-12-30
 
-Bug fixes. The descriptor format, the parameters and the run log stay as they are. Tested on the ABAP Platform 2023
-developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release, see
-[Limitations](README.md#limitations).
-
-**New in short**
-
-- An update names the objects that are gone on GitHub and deletes them only with your go. Objects you created in the
-  project's packages stay
-- An uninstall job without repository names stops. Before, it removed the whole project with the data in its tables.
-  Only a job with `P_NODISP` still does that
-- Runs that looked better than they were are yellow or red now and say why
+Bug fixes. Some runs that ended green before now end yellow or red and say why. The descriptor format, the parameters
+and the run log stay as they are. Tested on the ABAP Platform 2023 developer trial (`SAP_BASIS` 7.58), not yet on a
+2025 release, see [Limitations](README.md#limitations).
 
 **How to update from 0.4**
 
@@ -24,48 +16,46 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 
 **You must act**
 
-* [BREAKING] **You uninstall in a background job:** without repository names in `S_REPO` and without `P_NODISP` the job
-  now stops before any change (`REPO_UNNAMED`). The check boxes in a variant do not count in a job. Name the
-  repositories in `S_REPO`; `*` means all. With `P_NODISP` nothing changes: an empty `S_REPO` still means all
-  repositories, with the data in their tables
-* [BREAKING] **Your update jobs run with `P_SAFE`:** when a project deleted objects on GitHub, that repository now waits
-  for your go (`REPO_TAKEOVER`) with all its changes, and so do the repositories that depend on it. The run is
-  yellow. Read the list in the row, then start the kit on the screen and click the step. `S_GO` = `REPO_TAKEOVER` in
-  a job is a standing go: it also overwrites objects changed in your system
+* [BREAKING] **You uninstall in a background job:** name the repositories in `S_REPO`; `*` means all. Without names
+  the job now stops before any change (`REPO_UNNAMED`). Before, it removed the whole project with the data in its
+  tables. The check boxes in a variant do not count in a job. **With `P_NODISP` nothing changes: an empty `S_REPO`
+  still means all repositories, with the data in their tables**
+* [BREAKING] **Your update jobs run with `P_SAFE`:** when a project deleted objects on GitHub, the run is now yellow.
+  That repository waits for your go (`REPO_TAKEOVER`) with all its changes, and so do the repositories that depend on
+  it. Read the list in the row, then start the kit on the screen and click the step. `S_GO` = `REPO_TAKEOVER` in a
+  job is a standing go: it also overwrites objects changed in your system
 
 **Install and update**
 
-* ! Objects deleted on GitHub were not named when nothing else changed, and the run ended green. Now `REPO_TAKEOVER`
-  names them; your go deletes them. A table that holds data stays
-* ! A pull with your go also deleted objects you had created in a package of the project. They stay now, and the list
-  no longer names them
-* ! A package the project gave up keeps its language version, software component and transport layer. Before, a Standard
-  ABAP package could become ABAP Cloud, and the request could not be released
-* ! A package text changed by hand no longer needs your go: the kit sets the text itself (`PKG_TEXT`)
-* ! A project installed again with the still open request of its uninstall is complete in that request: the SU22 values
-  of its services were missing in the object directory
-* ! A test run with a request that does not exist compares the repositories with GitHub all the same and names a waiting
-  update. It said "all fine"
-* ! A connection to GitHub that breaks is named as such. The run asked for a login instead
-* + A hint names an app that is not created because its BSP application is not in the system (`LP_APP_WAITING`). It
-  comes from ABAP Fiori Deployer 0.4, which **Update kit** installs as well
-* The kit now works with ABAP Fiori Deployer 0.4:
-  [what changed there](https://github.com/brandeis-consulting/abap-fiori-deployer/blob/main/CHANGELOG.md)
-
-**Private repositories**
-
-* ! An abapGit user exit of your own no longer stops every run with a destination. It has to read the destination, see
+* ! Objects deleted on GitHub: the update names them (`REPO_TAKEOVER`) and deletes them only with your go. A table
+  that holds data stays. Before, they were not named when nothing else changed, and the run ended green
+* ! Objects you created in a package of the project stay, and the list of the pull no longer names them. Before, a
+  pull with your go deleted them
+* ! A package the project gave up keeps its language version, software component and transport layer. Before, a
+  Standard ABAP package could become ABAP Cloud, and the request could not be released
+* ! A package text changed by hand no longer needs your go: the kit sets it back to the text of the repository itself
+  (`PKG_TEXT`)
+* ! A project installed again with the still open request of its uninstall: the SU22 values of its services get their
+  entry in the object directory. Before, it was missing
+* ! A test run with a request that does not exist still compares the repositories with GitHub and names a waiting
+  update. Before, it said "all fine"
+* ! A connection to GitHub that breaks is named as such. Before, the run asked for a login
+* ! Private repositories: a run with a destination no longer stops at an abapGit user exit of your own, if the exit
+  reads the destination, see
   [Private repositories](docs/private-repositories.md#what-the-kit-does-with-the-destination)
+* + With ABAP Fiori Deployer 0.4, which **Update kit** installs as well, a hint names an app that is not created
+  because its BSP application is not in the system (`LP_APP_WAITING`).
+  [What else changed there](https://github.com/brandeis-consulting/abap-fiori-deployer/blob/main/CHANGELOG.md)
 
 **Uninstall**
 
-* ! The test run names inactive versions of other users before anything is deleted (`UNINST_INACT`)
-* ! An object that exists only as an inactive version of another user is not deleted. The run now names it and ends
-  red; before, it ended green. Known limit, what to do:
-  [Uninstall](docs/install-a-project.md#uninstall)
-* ! With the go `UNINST_USED` the result keeps the list of objects outside the project that no longer work, and the run is
-  yellow
-* ! SU24 values of the project no longer stop the merge of your own requests (`UNINST_COLLECT`)
+* ! Inactive versions of other users: the test run names them before anything is deleted (`UNINST_INACT`). An object
+  that exists only as such a version is not deleted: the run now names it and ends red. Before, it ended green. Known
+  limit, what to do: [Uninstall](docs/install-a-project.md#uninstall)
+* ! With the go `UNINST_USED` the run is yellow, and the result keeps the list of objects outside the project that no
+  longer work
+* ! SU24 values of the project no longer stop the merge of your own open request into the request of the uninstall
+  (`UNINST_COLLECT`)
 * ! No short dump in the clean-up of a left-over source (`DRAFT_NOTADIR`) on releases that lack one of SAP's tables
 
 ## v0.4.0 (Beta) – 2026-12-29

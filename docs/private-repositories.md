@@ -33,7 +33,8 @@ Whoever may use the destination can act with the token. So:
      secure protocol: SSL **active**, SSL certificate `ANONYM` (as for abapGit).
    - The connection test should answer HTTP 200 (or 301). It does not check the token; the first
      run of the kit does (row `GIT_DEST`).
-3. **Create abapGit's user exit** – only if the class `ZCL_ABAPGIT_USER_EXIT` does not exist yet (look in SE24).
+3. **Create abapGit's user exit** – only if the class `ZCL_ABAPGIT_USER_EXIT` does not exist yet (look in SE24). You have an exit of your own? Skip this step and see
+   [what your exit must do](#what-the-kit-does-with-the-destination).
    Without it abapGit reads a private repository without the destination, so **Load** cannot read the descriptor
    and the screen starts no run.
 
@@ -69,8 +70,7 @@ Whoever may use the destination can act with the token. So:
    **Load** again, and **start with a test run**.
 
 **Check:** **Load** fills the repository rows and the fields become editable; the test run shows no `GIT_DEST`
-row and no open `GIT_EXIT` row
-(with an exit of your own the warning `GIT_EXIT` always appears).
+row and no open `GIT_EXIT` row. With an exit of your own, the warning `GIT_EXIT` always appears.
 
 **Projects that reference other projects**
 ([`references`](make-your-project-installable.md#use-another-project-references)), limits:
@@ -94,8 +94,8 @@ row and no open `GIT_EXIT` row
   public repositories; abapGit's own screens are not affected. To remove the exit, delete the class in SE24.
 - **The kit does not clear the memory ID:** a program that calls it with `SUBMIT ... AND RETURN` and `P_GITDST` keeps
   the routing for its own later abapGit calls to these repositories in the same session.
-- **A system has only one such exit.** The kit never changes an exit you wrote yourself. To install private repositories
-  with it, its method `CREATE_HTTP_CLIENT` must read the destination and the repositories of the run from the ABAP
+- **A system has only one such exit, and the kit never changes one you wrote yourself.** For private repositories, the
+  method `CREATE_HTTP_CLIENT` of your exit must read the destination and the repositories of the run from the ABAP
   memory; F1 on the destination field shows the `IMPORT` statement. Every run with a destination then shows the
-  warning `GIT_EXIT`. If the exit does not use the destination, the run ends red (`NO_DESCRIPTOR`).
+  warning `GIT_EXIT`. If your exit does not use the destination, the run ends red (`NO_DESCRIPTOR`).
 - **The exit of kit 0.1** stops the run: delete it in SE24 and do step 3 again.

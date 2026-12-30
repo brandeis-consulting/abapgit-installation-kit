@@ -89,9 +89,9 @@ one on GitHub. Double click a project: the screen gets the settings of its last 
 run as above. A click on **Last real run** opens that run's result.
 
 **Objects deleted on GitHub:** the update names them (`REPO_TAKEOVER`, critical) and deletes them only with your go. A
-table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them. The
-kit knows only objects that a pull created or changed: one that was already identical when abapGit registered the
-repository is not named and stays.
+table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them.
+Known limit: the kit knows only objects that a pull created or changed. An object that was already in the system and
+identical when abapGit registered the repository is not named and stays.
 
 **SU24 values:** an update adds missing objects and values and does not change or remove yours. A value you deleted on
 purpose is added again. The row `SU24_DIFFERS` names other differences; a click opens SU24.
@@ -112,9 +112,9 @@ offers no step to run.
 **An app is installed, but its tile is missing** (`LP_APP_HIDDEN`): level **Developer** changes neither the business
 catalog nor the role. Run again with level **Basis**, or send the row to your role administration.
 
-**An app is not created** (`LP_APP_WAITING`): its BSP application is not in the system. If it comes from another
-source, deploy it and run again. Otherwise tell the maintainer of the project: the descriptor names another BSP
-application than the repository delivers.
+**An app is not created** (`LP_APP_WAITING`): its BSP application is not in the system. If it does not come from a
+repository of the project, deploy it and run again. Otherwise tell the maintainer of the project: the descriptor names
+another BSP application than the repository delivers.
 
 ## What a run changes
 
@@ -224,8 +224,8 @@ What stays, and what you decide:
   the usage and uninstall again.
 - **A repository whose code a running job uses** waits (`UNINST_JOB_RUN`): run again when the job has ended.
 - **Inactive versions of other users:** the test run names them (`UNINST_INACT`). Ask these users to activate or delete
-  them before the real run. The kit does not delete an object that was never active: the run then ends red and names
-  it. Delete it in ADT and run the uninstall again.
+  them before the real run. Known limit: the kit does not delete an object that was never active. The run then ends
+  red and names it: delete it in ADT and run the uninstall again.
 
 **Usages outside the project:** the kit stops before any change when it finds one (`UNINST_USED`). It reads CDS views
 named `Z*` or `Y*` and SAP's where-used index of ABAP types. It does not find dynamic calls, uses in function
@@ -302,9 +302,9 @@ SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DAT
   step of that category. A single row can only be run by a click on the screen.
 - **As a background job:** parameters without a screen field below (`S_REPO`, `S_GO`, `P_BRANCH`, `P_NODISP`, …)
   are in no variant. Use `SUBMIT ... VIA JOB`, or schedule a small program with the `SUBMIT`.
-- **An uninstall as a job: with `P_NODISP` = `abap_true`, an empty `S_REPO` means all repositories, with the data in
-  their tables.** Without `P_NODISP`, a job without names stops before any change (`REPO_UNNAMED`). So name the
-  repositories in `S_REPO`, or `*` for all: the check boxes of the screen or a variant do not count in a job.
+- **An uninstall as a job: name the repositories in `S_REPO`, or `*` for all.** The check boxes of the screen or a
+  variant do not count in a job: without names it stops before any change (`REPO_UNNAMED`). **Not so with `P_NODISP`
+  = `abap_true`: then an empty `S_REPO` means all repositories, with the data in their tables.**
 - The installed projects and the settings of their last installation:
   `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )`.
 
@@ -313,7 +313,7 @@ SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DAT
 | `P_URL` | Entry repository | GitHub URL of the repository with `installer/installation-descriptor.json` |
 | `P_GITDST` | Private repo: SM59 destination | Private repositories only: the SM59 destination that holds the token, see [Private repositories](private-repositories.md). The name differs per system: find it in SM59 or table `RFCDES` (`RFCTYPE = 'G'`, host `github.com`) |
 | `P_ALL` | Root package | Required for a new installation. On a re-run or uninstall: the root the project is installed below, or empty – the kit then finds it. Never a package of the project or below one (`ROOT_IN_DESC`) |
-| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`). Empty = the required ones; uninstall: all installed. See [below](#s_repo-choose-the-repositories) |
+| `S_REPO` | Repositories | Names from the descriptor (`repositories[].name`, `references[].name`). Empty = the required ones; uninstall: all installed, but a job without `P_NODISP` stops (`REPO_UNNAMED`). See [below](#s_repo-choose-the-repositories) |
 | `P_INST` / `P_UNINST` | Mode | Install, update or repair / Uninstall |
 | `P_UNREF` | Also uninstall referenced projects no other project uses | Default off: references stay. See [Uninstall](#uninstall) |
 | `P_TEST` | Test run | Changes nothing except the run log (default) |
