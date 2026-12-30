@@ -13,7 +13,7 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 - An update names the objects that are gone on GitHub and deletes them only with your go. Objects you created in the
   project's packages stay
 - An uninstall job that names no repository stops. Before, it removed the whole project with the data in its tables
-- Runs that looked better than they were are yellow now and say why
+- Runs that looked better than they were are yellow or red now and say why
 
 **How to update from 0.4**
 
@@ -44,8 +44,10 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 * ! A test run with a request that does not exist compares the repositories with GitHub all the same and names a waiting
   update. It said "all fine"
 * ! A connection to GitHub that breaks is named as such. The run asked for a login instead
-* + A hint names an app that is not created because its BSP application is not in the system (`LP_APP_WAITING`; needs
-  ABAP Fiori Deployer 0.4)
+* + A hint names an app that is not created because its BSP application is not in the system (`LP_APP_WAITING`). It
+  comes from ABAP Fiori Deployer 0.4, which **Update kit** installs as well
+* The kit now works with ABAP Fiori Deployer 0.4:
+  [what changed there](https://github.com/brandeis-consulting/abap-fiori-deployer/blob/main/CHANGELOG.md)
 
 **Private repositories**
 
@@ -55,8 +57,9 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 **Uninstall**
 
 * ! The test run names inactive versions of other users before anything is deleted (`UNINST_INACT`)
-* ! An object that exists only as an inactive version and could not be deleted is named, and the run ends red. It
-  ended green, and the source stayed without a directory entry
+* ! An object that exists only as an inactive version of another user is not deleted. The run now names it and ends
+  red; it ended green, and the source stayed without a directory entry. Known limit, what to do:
+  [Uninstall](docs/install-a-project.md#uninstall)
 * ! With the go `UNINST_USED` the result keeps the list of objects outside the project that no longer work, and the run is
   yellow
 * ! SU24 values of the project no longer stop the merge of your own requests (`UNINST_COLLECT`)

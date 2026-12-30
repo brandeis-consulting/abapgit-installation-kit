@@ -110,6 +110,10 @@ offers no step to run.
 **An app is installed, but its tile is missing** (`LP_APP_HIDDEN`): level **Developer** changes neither the business
 catalog nor the role. Run again with level **Basis**, or send the row to your role administration.
 
+**An app is not created** (`LP_APP_WAITING`): its BSP application is not in the system. If it comes from another
+source, deploy it and run again. Otherwise tell the maintainer of the project: the descriptor names another BSP
+application than the repository delivers.
+
 ## What a run changes
 
 **A test run** changes nothing except the [run log](#read-the-run-log). It lists the steps possible now; later rounds
@@ -217,9 +221,9 @@ What stays, and what you decide:
 - **Authorization objects** that a role or other SU24 values still use stay with their package (`UNINST_AUTH`). Remove
   the usage and uninstall again.
 - **A repository whose code a running job uses** waits (`UNINST_JOB_RUN`): run again when the job has ended.
-- **Inactive versions of other users:** the test run names them (`UNINST_INACT`). Ask these users to activate or delete them
-  before the real run. An object that was never active can stay: the run then ends red and names it. Delete it in ADT and run
-  the uninstall again.
+- **Inactive versions of other users:** the test run names them (`UNINST_INACT`). Ask these users to activate or delete
+  them before the real run. The kit does not delete an object that was never active: the run then ends red and names
+  it. Delete it in ADT and run the uninstall again.
 
 **Usages outside the project:** the kit stops before any change when it finds one (`UNINST_USED`). It reads CDS views
 named `Z*` or `Y*` and SAP's where-used index of ABAP types. It does not find dynamic calls, uses in function
@@ -296,9 +300,9 @@ SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DAT
   step of that category. A single row can only be run by a click on the screen.
 - **As a background job:** parameters without a screen field below (`S_REPO`, `S_GO`, `P_BRANCH`, `P_NODISP`, …)
   are in no variant. Use `SUBMIT ... VIA JOB`, or schedule a small program with the `SUBMIT`.
-- **An uninstall as a job** needs the names in `S_REPO`, or `*` for all: the check boxes of the screen or a variant do not
-  count in a job. Without names it stops before any change (`REPO_UNNAMED`). Only with `P_NODISP` = `abap_true` an empty
-  `S_REPO` means **all repositories, with the data in their tables**.
+- **An uninstall as a job: with `P_NODISP` = `abap_true`, an empty `S_REPO` means all repositories, with the data in
+  their tables.** Without `P_NODISP`, a job without names stops before any change (`REPO_UNNAMED`). So name the
+  repositories in `S_REPO`, or `*` for all: the check boxes of the screen or a variant do not count in a job.
 - The installed projects and the settings of their last installation:
   `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )`.
 

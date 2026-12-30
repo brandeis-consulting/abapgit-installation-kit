@@ -319,7 +319,7 @@ What abapGit cannot deliver is described in the installation descriptor: one `ap
 | `…launchpadApp.catalog` | string | yes | Technical catalog; it must be listed in `launchpad.catalogs` |
 | `…launchpadApp.semanticObject`, `.action` | string | yes | Semantic object and action of the launchpad app |
 | `…launchpadApp.ui5AppId` | string | yes | `sap.app.id` of the app's `manifest.json` |
-| `…launchpadApp.bsp` | string | yes | BSP application of the app |
+| `…launchpadApp.bsp` | string | yes | BSP application of the app. If it is not in the system after the pull, the app is not created (`LP_APP_WAITING`) |
 | `…launchpadApp.texts[]` | `langu`, `title`, `subtitle` | `title` | Title and subtitle per language |
 | `apps[].su24` | object | – | SU24 values of the service group |
 | `jobCatalogs[].jobCatalog` | string | yes | The application job catalog |
