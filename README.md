@@ -78,7 +78,6 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
   2025 release. Version 0.4.0 was tested on SAP S/4HANA 2025 (`SAP_BASIS` 8.16, on-premise): installation, update and
   uninstall, also with packages for 2025 only (`stacks`), but without roles, business catalogs and user assignments.
   Other releases and private cloud systems are not tested.
-- The deletion of tables that are gone on GitHub is not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
 - The kit installs from branch `main` unless the descriptor or
