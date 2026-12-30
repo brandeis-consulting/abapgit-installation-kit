@@ -17411,6 +17411,12 @@ CLASS ltd_git DEFINITION FINAL FOR TESTING.
     DATA mt_folders     TYPE string_table.
     DATA mt_no_branch   TYPE string_table.
     DATA mv_head_error  TYPE string.
+    DATA mt_i18n        TYPE string_table.
+    DATA mt_kept        TYPE string_table.
+    DATA mt_missing     TYPE string_table.    " local folders still to be excluded
+    DATA mt_names       TYPE string_table.
+    DATA mt_keys        TYPE string_table.
+    DATA mv_held_error  TYPE string.
 ENDCLASS.
 
 CLASS ltd_git IMPLEMENTATION.
@@ -17443,8 +17449,9 @@ CLASS ltd_git IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD lif_git~repo_object_names.
-    " no names: no locks of other requests are read
-    CLEAR: ct_names, ct_keys.
+    " without names no locks of other requests are read
+    ct_names = mt_names.
+    ct_keys = mt_keys.
   ENDMETHOD.
 
   METHOD lif_git~repo_package_parent.
@@ -17476,6 +17483,45 @@ CLASS ltd_git IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
+  METHOD lif_git~repo_exclude.
+    IF i_apply = abap_true.
+      APPEND |exclude { i_package } { concat_lines_of( table = it_sub sep = ` ` ) }| TO mt_calls.
+    ENDIF.
+    ct_missing = mt_missing.
+    c_error = mv_step_error.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_register.
+    APPEND |register { i_package } { i_url }| TO mt_calls.
+    c_error = mv_step_error.
+    IF mv_step_error IS INITIAL.
+      APPEND VALUE #( package = i_package url = i_url branch = `refs/heads/main` ) TO mt_repos.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_register_branch.
+    APPEND |register { i_package } { i_url } { i_branch }| TO mt_calls.
+    c_error = mv_step_error.
+    IF mv_step_error IS INITIAL.
+      APPEND VALUE #( package = i_package url = i_url branch = |refs/heads/{ i_branch }| ) TO mt_repos.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD lif_git~repo_purge.
+    APPEND |purge { i_package }| TO mt_calls.
+    ct_messages = mt_messages.
+    c_error = mv_step_error.
+    IF mv_step_error IS INITIAL AND mv_stays = abap_false.
+      DELETE mt_repos WHERE package = i_package.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD lif_git~objects_delete.
+    APPEND |delete { concat_lines_of( table = it_objects sep = `, ` ) }| TO mt_calls.
+    ct_messages = mt_messages.
+    c_error = mv_step_error.
+  ENDMETHOD.
+
   METHOD lif_git~repo_exclude_remote_names.
     IF i_apply = abap_true.
       APPEND |exclude { i_package } { concat_lines_of( table = it_names sep = ` ` ) }| TO mt_calls.
@@ -17491,6 +17537,8 @@ CLASS ltd_git IMPLEMENTATION.
     ct_files = mt_files.
     ct_local = mt_local.
     ct_unread = mt_unread.
+    ct_i18n = mt_i18n.
+    c_i18n = lines( mt_i18n ).
     c_count = lines( mt_files ).
   ENDMETHOD.
 
@@ -17498,10 +17546,12 @@ CLASS ltd_git IMPLEMENTATION.
     ct_names = mt_held_names.
     ct_files = mt_held_files.
     ct_texts = mt_held_texts.
+    c_error = mv_held_error.
   ENDMETHOD.
 
   METHOD lif_git~repo_takeover.
     ct_items = mt_takeover.
+    ct_kept = mt_kept.
   ENDMETHOD.
 ENDCLASS.
 

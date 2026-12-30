@@ -2,6 +2,7 @@ CLASS ltc_directory DEFINITION INHERITING FROM ltc_db FINAL FOR TESTING RISK LEV
   " object directory and requests
   PRIVATE SECTION.
     METHODS doubles_are_in_place FOR TESTING.
+    METHODS writes_go_to_the_double FOR TESTING.
     METHODS tree_of_the_project FOR TESTING.
     METHODS deleted_flag_of_an_object FOR TESTING.
     METHODS stale_entry_is_deleted FOR TESTING.
@@ -21,6 +22,20 @@ CLASS ltc_directory IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = lv_packages exp = 3 ).
     SELECT COUNT(*) FROM tadir INTO @DATA(lv_objects).
     cl_abap_unit_assert=>assert_equals( act = lv_objects exp = 0 ).
+  ENDMETHOD.
+
+  METHOD writes_go_to_the_double.
+    " what makes the tests of the changing steps safe: a write never reaches the real table
+    object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
+    UPDATE tadir SET delflag = 'X' WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = 'ZUT_REPORT'.
+    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 1 msg = `UPDATE` ).
+    DELETE FROM tadir WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = 'ZUT_REPORT'.
+    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 1 msg = `DELETE` ).
+    DELETE FROM tdevc WHERE devclass = @c_demo OR devclass = @c_core.
+    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 2 msg = `DELETE TDEVC` ).
+    SELECT devclass FROM tdevc INTO TABLE @DATA(lt_left).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_left ) exp = 1 msg = `TDEVC left` ).
+    cl_abap_unit_assert=>assert_false( act = mo->package_exists( c_demo ) msg = `SELECT SINGLE` ).
   ENDMETHOD.
 
   METHOD tree_of_the_project.

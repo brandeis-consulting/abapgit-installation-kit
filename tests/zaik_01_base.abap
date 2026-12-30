@@ -51,7 +51,8 @@ CLASS ltc_db IMPLEMENTATION.
       ( 'SOTR_HEAD' ) ( 'SOTR_HEADU' ) ( 'SOTR_USE' ) ( 'SOTR_USEU' ) ( 'DDLDEPENDENCY' ) ( 'DDFIELDANNO' ) ( 'TRNSPACE' ) ( 'TOBJ' ) ( 'TDDAT' )
       ( 'REPOSRC' ) ( 'DDDDLSRC' ) ( 'ACMDCLSRC' ) ( 'DDLXSRC' ) ( 'SRVDSRC' ) ( 'SRVB_HEAD' ) ( '/IWBEP/I_V4_MSGR' ) ( 'O2APPL' )
       ( 'ICFSERVICE' ) ( 'BALOBJ' ) ( 'OBJH' ) ( 'TOBC' )
-      ( 'AGR_1251' ) ( 'APJ_D_JOB_EXE' ) ( '/IWFND/C_V4_MSGR' ) ).
+      ( 'AGR_1251' ) ( 'APJ_D_JOB_EXE' ) ( '/IWFND/C_V4_MSGR' )
+      ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'ABAP_LANGU_SWCMP' ) ( 'DDCDS_FROMCLAUSE' ) ( 'DDCDS_ASSOC_DEF' ) ( 'PROGDIR' ) ( 'OBJSL' ) ).
     SELECT tabname FROM dd02l FOR ALL ENTRIES IN @lt_names
       WHERE tabname = @lt_names-table_line AND as4local = 'A'
       INTO TABLE @DATA(lt_there).
