@@ -12,7 +12,8 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 
 - An update names the objects that are gone on GitHub and deletes them only with your go. Objects you created in the
   project's packages stay
-- An uninstall job that names no repository stops. Before, it removed the whole project with the data in its tables
+- An uninstall job without repository names stops. Before, it removed the whole project with the data in its tables.
+  Only a job with `P_NODISP` still does that
 - Runs that looked better than they were are yellow or red now and say why
 
 **How to update from 0.4**
@@ -25,10 +26,12 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 
 * [BREAKING] **You uninstall in a background job:** without repository names in `S_REPO` and without `P_NODISP` the job
   now stops before any change (`REPO_UNNAMED`). The check boxes in a variant do not count in a job. Name the
-  repositories in `S_REPO`; `*` means all
-* [BREAKING] **Your update jobs run with `P_SAFE`:** when a project deleted objects on GitHub, the pull of that repository
-  now waits for your go (`REPO_TAKEOVER`), and the run is yellow. Before, it was green and the objects stayed
-  without a word
+  repositories in `S_REPO`; `*` means all. With `P_NODISP` nothing changes: an empty `S_REPO` still means all
+  repositories, with the data in their tables
+* [BREAKING] **Your update jobs run with `P_SAFE`:** when a project deleted objects on GitHub, that repository now waits
+  for your go (`REPO_TAKEOVER`) with all its changes, and so do the repositories that depend on it. The run is
+  yellow. Read the list in the row, then start the kit on the screen and click the step. `S_GO` = `REPO_TAKEOVER` in
+  a job is a standing go: it also overwrites objects changed in your system
 
 **Install and update**
 
@@ -39,8 +42,8 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 * ! A package the project gave up keeps its language version, software component and transport layer. Before, a Standard
   ABAP package could become ABAP Cloud, and the request could not be released
 * ! A package text changed by hand no longer needs your go: the kit sets the text itself (`PKG_TEXT`)
-* ! After an uninstall and a new installation with the same open request, the SU22 values of the services get their
-  directory entry again
+* ! A project installed again with the still open request of its uninstall is complete in that request: the SU22 values
+  of its services were missing in the object directory
 * ! A test run with a request that does not exist compares the repositories with GitHub all the same and names a waiting
   update. It said "all fine"
 * ! A connection to GitHub that breaks is named as such. The run asked for a login instead
@@ -58,12 +61,12 @@ developer trial (`SAP_BASIS` 7.58), with this version not yet on a 2025 release,
 
 * ! The test run names inactive versions of other users before anything is deleted (`UNINST_INACT`)
 * ! An object that exists only as an inactive version of another user is not deleted. The run now names it and ends
-  red; it ended green, and the source stayed without a directory entry. Known limit, what to do:
+  red; before, it ended green. Known limit, what to do:
   [Uninstall](docs/install-a-project.md#uninstall)
 * ! With the go `UNINST_USED` the result keeps the list of objects outside the project that no longer work, and the run is
   yellow
 * ! SU24 values of the project no longer stop the merge of your own requests (`UNINST_COLLECT`)
-* ! No short dump when a source without directory entry is deleted on a release that lacks one of SAP's tables
+* ! No short dump in the clean-up of a left-over source (`DRAFT_NOTADIR`) on releases that lack one of SAP's tables
 
 ## v0.4.0 (Beta) – 2026-12-29
 

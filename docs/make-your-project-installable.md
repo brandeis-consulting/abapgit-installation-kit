@@ -65,8 +65,13 @@ run only with the user's **go**: **Run all steps**, or a click in the row
 - **Empty packages nothing asks for any more** (e.g. of an earlier name) are offered for deletion (`PKG_OBSOLETE`,
   critical).
 - **You take a package or an object out of your project:** delete it on GitHub, for a package also its entry in
-  `packages`. Your users' next update names the objects (`REPO_TAKEOVER`) and deletes them with the user's go; a table that
-  holds data stays. Say so in your release notes. A package that still holds an object stays as it is.
+  `packages`. The next update of your users names the objects (`REPO_TAKEOVER`) and deletes them with the user's go; a
+  table that holds data stays. A package that is empty after that is offered for deletion (`PKG_OBSOLETE`), again with a
+  go. A package that still holds an object stays. Name in your release notes which objects go, that the update waits
+  for a go, and what users do with the data of a table that stays.
+- **You take a whole repository out of the descriptor:** the kit no longer looks at it. Its objects stay with your users,
+  and no row names them. Announce it before: your users uninstall this repository alone, with its data, while your
+  descriptor still names it.
 - **Older descriptors:** the key `rootPackage` is ignored (`DESC_ROOT`); write `ROOT` where a `parent` names it.
 
 ### Packages for Fiori and authorization content

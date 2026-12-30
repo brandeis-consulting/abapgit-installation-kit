@@ -89,7 +89,9 @@ one on GitHub. Double click a project: the screen gets the settings of its last 
 run as above. A click on **Last real run** opens that run's result.
 
 **Objects deleted on GitHub:** the update names them (`REPO_TAKEOVER`, critical) and deletes them only with your go. A
-table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them.
+table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them. The
+kit knows only objects that a pull created or changed: one that was already identical when abapGit registered the
+repository is not named and stays.
 
 **SU24 values:** an update adds missing objects and values and does not change or remove yours. A value you deleted on
 purpose is added again. The row `SU24_DIFFERS` names other differences; a click opens SU24.

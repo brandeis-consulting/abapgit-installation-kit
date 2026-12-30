@@ -69,7 +69,8 @@ Whoever may use the destination can act with the token. So:
    **Load** again, and **start with a test run**.
 
 **Check:** **Load** fills the repository rows and the fields become editable; the test run shows no `GIT_DEST`
-row and no open `GIT_EXIT` row.
+row and no open `GIT_EXIT` row
+(with an exit of your own the warning `GIT_EXIT` always appears).
 
 **Projects that reference other projects**
 ([`references`](make-your-project-installable.md#use-another-project-references)), limits:
