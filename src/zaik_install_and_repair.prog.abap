@@ -2311,6 +2311,9 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_obsolete_packages.
     " packages the installation asks for: root, descriptor (incl. derived ones), repository trees
     METHODS known_packages RETURNING VALUE(rt) TYPE tt_devclass.
+    "! Below a repository package, but neither in the descriptor nor in the repository any more. A
+    "! repository that could not be read: not known, so no
+    METHODS package_gone IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE abap_bool.
     " package for Fiori and authorization content of the language version of the given package
     METHODS fac_target IMPORTING i_devclass TYPE devclass RETURNING VALUE(r) TYPE devclass.
     METHODS move_object IMPORTING i_object TYPE trobjtype i_name TYPE sobj_name i_target TYPE devclass
@@ -8848,6 +8851,14 @@ CLASS lcl_kit IMPLEMENTATION.
     " language version from the installation descriptor; software component and transport layer from
     " the template of the same language version (they differ per system)
     CLEAR: e_source, es_attr.
+    " the project no longer has the package: nothing gives it a language version or a component. What it
+    " still holds can need the ones it has (a program is not allowed in an ABAP Cloud package)
+    IF i_like IS INITIAL AND package_gone( i_devclass ) = abap_true.
+      SELECT SINGLE dlvunit, package_kind, pdevclass FROM tdevc WHERE devclass = @i_devclass
+        INTO CORRESPONDING FIELDS OF @es_attr.
+      e_source = `no longer in the project`.
+      RETURN.
+    ENDIF.
     DATA(lv_nac) = is_standard( i_devclass ).
     DATA(lv_template) = COND devclass( WHEN lv_nac = abap_true THEN p_tplnac ELSE p_tplac ).
     IF lv_template IS NOT INITIAL AND lv_template <> i_devclass AND package_exists( lv_template ) = abap_true.
@@ -9574,18 +9585,12 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lr_keep TYPE RANGE OF devclass.
     DATA lr_sub  TYPE RANGE OF devclass.
     DATA lt_candidates TYPE tt_devclass.
-    DATA(lt_expected) = expected_packages( ).
     lr_keep = VALUE #( FOR lv_known IN known_packages( ) ( sign = 'I' option = 'EQ' low = lv_known ) ).
     " a package below a repository package that the repository no longer has (e.g. emptied by a pull that
     " moved its last object): not needed. A repository that could not be read keeps its whole tree
-    DATA(lt_repo_packs) = repo_texts( ).
-    LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo) WHERE package IS NOT INITIAL.
-      CHECK line_exists( lt_repo_packs[ devclass = CONV #( ls_repo-package ) ] ).
-      LOOP AT subtree( CONV #( ls_repo-package ) ) INTO DATA(lv_gone).
-        CHECK NOT line_exists( lt_repo_packs[ devclass = lv_gone ] ).
-        CHECK NOT line_exists( lt_expected[ devclass = lv_gone ] ).
-        DELETE lr_keep WHERE low = lv_gone.
-      ENDLOOP.
+    LOOP AT known_packages( ) INTO DATA(lv_gone).
+      CHECK package_gone( lv_gone ) = abap_true.
+      DELETE lr_keep WHERE low = lv_gone.
     ENDLOOP.
     LOOP AT root_tree( ) INTO DATA(lv_pack) WHERE table_line NOT IN lr_keep.
       DATA(lt_sub) = subtree( lv_pack ).
@@ -9635,6 +9640,30 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDLOOP.
     SORT rt BY table_line.
     DELETE ADJACENT DUPLICATES FROM rt COMPARING table_line.
+  ENDMETHOD.
+
+
+  METHOD package_gone.
+    DATA lv_parent TYPE devclass.
+    DATA(lt_expected) = expected_packages( ).
+    DATA(lt_repo_packs) = repo_texts( ).
+    CHECK i_devclass <> p_all.
+    CHECK NOT line_exists( lt_expected[ devclass = i_devclass ] ).
+    CHECK NOT line_exists( lt_repo_packs[ devclass = i_devclass ] ).
+    " the nearest repository package above decides: only when that repository could be read
+    DATA(lv_pack) = i_devclass.
+    DO 30 TIMES.
+      CLEAR lv_parent.
+      SELECT SINGLE parentcl FROM tdevc WHERE devclass = @lv_pack INTO @lv_parent.
+      IF lv_parent IS INITIAL OR lv_parent = p_all.
+        RETURN.
+      ENDIF.
+      IF line_exists( zcl_aik_descriptor=>gs-repositories[ package = lv_parent ] ).
+        r = xsdbool( line_exists( lt_repo_packs[ devclass = lv_parent ] ) ).
+        RETURN.
+      ENDIF.
+      lv_pack = lv_parent.
+    ENDDO.
   ENDMETHOD.
 
 

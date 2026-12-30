@@ -348,6 +348,10 @@ CLASS ltc_packages_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING
     METHODS component_only_for_cloud FOR TESTING.
     METHODS short_text_of_the_repository FOR TESTING.
     METHODS template_missing FOR TESTING.
+    METHODS gone_package_stays_as_it_is FOR TESTING.
+    METHODS gone_package_gets_recording FOR TESTING.
+    METHODS folder_package_is_corrected FOR TESTING.
+    METHODS unread_repository_keeps_rule FOR TESTING.
     METHODS empty_package_left FOR TESTING.
     METHODS empty_with_foreign_below FOR TESTING.
     METHODS root_empty_or_missing FOR TESTING.
@@ -468,6 +472,59 @@ CLASS ltc_packages_db IMPLEMENTATION.
     mo->find_package_attributes( ).
     says( i_category = 'PKG_ATTR' i_name = 'ZGONE_AC' i_text = `Template ZGONE_AC missing*` ).
     says( i_category = 'PKG_ATTR' i_name = 'ZGONE_NAC' i_text = `Template ZGONE_NAC missing*` ).
+  ENDMETHOD.
+
+  METHOD gone_package_stays_as_it_is.
+    " Standard ABAP and HOME, neither in the descriptor nor in the repository any more, still in use (#291)
+    go_db->clear_doubles( ).
+    put( VALUE tt_tdevc( ( devclass = c_root dlvunit = 'ZCLOUD' ) ( devclass = c_core parentcl = c_root dlvunit = 'ZCLOUD' package_kind = '5' )
+                         ( devclass = 'ZUT_CORE_NAC' parentcl = c_core dlvunit = 'HOME' )
+                         ( devclass = 'ZUT_CORE_NAC2' parentcl = 'ZUT_CORE_NAC' dlvunit = 'HOME' ) ) ).
+    object( i_object = 'PROG' i_name = 'ZUT_HAND' i_package = 'ZUT_CORE_NAC' ).
+    mo->mt_repo_texts = VALUE #( ( devclass = c_core repo = c_core ) ).
+    mo->find_package_attributes( ).
+    none( 'PKG_LANG' ).
+    none( 'PKG_ATTR' ).
+    mo->target_attributes( EXPORTING i_devclass = 'ZUT_CORE_NAC' IMPORTING e_source = DATA(lv_source) es_attr = DATA(ls_attr) ).
+    cl_abap_unit_assert=>assert_equals( act = |{ lv_source }/{ ls_attr-dlvunit }/{ ls_attr-package_kind }|
+                                        exp = |no longer in the project/HOME/{ space }| ).
+  ENDMETHOD.
+
+  METHOD gone_package_gets_recording.
+    " abapGit refuses a tree that mixes recording and local packages: this one still follows the root
+    go_db->clear_doubles( ).
+    put( VALUE tt_tdevc( ( devclass = c_root dlvunit = 'ZCLOUD' korrflag = abap_true )
+                         ( devclass = c_core parentcl = c_root dlvunit = 'ZCLOUD' korrflag = abap_true package_kind = '5' )
+                         ( devclass = 'ZUT_CORE_NAC' parentcl = c_core dlvunit = 'HOME' ) ) ).
+    mo->mt_repo_texts = VALUE #( ( devclass = c_core repo = c_core ) ).
+    mo->find_package_attributes( ).
+    none( 'PKG_LANG' ).
+    says( i_category = 'PKG_ATTR' i_name = 'ZUT_CORE_NAC'
+          i_text = `Standard ABAP package (no longer in the project): change recording '' -> 'X' (as root ZUT)` ).
+  ENDMETHOD.
+
+  METHOD folder_package_is_corrected.
+    " a folder of the repository, not in the descriptor: as its parent
+    go_db->clear_doubles( ).
+    put( VALUE tt_tdevc( ( devclass = c_root dlvunit = 'ZCLOUD' ) ( devclass = c_core parentcl = c_root dlvunit = 'ZCLOUD' package_kind = '5' )
+                         ( devclass = 'ZUT_CORE_SUB' parentcl = c_core dlvunit = 'HOME' ) ) ).
+    mo->mt_repo_texts = VALUE #( ( devclass = c_core repo = c_core ) ( devclass = 'ZUT_CORE_SUB' parentcl = c_core repo = c_core ) ).
+    mo->find_package_attributes( ).
+    says( i_category = 'PKG_LANG' i_name = 'ZUT_CORE_SUB' i_text = `Language version '', *expects '5'*` ).
+    says( i_category = 'PKG_ATTR' i_name = 'ZUT_CORE_SUB' i_text = `*component HOME -> ZCLOUD` ).
+  ENDMETHOD.
+
+  METHOD unread_repository_keeps_rule.
+    " nobody knows whether the package is gone: neither obsolete nor taken out of the rule
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_CORE_OLD' parentcl = c_core ) ) ).
+    CLEAR mo->mt_repo_texts.
+    cl_abap_unit_assert=>assert_false( mo->package_gone( 'ZUT_CORE_OLD' ) ).
+    mo->find_obsolete_packages( ).
+    none( 'PKG_OBSOLETE' ).
+    mo->mt_repo_texts = VALUE #( ( devclass = c_core repo = c_core ) ).
+    cl_abap_unit_assert=>assert_true( mo->package_gone( 'ZUT_CORE_OLD' ) ).
+    cl_abap_unit_assert=>assert_false( mo->package_gone( c_core ) ).
+    cl_abap_unit_assert=>assert_false( mo->package_gone( c_root ) ).
   ENDMETHOD.
 
   METHOD empty_package_left.
