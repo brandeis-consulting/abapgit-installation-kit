@@ -66,6 +66,14 @@ CLASS ltc_db IMPLEMENTATION.
       WHERE tabname = @lt_names-table_line AND as4local = 'A'
       INTO TABLE @DATA(lt_there).
     gt_doubles = VALUE #( FOR lv_there IN lt_there ( lv_there-tabname ) ).
+    " SAP reads the fields of a table at the first insert, from DD02L too: read them before DD02L is a double
+    LOOP AT gt_doubles INTO DATA(lv_name).
+      DATA(lo_table) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_name( lv_name ) ).
+      lo_table->get_ddic_field_list( EXCEPTIONS not_found = 1 no_ddic_type = 2 OTHERS = 3 ).
+      IF sy-subrc <> 0.
+        cl_abap_unit_assert=>abort( |{ lv_name } has no field list| ).
+      ENDIF.
+    ENDLOOP.
     go_db = cl_osql_test_environment=>create( VALUE #( FOR lv_double IN gt_doubles ( CONV #( lv_double ) ) ) ).
     ltd_tables=>go_db = go_db.
     ltd_tables=>gt_names = gt_doubles.
