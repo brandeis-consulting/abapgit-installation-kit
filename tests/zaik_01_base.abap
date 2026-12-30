@@ -77,7 +77,7 @@ CLASS ltc_db IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     " what the kit changes itself has to be in the list
-    LOOP AT VALUE tt_tabname( ( 'TADIR' ) ( 'DD02L' ) ( 'DDDDLSRC' ) ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'OBJSL' ) ) INTO lv_table.
+    LOOP AT VALUE tt_tabname( ( 'TADIR' ) ( 'TDEVC' ) ( 'DD02L' ) ( 'DDDDLSRC' ) ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'OBJSL' ) ) INTO lv_table.
       IF NOT line_exists( gt_doubles[ table_line = lv_table ] ).
         cl_abap_unit_assert=>abort( |{ lv_table } has no test double| ).
       ENDIF.

@@ -202,6 +202,7 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
   METHOD request_with_other_target.
     put( VALUE tt_tdevc( ( devclass = 'ZUT_CORE_1' parentcl = c_core korrflag = abap_true ) ) ).
     p_trkorr = c_req.
+    p_uninst = abap_true.
     cl_abap_unit_assert=>assert_equals( act = mo->transport_mix( c_core ) exp = |request { c_req } does not exist| ).
     put( VALUE tt_e070( ( trkorr = c_req trstatus = 'D' tarsystem = 'PRD' ) ( trkorr = c_task strkorr = c_req trstatus = 'D' ) ) ).
     cl_abap_unit_assert=>assert_char_cp( act = mo->transport_mix( c_core ) exp = `packages are local, request * has target PRD: use a local request` ).

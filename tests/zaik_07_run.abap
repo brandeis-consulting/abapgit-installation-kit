@@ -1,3 +1,17 @@
+CLASS ltd_git_purging DEFINITION INHERITING FROM ltd_git FINAL FOR TESTING.
+  " abapGit whose purge leaves nothing: objects and package go from the table doubles
+  PUBLIC SECTION.
+    METHODS lif_git~repo_purge REDEFINITION.
+ENDCLASS.
+
+CLASS ltd_git_purging IMPLEMENTATION.
+  METHOD lif_git~repo_purge.
+    super->lif_git~repo_purge( EXPORTING i_package = i_package i_trkorr = i_trkorr CHANGING ct_messages = ct_messages c_error = c_error ).
+    DELETE FROM tadir WHERE devclass = @i_package.
+    DELETE FROM tdevc WHERE devclass = @i_package.
+  ENDMETHOD.
+ENDCLASS.
+
 CLASS ltc_run_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK LEVEL HARMLESS DURATION LONG.
   " whole runs over the table doubles: the descriptor comes as text, nothing reads GitHub
   PRIVATE SECTION.
@@ -15,6 +29,8 @@ CLASS ltc_run_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS uninstall_as_test FOR TESTING.
     METHODS uninstall_of_an_app_as_test FOR TESTING.
     METHODS uninstall_part_as_test FOR TESTING.
+    METHODS uninstall_breaks_others FOR TESTING.
+    METHODS unknown_request FOR TESTING.
     METHODS another_run_active FOR TESTING.
     METHODS run_that_died FOR TESTING.
     METHODS started_by_another_run FOR TESTING.
@@ -191,6 +207,35 @@ CLASS ltc_run_db IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( act = mo->mt_repo_sel exp = VALUE string_table( ( `DEMO` ) ) ).
     says( i_category = 'PLAN_REPO' i_name = c_core i_text = `Core (required): not selected, installed - stays installed` ).
     says( i_category = 'PLAN_CATALOG' i_name = 'ZUT_CAT' ).
+  ENDMETHOD.
+
+  METHOD uninstall_breaks_others.
+    " the go UNINST_USED: what breaks is in the list and the log at the end, not only before the deletion
+    mo_git = NEW ltd_git_purging( ).
+    mo_git->mt_repos = VALUE #( ( package = c_demo url = `https://github.com/o/demo` branch = `refs/heads/main` ) ).
+    new_kit( ).
+    object( i_object = 'CLAS' i_name = 'ZCL_UT' i_package = c_demo ).
+    object( i_object = 'CLAS' i_name = 'ZCL_USER' i_package = 'ZOTHER' ).
+    fill( i_table = 'WBCROSSGT' i_rows = `OTYPE=TY;NAME=ZCL_UT;INCLUDE=ZCL_USER======================CM001` ).
+    s_repo[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'Demo' ) ).
+    s_go[] = VALUE #( sign = 'I' option = 'EQ' ( low = 'UNINST_USED' ) ( low = 'UNINST_OBJ' ) ).
+    run_it( i_test = abap_false i_uninst = abap_true ).
+    SELECT COUNT(*) FROM tadir WHERE obj_name = 'ZCL_UT' INTO @DATA(lv_left).
+    cl_abap_unit_assert=>assert_equals( act = lv_left exp = 0 ).
+    says( i_category = 'UNINST_IGNORED' i_name = c_demo i_text = `*these break: *CLAS ZCL_USER*` ).
+    text_like( i_text = mo->mv_verdict i_pattern = `*objects outside the project break - see UNINST_IGNORED` ).
+    " the traffic light on its own: the gateway cache in the run above depends on the authorizations of the user
+    DATA(ls_verdict) = lcl_kit=>verdict_of( is_run = VALUE #( uninst = abap_true ) it_issues = VALUE #(
+      ( prio = 1 category = 'UNINST_IGNORED' obj_name = c_demo status = lcl_kit=>c_warn ) ) ).
+    cl_abap_unit_assert=>assert_equals( act = ls_verdict-light exp = 'Y' ).
+  ENDMETHOD.
+
+  METHOD unknown_request.
+    " nothing to do, but the request entered cannot be used: a warning, not "all fine"
+    p_trkorr = 'UTSK900099'.
+    run_it( ).
+    says( i_category = 'NO_REQUEST' i_text = `Request UTSK900099 is released or does not exist*` ).
+    text_like( i_text = mo->mv_verdict i_pattern = `TEST RUN*1 warning*` ).
   ENDMETHOD.
 
   METHOD another_run_active.

@@ -16,6 +16,7 @@ CLASS ltc_repos_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RI
     METHODS local_folder_other_release FOR TESTING.
     METHODS error_at_the_folders FOR TESTING.
     METHODS mixed_routes_no_pull FOR TESTING.
+    METHODS unknown_request_as_test FOR TESTING.
     METHODS tables_not_comparable FOR TESTING.
     METHODS stayed_different_is_known FOR TESTING.
     METHODS stays_different_in_this_run FOR TESTING.
@@ -129,6 +130,22 @@ CLASS ltc_repos_db IMPLEMENTATION.
     mo_git->mv_step_error = `broken settings`.
     mo->find_repositories( ).
     says( i_category = 'REPO_ERROR' i_name = c_core i_text = `Core: broken settings` ).
+  ENDMETHOD.
+
+  METHOD unknown_request_as_test.
+    " the update that waits is announced, although the real run cannot use this request
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_CORE_1' parentcl = c_core korrflag = abap_true ) ) ).
+    p_trkorr = c_req.
+    mo_git->mt_files = VALUE #( ( c_prog ) ).
+    mo->find_repositories( ).
+    none( 'TRANSPORT_MIX' ).
+    says( i_category = 'REPO_PULL' i_name = c_core ).
+    " the real run stops before; reached all the same, it pulls nothing
+    CLEAR mo->mt_issues.
+    p_test = abap_false.
+    mo->find_repositories( ).
+    says( i_category = 'TRANSPORT_MIX' i_name = c_core i_text = |*request { c_req } does not exist*no pull*| ).
+    none( 'REPO_PULL' ).
   ENDMETHOD.
 
   METHOD mixed_routes_no_pull.

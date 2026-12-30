@@ -4439,9 +4439,14 @@ CLASS lcl_kit IMPLEMENTATION.
       IF lv_round > 1.
         " keep what the previous round repaired or tried
         " RUN_STALE: found once before the first round, no result - it was lost with round 2
+        " UNINST_IGNORED: what breaks is found before the deletion; afterwards nothing uses the repository any more
         LOOP AT mt_issues INTO DATA(ls_done)
              WHERE result IS NOT INITIAL OR category = 'PULL_LOG' OR category = 'UNINST_LOG' OR category = 'LOG_DETAIL'
-                OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX' OR category = 'RUN_STALE'.
+                OR category = 'UNINST_LP_REF' OR category = 'REPO_SYNTAX' OR category = 'RUN_STALE'
+                OR category = 'UNINST_IGNORED'.
+          " the first round names all of them, a later one only what is left
+          CHECK ls_done-category <> 'UNINST_IGNORED'
+             OR NOT line_exists( lt_history[ category = ls_done-category obj_name = ls_done-obj_name ] ).
           APPEND ls_done TO lt_history.
         ENDLOOP.
         CLEAR mt_issues.
@@ -4838,8 +4843,9 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_crit TYPE string_table.    " what the CRITICAL steps do, each once
     " every row of the list is counted once: plan rows and log rows separately, so that
     " the numbers add up to the rows above the summary
-    " a test run without any step: the request a real run would need is no warning
-    IF is_run-test = abap_true.
+    " a test run without any step: the request a real run would need is no warning; one that was
+    " entered and cannot be used stays a warning
+    IF is_run-test = abap_true AND p_trkorr IS INITIAL.
       LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE action IS NOT INITIAL AND status <> c_done AND status <> c_ok
                                                  AND category <> 'NO_REQUEST'.
         EXIT.
@@ -4940,8 +4946,11 @@ CLASS lcl_kit IMPLEMENTATION.
                                AND REDUCE i( INIT n = 0 FOR ls_atc IN mt_issues
                                              WHERE ( category = 'VERIFY_ATC' AND info CS 'ATC NOT VERIFIED' )
                                              NEXT n = n + 1 ) > 0 ).
+    " an uninstall with the go UNINST_USED that broke objects outside the project: never green
+    DATA(lv_broken) = xsdbool( line_exists( mt_issues[ category = 'UNINST_IGNORED' status = c_warn ] ) ).
     DATA(lv_light) = COND #( WHEN lv_error > 0                              THEN c_red
-                             WHEN lv_open > 0 OR lv_go > 0 OR lv_no_atc = abap_true THEN c_yellow
+                             WHEN lv_open > 0 OR lv_go > 0 OR lv_no_atc = abap_true
+                                  OR lv_broken = abap_true THEN c_yellow
                              ELSE c_green ).
     mv_light    = COND #( WHEN lv_light = c_red THEN 'R' WHEN lv_light = c_yellow THEN 'Y' ELSE 'G' ).
     mv_errors   = lv_error.
@@ -4998,7 +5007,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                AND ( lv_error > 0 OR lv_restart IS NOT INITIAL OR lv_go > 0
                                      OR ( is_run-test = abap_true AND lv_steps > 0 ) )
                                 THEN |; { lv_not_compared }| ) &&
-                 COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ).
+                 COND string( WHEN lv_no_atc = abap_true THEN `; ATC not verified (no usable default check variant)` ) &&
+                 COND string( WHEN lv_broken = abap_true AND is_run-test = abap_false
+                                THEN `; objects outside the project break - see UNINST_IGNORED` ).
     " the list title keeps 70 characters: test or real run and the state in short
     mv_head = |{ COND string( WHEN is_run-test = abap_false THEN `REAL RUN`
                               WHEN is_run-clicked = abap_true THEN `TEST RUN + clicks` ELSE `TEST RUN` ) }| &&
@@ -8713,7 +8724,10 @@ CLASS lcl_kit IMPLEMENTATION.
     CHECK p_trkorr IS NOT INITIAL.
     SELECT SINGLE strkorr, tarsystem FROM e070 WHERE trkorr = @p_trkorr INTO @DATA(ls_request).
     IF sy-subrc <> 0.
-      r = |request { p_trkorr } does not exist|.
+      " a test run of an installation has the row NO_REQUEST for it and is compared with GitHub all the same
+      IF p_test = abap_false OR p_uninst = abap_true.
+        r = |request { p_trkorr } does not exist|.
+      ENDIF.
       RETURN.
     ENDIF.
     IF ls_request-strkorr IS NOT INITIAL.
@@ -17686,7 +17700,7 @@ CLASS ltc_verdict IMPLEMENTATION.
 ENDCLASS.
 
 "! abapGit of a test: what it answers stands in its attributes
-CLASS ltd_git DEFINITION FINAL FOR TESTING.
+CLASS ltd_git DEFINITION FOR TESTING.
   PUBLIC SECTION.
     INTERFACES lif_git PARTIALLY IMPLEMENTED.
     TYPES: BEGIN OF ty_repo,
