@@ -55,6 +55,27 @@ CLASS ltd_function IMPLEMENTATION.
     IF NOT line_exists( gt_idle[ table_line = mv_name ] ).
       change( ).
     ENDIF.
+    IF mv_name = 'DB_COMMIT'.
+      " no commit: the frame for a check of the screen, its caller gets an error message as return code
+      lcl_kit=>screen_check( ).
+      RETURN.
+    ENDIF.
+    IF mv_name = 'F4IF_INT_TABLE_VALUE_REQUEST'.
+      DATA lt_return TYPE STANDARD TABLE OF ddshretval WITH DEFAULT KEY.
+      lt_return = VALUE #( ( fieldval = gv_answer ) ).
+      TRY.
+          result->get_output_configuration( )->set_table_parameter( name = 'RETURN_TAB' value = lt_return ).
+        CATCH cx_ftd_parameter_not_found INTO DATA(lx_table).
+          cl_abap_unit_assert=>fail( lx_table->get_text( ) ).
+      ENDTRY.
+    ENDIF.
+    IF mv_name = 'TR_F4_REQUESTS'.
+      TRY.
+          result->get_output_configuration( )->set_exporting_parameter( name = 'EV_SELECTED_REQUEST' value = CONV trkorr( gv_answer ) ).
+        CATCH cx_ftd_parameter_not_found INTO DATA(lx_request).
+          cl_abap_unit_assert=>fail( lx_request->get_text( ) ).
+      ENDTRY.
+    ENDIF.
     IF mv_name = 'POPUP_TO_CONFIRM'.
       TRY.
           DATA lv_answer TYPE c LENGTH 1.
@@ -96,6 +117,8 @@ CLASS ltc_functions DEFINITION ABSTRACT INHERITING FROM ltc_db FOR TESTING RISK 
   " base class: also the function modules that change the system, ask the user or lock are doubles
   PROTECTED SECTION.
     METHODS called IMPORTING i_call TYPE csequence.
+    "! the source of this program as GitHub would send it
+    METHODS own_source RETURNING VALUE(r) TYPE string.
   PRIVATE SECTION.
     CLASS-DATA go_functions TYPE REF TO if_function_test_environment.
     CLASS-METHODS class_setup.
@@ -103,12 +126,20 @@ CLASS ltc_functions DEFINITION ABSTRACT INHERITING FROM ltc_db FOR TESTING RISK 
 ENDCLASS.
 
 CLASS ltc_functions IMPLEMENTATION.
+  METHOD own_source.
+    DATA lt_source TYPE string_table.
+    DATA(lv_program) = CONV progname( sy-repid ).
+    READ REPORT lv_program INTO lt_source.
+    r = concat_lines_of( table = lt_source sep = cl_abap_char_utilities=>cr_lf ) && cl_abap_char_utilities=>cr_lf.
+  ENDMETHOD.
+
   METHOD class_setup.
     CHECK go_functions IS NOT BOUND.    " one double per module and session
     DATA(lt_names) = VALUE if_function_test_environment=>tt_function_dependencies(
       ( 'TR_TADIR_INTERFACE' ) ( 'RS_CORR_INSERT' ) ( 'RS_DELETE_FROM_WORKING_AREA' ) ( 'RS_INSERT_INTO_WORKING_AREA' )
       ( 'RS_WORKING_OBJECTS_ACTIVATE' ) ( 'TR_MERGE_REQUESTS' ) ( 'BP_JOB_DELETE' ) ( 'BAL_DB_DELETE' ) ( 'BTFR_DELETE_SINGLE_TEXT' )
-      ( 'POPUP_TO_CONFIRM' ) ( 'ENQUEUE_E_TABLE' ) ( 'DEQUEUE_E_TABLE' ) ).
+      ( 'POPUP_TO_CONFIRM' ) ( 'ENQUEUE_E_TABLE' ) ( 'DEQUEUE_E_TABLE' ) ( 'RS_SET_SELSCREEN_STATUS' )
+      ( 'F4IF_INT_TABLE_VALUE_REQUEST' ) ( 'DB_COMMIT' ) ( 'SU2X_MAINTAIN_SINGLE' ) ( 'AUTHORITY_CHECK_TCODE' ) ( 'TR_F4_REQUESTS' ) ).
     " SAP checks the calling program in the real directory
     go_db->disable_double_redirection( ).
     go_functions = cl_function_test_environment=>create( lt_names ).
@@ -122,7 +153,8 @@ CLASS ltc_functions IMPLEMENTATION.
     go_functions->clear_doubles( ).
     LOOP AT VALUE string_table( ( `TR_TADIR_INTERFACE` ) ( `RS_CORR_INSERT` ) ( `RS_DELETE_FROM_WORKING_AREA` ) ( `RS_INSERT_INTO_WORKING_AREA` )
       ( `RS_WORKING_OBJECTS_ACTIVATE` ) ( `TR_MERGE_REQUESTS` ) ( `BP_JOB_DELETE` ) ( `BAL_DB_DELETE` ) ( `BTFR_DELETE_SINGLE_TEXT` )
-      ( `POPUP_TO_CONFIRM` ) ( `ENQUEUE_E_TABLE` ) ( `DEQUEUE_E_TABLE` ) ) INTO DATA(lv_name).
+      ( `POPUP_TO_CONFIRM` ) ( `ENQUEUE_E_TABLE` ) ( `DEQUEUE_E_TABLE` ) ( `RS_SET_SELSCREEN_STATUS` )
+      ( `F4IF_INT_TABLE_VALUE_REQUEST` ) ( `DB_COMMIT` ) ( `SU2X_MAINTAIN_SINGLE` ) ( `AUTHORITY_CHECK_TCODE` ) ( `TR_F4_REQUESTS` ) ) INTO DATA(lv_name).
       go_functions->get_double( CONV #( lv_name ) )->configure_call( )->ignore_all_parameters( )->then_answer( NEW ltd_function( lv_name ) ).
     ENDLOOP.
   ENDMETHOD.
@@ -642,6 +674,7 @@ CLASS ltc_steps_db IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD package_not_loadable.
+    mo_out->mv_load_error = `unknown`.
     " no such package: SAP's package interface ends at the first call
     fails( i_result = step( i_category = 'PKG_ATTR' i_name = 'ZUT_GONE' ) i_text = `ERROR load: *` ).
     fails( i_result = step( i_category = 'PKG_LANG' i_name = 'ZUT_GONE' ) i_text = `ERROR load: *` ).

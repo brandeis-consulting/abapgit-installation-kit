@@ -16,6 +16,7 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
     TYPES tt_e071 TYPE STANDARD TABLE OF e071 WITH EMPTY KEY.
     CLASS-DATA go_db TYPE REF TO if_osql_test_environment.
     DATA mo_git TYPE REF TO ltd_git.
+    DATA mo_out TYPE REF TO ltd_outside.
     DATA mo TYPE REF TO lcl_kit.
     METHODS put IMPORTING it TYPE ANY TABLE.
     "! rows of any table: fields NAME=value separated by ;, rows by |
@@ -30,6 +31,9 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
                              i_deleted TYPE abap_bool OPTIONAL.
     METHODS request IMPORTING i_request TYPE csequence DEFAULT c_req i_user TYPE csequence DEFAULT 'OTHER' i_status TYPE csequence DEFAULT 'D'
                               i_object TYPE csequence OPTIONAL i_name TYPE csequence OPTIONAL i_task_of TYPE csequence OPTIONAL.
+    "! something outside the kit was asked for
+    METHODS asked IMPORTING i_call TYPE csequence.
+    METHODS text_like IMPORTING i_text TYPE csequence i_pattern TYPE csequence.
     METHODS row IMPORTING i_category TYPE csequence i_name TYPE csequence OPTIONAL
                 RETURNING VALUE(rs) TYPE lcl_kit=>ty_issue.
     "! the row exists and its text fits the pattern
@@ -52,7 +56,7 @@ CLASS ltc_db IMPLEMENTATION.
       ( 'REPOSRC' ) ( 'DDDDLSRC' ) ( 'ACMDCLSRC' ) ( 'DDLXSRC' ) ( 'SRVDSRC' ) ( 'SRVB_HEAD' ) ( '/IWBEP/I_V4_MSGR' ) ( 'O2APPL' )
       ( 'ICFSERVICE' ) ( 'BALOBJ' ) ( 'OBJH' ) ( 'TOBC' )
       ( 'AGR_1251' ) ( 'APJ_D_JOB_EXE' ) ( '/IWFND/C_V4_MSGR' )
-      ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'ABAP_LANGU_SWCMP' ) ( 'DDCDS_FROMCLAUSE' ) ( 'DDCDS_ASSOC_DEF' ) ( 'PROGDIR' ) ( 'OBJSL' ) ).
+      ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'ABAP_LANGU_SWCMP' ) ( 'DDCDS_FROMCLAUSE' ) ( 'DDCDS_ASSOC_DEF' ) ( 'PROGDIR' ) ( 'OBJSL' ) ( '/UI5/APPIDX' ) ).
     SELECT tabname FROM dd02l FOR ALL ENTRIES IN @lt_names
       WHERE tabname = @lt_names-table_line AND as4local = 'A'
       INTO TABLE @DATA(lt_there).
@@ -75,6 +79,8 @@ CLASS ltc_db IMPLEMENTATION.
     s_pref[] = VALUE #( ( sign = 'I' option = 'CP' low = 'ZUT*' ) ).
     put( VALUE tt_tdevc( ( devclass = c_root ) ( devclass = c_core parentcl = c_root ) ( devclass = c_demo parentcl = c_root ) ) ).
     mo_git = NEW #( ).
+    mo_out = NEW #( ).
+    lcl_kit=>go_outside = mo_out.
     mo_git->mt_repos = VALUE #( branch = `refs/heads/main` ( package = c_core url = `https://github.com/o/core` )
                                                             ( package = c_demo url = `https://github.com/o/demo` ) ).
     new_kit( ).
@@ -132,6 +138,17 @@ CLASS ltc_db IMPLEMENTATION.
     r = `{"schemaVersion":1,"packages":[],"repositories":[` &&
         `{"name":"Core","url":"https://github.com/o/core","package":"` && c_core && `"},` &&
         `{"name":"Demo","url":"https://github.com/o/demo","package":"` && c_demo && `","dependsOn":["Core"]}]}`.
+  ENDMETHOD.
+
+  METHOD asked.
+    LOOP AT mo_out->mt_calls TRANSPORTING NO FIELDS WHERE table_line CP i_call.
+      RETURN.
+    ENDLOOP.
+    cl_abap_unit_assert=>fail( |{ i_call } not asked, but { concat_lines_of( table = mo_out->mt_calls sep = `; ` ) }| ).
+  ENDMETHOD.
+
+  METHOD text_like.
+    cl_abap_unit_assert=>assert_char_cp( act = CONV string( i_text ) exp = CONV string( i_pattern ) ).
   ENDMETHOD.
 
   METHOD new_kit.
