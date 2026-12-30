@@ -4,26 +4,7 @@ Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must ac
 
 ## v0.5.0 (Beta) – 2026-12-30
 
-Bug fixes. Some runs that ended green before now end yellow or red and say why. The descriptor format, the parameters
-and the run log stay as they are. Tested on the ABAP Platform 2023 developer trial (`SAP_BASIS` 7.58), not yet on a
-2025 release, see [Limitations](README.md#limitations).
-
-**How to update from 0.4**
-
-1. Read "You must act" below.
-2. Start the kit on the screen and press **Update kit**. A job does not update the kit.
-3. Make a test run of your project before the next real run: it can name objects that earlier updates left.
-
-**You must act**
-
-* [BREAKING] **You uninstall in a background job:** name the repositories in `S_REPO`; `*` means all. Without names
-  the job now stops before any change (`REPO_UNNAMED`). Before, it removed the whole project with the data in its
-  tables. The check boxes in a variant do not count in a job. **With `P_NODISP` nothing changes: an empty `S_REPO`
-  still means all repositories, with the data in their tables**
-* [BREAKING] **Your update jobs run with `P_SAFE`:** when a project deleted objects on GitHub, the run is now yellow.
-  That repository waits for your go (`REPO_TAKEOVER`) with all its changes, and so do the repositories that depend on
-  it. Read the list in the row, then start the kit on the screen and click the step. `S_GO` = `REPO_TAKEOVER` in a
-  job is a standing go: it also overwrites objects changed in your system
+Bug fixes. Some runs that ended green before now end yellow or red and say why.
 
 **Install and update**
 
@@ -49,6 +30,8 @@ and the run log stay as they are. Tested on the ABAP Platform 2023 developer tri
 
 **Uninstall**
 
+* ! An uninstall job without repository names in `S_REPO` stops (`REPO_UNNAMED`). Before, it removed the whole
+  project with the data in its tables
 * ! Inactive versions of other users: the test run names them before anything is deleted (`UNINST_INACT`). An object
   that exists only as such a version is not deleted: the run now names it and ends red. Before, it ended green. Known
   limit, what to do: [Uninstall](docs/install-a-project.md#uninstall)
