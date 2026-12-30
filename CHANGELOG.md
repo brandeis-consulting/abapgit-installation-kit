@@ -30,7 +30,7 @@ and the run log stay as they are. Tested on the ABAP Platform 2023 developer tri
 * ! Objects deleted on GitHub: the update names them (`REPO_TAKEOVER`) and deletes them only with your go. A table
   that holds data stays. Before, they were not named when nothing else changed, and the run ended green
 * ! Objects you created in a package of the project stay, and the list of the pull no longer names them. Before, a
-  pull with your go deleted them
+  pull with your go deleted them. An uninstall still deletes them
 * ! A package the project gave up keeps its language version, software component and transport layer. Before, a
   Standard ABAP package could become ABAP Cloud, and the request could not be released
 * ! A package text changed by hand no longer needs your go: the kit sets it back to the text of the repository itself
