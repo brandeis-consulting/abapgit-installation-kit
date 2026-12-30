@@ -6215,7 +6215,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `pulls the rest; programs that need the new fields may not work until then. What to do: ` &&
                                  `save the data you need, then pull only these tables in abapGit yourself and confirm the ` &&
                                  `data loss there - or have the field restored on GitHub. Another data element of the same type ` &&
-                                 `is pulled without this warning. Nothing changed by the kit.`
+                                 `is pulled without this warning. A table that is gone on GitHub stays as well while it holds ` &&
+                                 `data: save the data you need and delete the table in SE11 - or delete its rows, then the next ` &&
+                                 `run offers its deletion (REPO_TAKEOVER). Nothing changed by the kit.`
       WHEN 'REPO_I18N'      THEN `Information: the repository was pulled at this GitHub state, but these translation files still ` &&
                                  `differ - abapGit does not import translations of every object type on every release. The texts ` &&
                                  `stay as they were: the original language, or an older translation. Programs are not affected. ` &&
@@ -12461,17 +12463,12 @@ CLASS lcl_kit IMPLEMENTATION.
     IF lv_error IS INITIAL.
       repo_syntax( ls_repo-package ).
     ENDIF.
-    " a complete pull only (no error, no package without recording). Tables left out for data loss have
-    " their own row (REPO_DATALOSS) and do not count as differing files:
+    " a complete pull only (no error, no package without recording). Tables left out for data loss, also
+    " those gone on GitHub, have their own row (REPO_DATALOSS) and do not count as differing files:
     " the same files differing after it are abapGit's serialization (REPO_DIFFSTAYS), not a failed import
     IF lv_error IS INITIAL AND lv_errors = 0 AND lt_rec IS INITIAL.
-      DATA(lv_complete) = abap_true.
-      LOOP AT lt_messages INTO DATA(lv_skip_msg) WHERE table_line CS 'not deleted: table has data'.
-        lv_complete = abap_false.
-        EXIT.
-      ENDLOOP.
       READ TABLE mt_pull_seen ASSIGNING FIELD-SYMBOL(<ls_pulled>) WITH TABLE KEY package = ls_repo-package.
-      IF sy-subrc = 0 AND lv_complete = abap_true.
+      IF sy-subrc = 0.
         <ls_pulled>-pulled = abap_true.
       ENDIF.
     ENDIF.
