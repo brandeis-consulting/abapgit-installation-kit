@@ -6192,7 +6192,8 @@ CLASS lcl_kit IMPLEMENTATION.
       WHEN 'REPO_TAKEOVER'  THEN `Critical: the pull would overwrite the listed objects - changed in this system since the ` &&
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
-                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that misses a file on ` &&
+                                 `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that came with a pull and is ` &&
+                                 `gone on GitHub is deleted, a table with data stays; an object created here stays. An object that misses a file on ` &&
                                  `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. An inactive ` &&
                                  `draft of a listed object is discarded, else it would be activated over the pulled version; until your go the run ` &&
                                  `does not activate it. Check the whole ` &&

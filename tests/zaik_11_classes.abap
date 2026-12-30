@@ -254,6 +254,52 @@ CLASS ltc_descriptor_rules IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
+CLASS ltc_gone_on_github DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  " #289: an object a pull brought and GitHub no longer has, told apart from one created in the system
+  PRIVATE SECTION.
+    METHODS gone IMPORTING it_files TYPE zcl_aik_abapgit=>tt_file_state RETURNING VALUE(r) TYPE abap_bool.
+    METHODS pulled_and_gone FOR TESTING.
+    METHODS created_here FOR TESTING.
+    METHODS one_file_gone FOR TESTING.
+    METHODS moved FOR TESTING.
+    METHODS deleted_on_github FOR TESTING.
+    METHODS nothing_to_judge FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_gone_on_github IMPLEMENTATION.
+  METHOD gone.
+    r = zcl_aik_abapgit=>gone_on_github( it_files = it_files
+                                         it_known = VALUE #( ( `/src/zold.prog.abap` ) ( `/src/zold.prog.xml` ) ) ).
+  ENDMETHOD.
+
+  METHOD pulled_and_gone.
+    cl_abap_unit_assert=>assert_true( gone( VALUE #( lstate = 'A' ( file = `/src/zold.prog.abap` ) ( file = `/src/zold.prog.xml` ) ) ) ).
+    " a file added here later (a translation) does not make it an object of its own
+    cl_abap_unit_assert=>assert_true( gone( VALUE #( lstate = 'A' ( file = `/src/zold.prog.xml` ) ( file = `/src/zold.prog.i18n.de.po` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD created_here.
+    cl_abap_unit_assert=>assert_false( gone( VALUE #( lstate = 'A' ( file = `/src/zown.prog.abap` ) ( file = `/src/zown.prog.xml` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD one_file_gone.
+    cl_abap_unit_assert=>assert_false( gone( VALUE #( ( file = `/src/zold.prog.abap` lstate = 'A' ) ( file = `/src/zold.prog.xml` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( gone( VALUE #( ( file = `/src/zold.prog.xml` lstate = 'A' ) ( file = `/src/zold.prog.abap` rstate = 'M' ) ) ) ).
+  ENDMETHOD.
+
+  METHOD moved.
+    cl_abap_unit_assert=>assert_false( gone( VALUE #( ( file = `/src/zold.prog.xml` lstate = 'A' moved = abap_true ) ) ) ).
+  ENDMETHOD.
+
+  METHOD deleted_on_github.
+    cl_abap_unit_assert=>assert_true( gone( VALUE #( ( file = `/src/zown.prog.xml` rstate = 'D' ) ) ) ).
+  ENDMETHOD.
+
+  METHOD nothing_to_judge.
+    cl_abap_unit_assert=>assert_false( gone( VALUE #( ) ) ).
+  ENDMETHOD.
+ENDCLASS.
+
 CLASS ltc_classrun_out DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   " what an initialization class writes becomes one line of text
   PRIVATE SECTION.

@@ -43,6 +43,12 @@ CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! @parameter it_own | "hash file" as the last pull left them
     CLASS-METHODS unchanged_since_pull IMPORTING it_files TYPE tt_file_state it_own TYPE string_table
                                        RETURNING VALUE(r) TYPE abap_bool.
+    "! The object came with a pull and is gone on GitHub: nothing of it is in the repository any more, and abapGit
+    "! knows at least one of its files from a pull. An object someone created here looks the same without that
+    "! @parameter it_files | all files of one object
+    "! @parameter it_known | files abapGit keeps a checksum of
+    CLASS-METHODS gone_on_github IMPORTING it_files TYPE tt_file_state it_known TYPE string_table
+                                 RETURNING VALUE(r) TYPE abap_bool.
     "! Users with an inactive draft of the object, empty = none
     "! @parameter it_drafts | "TYPE NAME users"
     CLASS-METHODS draft_users IMPORTING i_type TYPE csequence i_name TYPE csequence it_drafts TYPE string_table
@@ -224,6 +230,8 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lx_error   TYPE REF TO zcx_abapgit_exception.` )
       ( `  DATA lv_file    TYPE string.` )
       ( `  DATA lv_known   TYPE devclass.` )
+      ( `  DATA lt_gone    TYPE string_table.` )
+      ( `  DATA lv_object  TYPE string.` )
       ( `  DATA li_log      TYPE REF TO zif_abapgit_log.` )
       ( `  DATA lt_messages TYPE zif_abapgit_log=>ty_log_outs.` )
       ( `  DATA ls_message  TYPE zif_abapgit_log=>ty_log_out.` )
@@ -268,6 +276,17 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          APPEND lv_file TO ct_files.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
+      " objects gone on GitHub: abapGit reports their files like those of an object created here (LSTATE A)
+      ( `      PERFORM gone_objects USING li_repo CHANGING lt_gone.` )
+      ( `      LOOP AT lt_results INTO ls_result WHERE rstate IS INITIAL AND lstate = 'A' AND obj_type <> 'DEVC'.` )
+      ( `        CONCATENATE ls_result-obj_type ls_result-obj_name INTO lv_object SEPARATED BY space.` )
+      ( `        READ TABLE lt_gone TRANSPORTING NO FIELDS WITH KEY table_line = lv_object.` )
+      ( `        IF sy-subrc = 0.` )
+      ( `          cv_count = cv_count + 1.` )
+      ( `          CONCATENATE ls_result-path ls_result-filename INTO lv_file.` )
+      ( `          APPEND lv_file TO ct_files.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
       " sources only the system changed: no pull brings them back, and after a pull they are the sign
       " that an old source stayed active. Other files differ by serialization too often
       ( `      LOOP AT lt_results INTO ls_result WHERE rstate IS INITIAL AND lstate = 'M'.` )
@@ -280,6 +299,49 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
       ( `      cv_error = lx_error->get_text( ).` )
       ( `  ENDTRY.` )
+      ( `ENDFORM.` )
+      " objects a pull brought that are gone on GitHub, lines "TYPE NAME"
+      ( `FORM gone_objects USING ii_repo TYPE REF TO zif_abapgit_repo CHANGING ct_gone TYPE string_table RAISING zcx_abapgit_exception.` )
+      ( `  DATA lt_results TYPE zif_abapgit_definitions=>ty_results_tt.` )
+      ( `  DATA ls_result  TYPE zif_abapgit_definitions=>ty_result.` )
+      ( `  DATA lt_sums    TYPE zif_abapgit_git_definitions=>ty_file_signatures_tt.` )
+      ( `  DATA ls_sum     LIKE LINE OF lt_sums.` )
+      ( `  DATA lt_known   TYPE string_table.` )
+      ( `  DATA lt_objects TYPE string_table.` )
+      ( `  DATA lv_object  TYPE string.` )
+      ( `  DATA lv_file    TYPE string.` )
+      ( `  DATA lt_files   TYPE zcl_aik_abapgit=>tt_file_state.` )
+      ( `  DATA ls_file    TYPE zcl_aik_abapgit=>ty_file_state.` )
+      ( `  CLEAR ct_gone.` )
+      ( `  lt_results = zcl_abapgit_repo_status=>calculate( ii_repo ).` )
+      ( `  LOOP AT lt_results INTO ls_result WHERE obj_type IS NOT INITIAL AND obj_type <> 'DEVC' AND ( ( lstate = 'A' AND rstate IS INITIAL ) OR rstate = 'D' ).` )
+      ( `    CONCATENATE ls_result-obj_type ls_result-obj_name INTO lv_object SEPARATED BY space.` )
+      ( `    APPEND lv_object TO lt_objects.` )
+      ( `  ENDLOOP.` )
+      ( `  IF lt_objects IS INITIAL.` )
+      ( `    RETURN.` )
+      ( `  ENDIF.` )
+      ( `  SORT lt_objects.` )
+      ( `  DELETE ADJACENT DUPLICATES FROM lt_objects.` )
+      ( `  lt_sums = ii_repo->checksums( )->get_checksums_per_file( ).` )
+      ( `  LOOP AT lt_sums INTO ls_sum.` )
+      ( `    CONCATENATE ls_sum-path ls_sum-filename INTO lv_file.` )
+      ( `    APPEND lv_file TO lt_known.` )
+      ( `  ENDLOOP.` )
+      ( `  LOOP AT lt_objects INTO lv_object.` )
+      ( `    CLEAR lt_files.` )
+      ( `    LOOP AT lt_results INTO ls_result WHERE obj_type = lv_object(4) AND obj_name = lv_object+5.` )
+      ( `      CLEAR ls_file.` )
+      ( `      CONCATENATE ls_result-path ls_result-filename INTO ls_file-file.` )
+      ( `      ls_file-lstate = ls_result-lstate.` )
+      ( `      ls_file-rstate = ls_result-rstate.` )
+      ( `      ls_file-moved  = ls_result-packmove.` )
+      ( `      APPEND ls_file TO lt_files.` )
+      ( `    ENDLOOP.` )
+      ( `    IF zcl_aik_abapgit=>gone_on_github( it_files = lt_files it_known = lt_known ) = abap_true.` )
+      ( `      APPEND lv_object TO ct_gone.` )
+      ( `    ENDIF.` )
+      ( `  ENDLOOP.` )
       ( `ENDFORM.` )
       " parent of a subpackage from the remote folders (folder logic FULL: folder = package name,
       " the start folder /src/ = the repository package)
@@ -606,6 +668,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_listed   TYPE abap_bool.` )
       ( `  DATA lt_kept     TYPE string_table.` )
       ( `  DATA lt_items    TYPE string_table.` )
+      ( `  DATA lt_gone     TYPE string_table.` )
       ( `  DATA lv_users    TYPE string.` )
       ( `  DATA lt_before   TYPE zif_abapgit_definitions=>ty_results_tt.` )
       ( `  DATA lt_import   TYPE zif_abapgit_definitions=>ty_results_tt.` )
@@ -644,6 +707,17 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        IF sy-subrc = 0.` )
       ( `          <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
       ( `          DELETE ls_checks-warning_package WHERE obj_type = 'DEVC' AND obj_name = <ls_item>-obj_name.` )
+      ( `        ENDIF.` )
+      ( `      ENDLOOP.` )
+      " abapGit would delete every object the repository does not have, also one created here: only what a
+      " pull brought goes, the rest stays without a question
+      ( `      PERFORM gone_objects USING li_repo CHANGING lt_gone.` )
+      ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action = zif_abapgit_objects=>c_deserialize_action-delete AND decision <> zif_abapgit_definitions=>c_no.` )
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_gone TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF sy-subrc <> 0.` )
+      ( `          <ls_item>-decision = zif_abapgit_definitions=>c_no.` )
+      ( `          DELETE ls_checks-delete_tabl_with_data WHERE obj_type = <ls_item>-obj_type AND obj_name = <ls_item>-obj_name.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
       " a table whose change can lose data stays out, abapGit's own list or not (REPO_DATALOSS)
@@ -921,6 +995,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA lv_line   TYPE string.` )
       ( `  DATA lv_known  TYPE devclass.` )
       ( `  DATA lt_kept   TYPE string_table.` )
+      ( `  DATA lt_gone   TYPE string_table.` )
       ( `  FIELD-SYMBOLS <ls_item> TYPE zif_abapgit_definitions=>ty_overwrite.` )
       ( `  DATA lv_users  TYPE string.` )
       ( `  CLEAR: ct_items, ct_kept.` )
@@ -932,6 +1007,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      li_pull = zcl_abapgit_repo_factory=>get_repo_pull( li_repo ).` )
       ( `      ls_checks = li_pull->checks( ).` )
       ( `      PERFORM kept_objects USING li_repo it_own CHANGING lt_kept.` )
+      ( `      PERFORM gone_objects USING li_repo CHANGING lt_gone.` )
       " new objects (add) and plain updates of unchanged objects (update) replace nothing
       ( `      LOOP AT ls_checks-overwrite ASSIGNING <ls_item> WHERE action <> zif_abapgit_objects=>c_deserialize_action-add AND action <> zif_abapgit_objects=>c_deserialize_action-update.` )
       " a package gone on GitHub is not deleted by the pull (repo_pull, PKG_OBSOLETE)
@@ -946,6 +1022,12 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `            CONTINUE.` )
       ( `          ENDIF.` )
       ( `        ENDIF.` )
+      " created here, never pulled: it stays (repo_pull)
+      ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
+      ( `        READ TABLE lt_gone TRANSPORTING NO FIELDS WITH KEY table_line = lv_line.` )
+      ( `        IF sy-subrc <> 0 AND <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete.` )
+      ( `          CONTINUE.` )
+      ( `        ENDIF.` )
       " as the last own pull left it: no change of anybody, named but no go needed - unless there is a draft
       ( `        lv_users = zcl_aik_abapgit=>draft_users( i_type = <ls_item>-obj_type i_name = <ls_item>-obj_name it_drafts = it_drafts ).` )
       ( `        CONCATENATE <ls_item>-obj_type <ls_item>-obj_name INTO lv_line SEPARATED BY space.` )
@@ -956,7 +1038,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `        ENDIF.` )
       ( `        IF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete.` )
           " the action first: the kit sorts by it, deletions on top
-      ( `          CONCATENATE 'delete' <ls_item>-obj_type <ls_item>-obj_name '- not in the repository' INTO lv_line SEPARATED BY space.` )
+      ( `          CONCATENATE 'delete' <ls_item>-obj_type <ls_item>-obj_name '- gone on GitHub' INTO lv_line SEPARATED BY space.` )
       ( `        ELSEIF <ls_item>-action = zif_abapgit_objects=>c_deserialize_action-delete_add.` )
       ( `          CONCATENATE 'overwrite' <ls_item>-obj_type <ls_item>-obj_name '- a file of it is missing on GitHub: updated in place, not deleted' INTO lv_line SEPARATED BY space.` )
       ( `        ELSE.` )
@@ -1430,6 +1512,24 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
     r = abap_true.
+  ENDMETHOD.
+
+
+  METHOD gone_on_github.
+    LOOP AT it_files INTO DATA(ls_file).
+      IF ls_file-rstate = 'D'.
+        r = abap_true.
+        CONTINUE.
+      ENDIF.
+      " a file GitHub has as well (or one that only moved): the object is still in the repository
+      IF ls_file-lstate <> 'A' OR ls_file-rstate IS NOT INITIAL OR ls_file-moved = abap_true.
+        r = abap_false.
+        RETURN.
+      ENDIF.
+      IF line_exists( it_known[ table_line = ls_file-file ] ).
+        r = abap_true.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 
