@@ -74,10 +74,9 @@ installs, uninstalls or reinstalls a project as a background job for sandbox che
 
 ## Limitations
 
-- Version 0.4.0 Beta is tested on the ABAP Platform 2023 developer trial (`SAP_BASIS` 7.58, on-premise). On the 2025
-  trial (`SAP_BASIS` 8.16) only earlier versions were tested. So packages
-  for 2025 only (`stacks`) were not installed with this version yet. Other releases, SAP S/4HANA and private cloud
-  systems are not tested.
+- Version 0.5.0 Beta is tested on the ABAP Platform 2023 developer trial (`SAP_BASIS` 7.58, on-premise). On SAP S/4HANA
+  2025 (`SAP_BASIS` 8.16, on-premise) only version 0.4.0 was tested: installation, update and uninstall, also with packages
+  for 2025 only (`stacks`), but no roles and business catalogs. Other releases and private cloud systems are not tested.
 - Beta: the screen, the descriptor format and the run log may still change; the [CHANGELOG](CHANGELOG.md) marks
   what you must act on with `[BREAKING]`.
 - The kit installs from branch `main` unless the descriptor or

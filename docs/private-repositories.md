@@ -72,7 +72,7 @@ Whoever may use the destination can act with the token. So:
 row and no open `GIT_EXIT` row.
 
 **Projects that reference other projects**
-([`references`](make-your-project-installable.md#use-another-project-references)), limits of kit 0.4:
+([`references`](make-your-project-installable.md#use-another-project-references)), limits:
 
 - **A project with private repositories references another one:** the kit uses the same destination for both. If the
   other project is private too, the token needs read access to its repositories; otherwise its run stops with
@@ -93,6 +93,8 @@ row and no open `GIT_EXIT` row.
   public repositories; abapGit's own screens are not affected. To remove the exit, delete the class in SE24.
 - **The kit does not clear the memory ID:** a program that calls it with `SUBMIT ... AND RETURN` and `P_GITDST` keeps
   the routing for its own later abapGit calls to these repositories in the same session.
-- **A system has only one such exit.** The kit never changes an exit you wrote yourself, and kit 0.4 cannot install
-  private repositories next to it: every run with `P_GITDST` stops with the warning `GIT_EXIT`, also after you
-  added the `IMPORT` it names. The exit of kit 0.1 stops the run as well: delete it in SE24 and do step 3 again.
+- **A system has only one such exit.** The kit never changes an exit you wrote yourself. To install private repositories
+  with it, its method `CREATE_HTTP_CLIENT` must read the destination and the repositories of the run from the ABAP
+  memory; F1 on the destination field shows the `IMPORT` statement. Every run with a destination then shows the
+  warning `GIT_EXIT`. If the exit does not use the destination, the run ends red (`NO_DESCRIPTOR`).
+- **The exit of kit 0.1** stops the run: delete it in SE24 and do step 3 again.

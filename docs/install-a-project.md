@@ -88,6 +88,9 @@ in **Installed projects** with state `up to date`. At level **My user** its laun
 one on GitHub. Double click a project: the screen gets the settings of its last installation. Then test run and real
 run as above. A click on **Last real run** opens that run's result.
 
+**Objects deleted on GitHub:** the update names them (`REPO_TAKEOVER`, critical) and deletes them only with your go. A
+table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them.
+
 **SU24 values:** an update adds missing objects and values and does not change or remove yours. A value you deleted on
 purpose is added again. The row `SU24_DIFFERS` names other differences; a click opens SU24.
 
@@ -120,8 +123,9 @@ changes. The role is in the **Customizing request for roles**.
 
 **Critical steps** run only with your go – **Run all steps**, or a click in their row:
 
-- a pull that overwrites objects changed in your system, deletes objects the repository does not contain, discards
-  inactive versions (also of other users), or takes same-named objects from other packages (`REPO_TAKEOVER`)
+- a pull that overwrites objects changed in your system, deletes objects that came with a pull and are gone on
+  GitHub, discards inactive versions (also of other users), or takes same-named objects from other packages
+  (`REPO_TAKEOVER`)
 - a branch switch (`REPO_BRANCH`), a referenced project with all its steps (`REF_PROJECT`)
 - a package move (`PKG_REPARENT`), the deletion of an empty package (`PKG_OBSOLETE`)
 - a direct change of SAP tables where SAP has no API
@@ -162,6 +166,7 @@ done. For the launchpad caches it is a warning.
 | Another run is active (`KIT_RUNNING`) | One run per system: start again when it has ended. A lock left by a cancelled job: check the job in SM37, then delete the lock in SM12 (table `RSTABLE`) |
 | Objects locked in another request | Your request: enter it in **Record changes in request**, or release it. Somebody else's: ask the owner |
 | Missing authorization (`NO_AUTH_DEV`, `NO_AUTH`) | See [authorizations](#authorizations-of-the-installing-user) |
+| The connection to GitHub failed | Run again. If the message stays: check the network, the proxy and the [certificate](abapgit-developer-version.md) |
 | Not complete (`NOT_FINISHED`) | The row says why. Fix it and run again |
 | Root package missing (`ROOT_MISSING`), with another language version (`ROOT_LANG`), or local together with a request (`ROOT_LOCAL`) | Create or choose a fitting root package |
 | Root package is a package of the project or lies below one (`ROOT_IN_DESC`; also stops an uninstall) | Enter the package above the project's packages. For an installed project you can leave the field empty: the kit finds the root |
@@ -212,6 +217,9 @@ What stays, and what you decide:
 - **Authorization objects** that a role or other SU24 values still use stay with their package (`UNINST_AUTH`). Remove
   the usage and uninstall again.
 - **A repository whose code a running job uses** waits (`UNINST_JOB_RUN`): run again when the job has ended.
+- **Inactive versions of other users:** the test run names them (`UNINST_INACT`). Ask these users to activate or delete them
+  before the real run. An object that was never active can stay: the run then ends red and names it. Delete it in ADT and run
+  the uninstall again.
 
 **Usages outside the project:** the kit stops before any change when it finds one (`UNINST_USED`). It reads CDS views
 named `Z*` or `Y*` and SAP's where-used index of ABAP types. It does not find dynamic calls, uses in function
@@ -288,6 +296,9 @@ SELECT SINGLE verdict, summary FROM zaik_run WHERE run_id = @lv_run_id INTO @DAT
   step of that category. A single row can only be run by a click on the screen.
 - **As a background job:** parameters without a screen field below (`S_REPO`, `S_GO`, `P_BRANCH`, `P_NODISP`, …)
   are in no variant. Use `SUBMIT ... VIA JOB`, or schedule a small program with the `SUBMIT`.
+- **An uninstall as a job** needs the names in `S_REPO`, or `*` for all: the check boxes of the screen or a variant do not
+  count in a job. Without names it stops before any change (`REPO_UNNAMED`). Only with `P_NODISP` = `abap_true` an empty
+  `S_REPO` means **all repositories, with the data in their tables**.
 - The installed projects and the settings of their last installation:
   `ZCL_AIK_RUN_LOG=>INSTALLED_PROJECTS( )`.
 

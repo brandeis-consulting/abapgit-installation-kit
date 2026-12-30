@@ -64,6 +64,9 @@ run only with the user's **go**: **Run all steps**, or a click in the row
   if the root's component allows ABAP Cloud only), or from `templates`.
 - **Empty packages nothing asks for any more** (e.g. of an earlier name) are offered for deletion (`PKG_OBSOLETE`,
   critical).
+- **You take a package or an object out of your project:** delete it on GitHub, for a package also its entry in
+  `packages`. Your users' next update names the objects (`REPO_TAKEOVER`) and deletes them with the user's go; a table that
+  holds data stays. Say so in your release notes. A package that still holds an object stays as it is.
 - **Older descriptors:** the key `rootPackage` is ignored (`DESC_ROOT`); write `ROOT` where a `parent` names it.
 
 ### Packages for Fiori and authorization content
