@@ -89,7 +89,8 @@ one on GitHub. Double click a project: the screen gets the settings of its last 
 run as above. A click on **Last real run** opens that run's result.
 
 **Objects deleted on GitHub:** the update names them (`REPO_TAKEOVER`, critical) and deletes them only with your go. A
-table that holds data stays. Objects you created in the project's packages stay, too – but an uninstall deletes them.
+table that holds data stays; the run is then yellow, and the row `REPO_DATALOSS` says what to do. Objects you created
+in the project's packages stay, too – but an uninstall deletes them.
 Known limit: the kit knows only objects that a pull created or changed. An object that was already in the system and
 identical when abapGit registered the repository is not named and stays.
 
