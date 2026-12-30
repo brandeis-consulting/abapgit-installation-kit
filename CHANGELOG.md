@@ -2,44 +2,15 @@
 
 Legend: `+` added, `*` changed, `!` fixed, `-` removed, `[BREAKING]` you must act.
 
-## v0.5.0 (Beta) – 2026-12-30
+## v0.5.0 (Beta) – 2026-12-31
 
-Bug fixes. Some runs that ended green before now end yellow or red and say why.
-
-**Install and update**
-
-* ! Objects deleted on GitHub: the update names them (`REPO_TAKEOVER`) and deletes them only with your go. A table
-  that holds data stays. Before, they were not named when nothing else changed, and the run ended green
-* ! Objects you created in a package of the project stay, and the list of the pull no longer names them. Before, a
-  pull with your go deleted them. An uninstall still deletes them
-* ! A package the project gave up keeps its language version, software component and transport layer. Before, a
-  Standard ABAP package could become ABAP Cloud, and the request could not be released
-* ! A package text changed by hand no longer needs your go: the kit sets it back to the text of the repository itself
-  (`PKG_TEXT`)
-* ! A project installed again with the still open request of its uninstall: the SU22 values of its services get their
-  entry in the object directory. Before, it was missing
-* ! A test run with a request that does not exist still compares the repositories with GitHub and names a waiting
-  update. Before, it said "all fine"
-* ! A connection to GitHub that breaks is named as such. Before, the run asked for a login
-* ! Private repositories: a run with a destination no longer stops at an abapGit user exit of your own, if the exit
-  reads the destination, see
-  [Private repositories](docs/private-repositories.md#what-the-kit-does-with-the-destination)
-* + With ABAP Fiori Deployer 0.4, which **Update kit** installs as well, a hint names an app that is not created
-  because its BSP application is not in the system (`LP_APP_WAITING`).
-  [What else changed there](https://github.com/brandeis-consulting/abap-fiori-deployer/blob/main/CHANGELOG.md)
-
-**Uninstall**
-
-* ! An uninstall job without repository names in `S_REPO` and without `P_NODISP` stops (`REPO_UNNAMED`). Before, it
-  removed the whole project with the data in its tables
-* ! Inactive versions of other users: the test run names them before anything is deleted (`UNINST_INACT`). An object
-  that exists only as such a version is not deleted: the run now names it and ends red. Before, it ended green. Known
-  limit, what to do: [Uninstall](docs/install-a-project.md#uninstall)
-* ! With the go `UNINST_USED` the run is yellow, and the result keeps the list of objects outside the project that no
-  longer work
-* ! SU24 values of the project no longer stop the merge of your own open request into the request of the uninstall
-  (`UNINST_COLLECT`)
-* ! No short dump in the clean-up of a left-over source (`DRAFT_NOTADIR`) on releases that lack one of SAP's tables
+* Some runs that ended green before now end yellow or red and say why.
+* An uninstall job without repository names (`S_REPO`) and without `P_NODISP` stops instead of removing the whole
+  project with its data.
+* An update names the objects deleted on GitHub and deletes them only with your go; a table that holds data stays.
+* A pull no longer deletes objects you created in a package of the project; an uninstall still does.
+* Errors with private repositories, package attributes, and SU22 and SU24 values are fixed.
+* With ABAP Fiori Deployer 0.4, a hint names an app that is not created because its BSP application is missing.
 
 ## v0.4.0 (Beta) – 2026-12-29
 
