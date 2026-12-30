@@ -16,6 +16,8 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
     TYPES tt_e071 TYPE STANDARD TABLE OF e071 WITH EMPTY KEY.
     CLASS-DATA go_db TYPE REF TO if_osql_test_environment.
     CLASS-DATA gt_doubles TYPE tt_tabname.
+    "! keeps the field lists read in CLASS_SETUP: a type nobody refers to loses them
+    CLASS-DATA gt_types TYPE STANDARD TABLE OF REF TO cl_abap_structdescr WITH EMPTY KEY.
     DATA mo_git TYPE REF TO ltd_git.
     DATA mo_out TYPE REF TO ltd_outside.
     DATA mo TYPE REF TO lcl_kit.
@@ -73,6 +75,7 @@ CLASS ltc_db IMPLEMENTATION.
       IF sy-subrc <> 0.
         cl_abap_unit_assert=>abort( |{ lv_name } has no field list| ).
       ENDIF.
+      APPEND lo_table TO gt_types.
     ENDLOOP.
     go_db = cl_osql_test_environment=>create( VALUE #( FOR lv_double IN gt_doubles ( CONV #( lv_double ) ) ) ).
     ltd_tables=>go_db = go_db.

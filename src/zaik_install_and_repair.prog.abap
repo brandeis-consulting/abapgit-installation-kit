@@ -1648,7 +1648,10 @@ CLASS lcl_kit DEFINITION FINAL.
                                        i_project  TYPE i
                                        i_others   TYPE abap_bool DEFAULT abap_false
                              RETURNING VALUE(r) TYPE abap_bool.
-    "! Error of a call to GitHub; a certificate the system does not trust names the way out first
+    "! The call did not reach GitHub or broke off: abapGit's text for a failed communication carries SAP's error code,
+    "! e.g. "HTTP error 401 occurred: ... broken". An answer of GitHub reads "... (HTTP 401)"
+    CLASS-METHODS connection_failed IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Error of a call to GitHub; a certificate the system does not trust and a failed connection name the way out first
     CLASS-METHODS github_error IMPORTING i_error TYPE csequence RETURNING VALUE(r) TYPE string.
     "! First error of the dictionary logs abapGit wrote since then (DDPRH/DDPRS), with the object and the log name;
     "! empty = none. "Activation cancelled. Check the inactive objects." names neither, and no worklist shows them
@@ -1992,7 +1995,7 @@ CLASS lcl_kit DEFINITION FINAL.
                c_follow  TYPE string VALUE `Follow-up`,
                c_tool    TYPE string VALUE `Tool`,
                " version of the kit (CHANGELOG.md, Git tag vX.Y.Z), shown in the result list
-               c_version TYPE string VALUE `0.4.0`,
+               c_version TYPE string VALUE `0.5.0`,
                c_stage   TYPE string VALUE `Beta`,      " shown after the version, empty for a final release
                c_memory  TYPE c LENGTH 30 VALUE 'ZAIK_INSTALL_AND_REPAIR',
                c_restart_memory TYPE c LENGTH 30 VALUE 'ZAIK_KIT_RESTART',   " Update kit -> new report
@@ -14095,7 +14098,16 @@ CLASS lcl_kit IMPLEMENTATION.
     r = COND #( WHEN i_error CS `CERT_UNTRUSTED`
                   THEN |the system does not trust GitHub's certificate - STRUST, SSL client (Anonymous): import | &&
                        |ISRG Root X1. { i_error }|
+                WHEN connection_failed( i_error ) = abap_true
+                  THEN |the connection to GitHub failed - start the run again; if it stays: check network and proxy. | &&
+                       replace( val = i_error with = `` occ = 0
+                                sub = ` (private repository: SM59 destination with a GitHub token in P_GITDST)` )
                 ELSE i_error ).
+  ENDMETHOD.
+
+
+  METHOD connection_failed.
+    r = xsdbool( matches( val = i_error pcre = `(?s-x).*HTTP error \d+ occurred.*` ) ).
   ENDMETHOD.
 
 
@@ -14149,7 +14161,8 @@ CLASS lcl_kit IMPLEMENTATION.
 
   METHOD no_descriptor_text.
     " an untrusted certificate says nothing about a private repository: a destination does not help
-    r = COND #( WHEN i_error CS `CERT_UNTRUSTED` THEN github_error( i_error )
+    " nor does a connection that broke off
+    r = COND #( WHEN i_error CS `CERT_UNTRUSTED` OR connection_failed( i_error ) = abap_true THEN github_error( i_error )
                 WHEN i_ask = abap_true
                   THEN |Private repository? Enter the SM59 destination (P_GITDST, F1) - { i_error }|
                 ELSE i_error ).
@@ -14185,6 +14198,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD login_error.
+    CHECK connection_failed( i_error ) = abap_false.
     r = xsdbool( matches( val = to_lower( i_error ) pcre = `(?s).*(\b40[134]\b|unauthori[sz]ed|credential|password).*` ) ).
   ENDMETHOD.
 
@@ -19368,6 +19382,8 @@ ENDCLASS.
 CLASS ltc_rows DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
     METHODS login_error_found FOR TESTING.
+    METHODS broken_connection_is_no_login FOR TESTING.
+    METHODS broken_descriptor_read FOR TESTING.
     METHODS untrusted_names_the_root FOR TESTING.
     METHODS other_error_stays_as_it_is FOR TESTING.
     METHODS untrusted_is_not_private FOR TESTING.
@@ -19625,6 +19641,25 @@ CLASS ltc_rows IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `HTTP 401` ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `Unauthorized access to resource. Check your credentials` ) ).
     cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( |first line\n(HTTP 404)| ) ).
+  ENDMETHOD.
+
+  METHOD broken_connection_is_no_login.
+    " #293: 401 is SAP's error code here, GitHub gave no answer
+    DATA(lv_error) = `HTTP error 401 occurred: Client connection to https://github.com:443 (over HTTP/2) broken`.
+    cl_abap_unit_assert=>assert_false( lcl_kit=>login_error( lv_error ) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lcl_kit=>github_error( lv_error )
+                                         exp = `the connection to GitHub failed - start the run again*HTTP error 401 occurred*broken` ).
+    " the answer of GitHub to a wrong token stays a login problem
+    cl_abap_unit_assert=>assert_true( lcl_kit=>login_error( `Unauthorized access to resource (HTTP 401). Check your credentials` ) ).
+  ENDMETHOD.
+
+  METHOD broken_descriptor_read.
+    " #293: a private repository with a valid destination; the read without login adds its own hint
+    DATA(lv_text) = lcl_kit=>no_descriptor_text( i_ask = abap_true
+      i_error = `Installation descriptor via abapGit not read: HTTP error 401 occurred: connection broken / via HTTPS: ` &&
+                `descriptor not found: HTTP 404 (private repository: SM59 destination with a GitHub token in P_GITDST)` ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_text exp = `the connection to GitHub failed*connection broken*HTTP 404` ).
+    cl_abap_unit_assert=>assert_char_np( act = lv_text exp = `*private repository*` ).
   ENDMETHOD.
 
   METHOD other_error_is_no_login.
