@@ -30,8 +30,8 @@ Bug fixes. Some runs that ended green before now end yellow or red and say why.
 
 **Uninstall**
 
-* ! An uninstall job without repository names in `S_REPO` stops (`REPO_UNNAMED`). Before, it removed the whole
-  project with the data in its tables
+* ! An uninstall job without repository names in `S_REPO` and without `P_NODISP` stops (`REPO_UNNAMED`). Before, it
+  removed the whole project with the data in its tables
 * ! Inactive versions of other users: the test run names them before anything is deleted (`UNINST_INACT`). An object
   that exists only as such a version is not deleted: the run now names it and ends red. Before, it ended green. Known
   limit, what to do: [Uninstall](docs/install-a-project.md#uninstall)
