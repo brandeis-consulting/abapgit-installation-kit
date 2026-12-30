@@ -383,6 +383,8 @@
 *& P_TRKORR):
 *&  LP_CATALOG    technical launchpad catalog (UIAC) missing
 *&  LP_APP        launchpad app descriptor item (UIAD) missing
+*&  LP_APP_WAITING the BSP application of an app is not in the system:
+*&                app not created (hint)
 *&  LP_APP_HIDDEN level Developer: apps the existing business catalog or
 *&                role does not show yet (hint: level Basis adds them)
 *&  ROLE_NEXT     level Developer and no role yet: what comes next (hint)
@@ -2395,6 +2397,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS load_pinned RETURNING VALUE(r) TYPE abap_bool.
     " the project's object names from the file lists of the registered repositories (S_PREF)
     METHODS derive_object_names IMPORTING i_keys_only TYPE abap_bool DEFAULT abap_false.
+    "! Test run: the BSP application of the app (semantic object-action) can come with a pull this run announces
+    METHODS app_comes_with_pull IMPORTING i_app TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     "! the object is in the file list of a registered repository
     METHODS repo_delivers IMPORTING i_object TYPE csequence i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     " type and name ("SUSH ZNAME") of every object the registered repositories deliver, sorted
@@ -6325,6 +6329,10 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `version of an updated app. The cleanup is system-wide (all ` &&
                                  `models of all services; the hub rebuilds them on the next call, the first calls are slower). No objects ` &&
                                  `change, nothing to transport; in follow-on systems do the same after the import.`
+      WHEN 'LP_APP_WAITING' THEN `Hint only: the BSP application of the app is not in the system, so there is nothing the ` &&
+                                 `tile could start, and the app is not created. Either the installation descriptor names ` &&
+                                 `another BSP application than the repository delivers (key bsp of the app), or the UI5 ` &&
+                                 `application comes from elsewhere: deploy it, the next run creates the app.`
       WHEN 'LP_APP_HIDDEN'  THEN `Hint only: the app is or will be in the technical catalog, but users see a tile only through the ` &&
                                  `business catalog and the role. Level Developer changes neither. Run again with level Basis ` &&
                                  `(P_LPBAS): BCAT_UPDATE and ROLE_UPDATE add what is missing. Without the authorization for ` &&
@@ -7305,6 +7313,9 @@ CLASS lcl_kit IMPLEMENTATION.
         add( i_kind = c_install i_category = 'CONTENT_ERROR' i_object = ls_row-object i_name = ls_row-obj_name
              i_info = ls_row-info ).
         CONTINUE.
+      ENDIF.
+      IF ls_row-category = 'LP_APP_WAITING'.
+        CHECK app_comes_with_pull( ls_row-obj_name ) = abap_false.
       ENDIF.
       add( i_kind     = COND #( WHEN ls_row-follow = abap_true THEN c_follow ELSE c_install )
            i_category = ls_row-category
@@ -9736,6 +9747,28 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     READ TABLE mt_repo_keys TRANSPORTING NO FIELDS WITH KEY table_line = |{ i_object } { i_name }| BINARY SEARCH.
     r = xsdbool( sy-subrc = 0 ).
+  ENDMETHOD.
+
+
+  METHOD app_comes_with_pull.
+    " a real run looks at the content after its pulls, so only a test run can be too early
+    CHECK p_test = abap_true.
+    LOOP AT mt_issues INTO DATA(ls_pull)
+         WHERE category = 'REPO_MISSING' OR category = 'REPO_BRANCH' OR category = 'REPO_WAITING'
+            OR category = 'REPO_PULL' OR category = 'REPO_TAKEOVER'.
+      IF ls_pull-category <> 'REPO_PULL' AND ls_pull-category <> 'REPO_TAKEOVER'.
+        r = abap_true.    " what this repository will deliver is not known yet
+        RETURN.
+      ENDIF.
+      DATA(lv_pull) = abap_true.
+    ENDLOOP.
+    CHECK lv_pull = abap_true.
+    LOOP AT ms_content-apps INTO DATA(ls_app).
+      " the row holds the name in 40 characters
+      CHECK CONV sobj_name( |{ ls_app-semantic_object }-{ ls_app-action }| ) = CONV sobj_name( i_app ).
+      r = repo_delivers( i_object = 'WAPA' i_name = to_upper( ls_app-bsp ) ).
+      RETURN.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -16158,7 +16191,7 @@ CLASS lcl_kit IMPLEMENTATION.
           WHEN 'APP_AUTH' OR 'FIORI_AUTH' OR 'AUTH_REQUEST' OR 'NO_AUTH' OR 'UNINST_AUTH' OR 'SU24_EMPTY'
             OR 'SU24_MISSING' OR 'SU24_UPDATE' OR 'SU24_DIFFERS' OR 'SU24_WAITING' THEN `Authorizations`
           WHEN 'DEPLOYER' OR 'CONTENT' OR 'CONTENT_ERROR' OR 'FAC_MISSING' OR 'ROLE_UPDATE' OR 'USER_ASSIGN'
-            OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'ROLE_NEXT' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
+            OR 'GW_CACHE' OR 'LP_APP_HIDDEN' OR 'LP_APP_WAITING' OR 'ROLE_NEXT' OR 'NO_ROLE_REQ' OR 'UNINST_LP' OR 'UNINST_LP_REF' OR 'UNINST_ROLE' OR 'UNINST_USER'
             OR 'UNINST_MENU' OR 'SRVB_NO_G4BA' OR 'G4BA_NOHASH' OR 'G4BA_NOPUBL' THEN `Launchpad`
           WHEN 'VERIFY_UNIT' THEN `Unit tests`
           WHEN 'VERIFY_ATC'  THEN `ATC`

@@ -532,6 +532,9 @@ CLASS ltc_result DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS plan_names_the_role FOR TESTING.
     METHODS rows_are_combined FOR TESTING.
     METHODS content_rows FOR TESTING.
+    METHODS waiting_app RETURNING VALUE(r) TYPE abap_bool.
+    METHODS app_without_its_bsp FOR TESTING.
+    METHODS app_comes_with_the_pull FOR TESTING.
     METHODS launchpad_content_left FOR TESTING.
     METHODS sources_are_checked FOR TESTING.
     METHODS root_of_the_installation FOR TESTING.
@@ -634,6 +637,46 @@ CLASS ltc_result IMPLEMENTATION.
     says( i_category = 'BCAT_UPDATE' i_text = `changes (local in client *, no request)` ).
     says( i_category = 'CONTENT_ERROR' i_text = `wrong` ).
     cl_abap_unit_assert=>assert_true( mo->mv_basis_skipped ).
+  ENDMETHOD.
+
+  METHOD waiting_app.
+    " the deployer misses the BSP application of the app: is the hint in the result?
+    mo_out->mt_rows = VALUE #( ( category = 'LP_APP_WAITING' object = 'UIAD' obj_name = 'ZUTObject-display' info = 'BSP application ZUT_BSP not found' follow = abap_true ) ).
+    mo->find_content( ).
+    r = xsdbool( line_exists( mo->mt_issues[ category = 'LP_APP_WAITING' ] ) ).
+    DELETE mo->mt_issues WHERE category <> 'REPO_PULL'.
+  ENDMETHOD.
+
+  METHOD app_without_its_bsp.
+    install_app( ).
+    fill( i_table = 'TRDIR' i_rows = `NAME=ZFAD_APP_DEPLOYER` ).
+    p_test = abap_true.
+    " nothing to pull: a wrong name, or the UI5 application comes from elsewhere
+    cl_abap_unit_assert=>assert_true( waiting_app( ) ).
+    " a pull that does not bring it
+    mo->mv_repo_keys_read = abap_true.
+    mo->mt_repo_keys = VALUE #( ( `WAPA ZUT_OTHER` ) ).
+    mo->mt_issues = VALUE #( ( category = 'REPO_PULL' obj_name = c_core action = 'Pull' ) ).
+    cl_abap_unit_assert=>assert_true( waiting_app( ) ).
+    " a real run looks after its pulls: still missing then
+    mo->mt_repo_keys = VALUE #( ( `WAPA ZUT_BSP` ) ).
+    p_test = abap_false.
+    cl_abap_unit_assert=>assert_true( waiting_app( ) ).
+    text_like( i_text = mo->explain( 'LP_APP_WAITING' ) i_pattern = `Hint only: the BSP application*` ).
+  ENDMETHOD.
+
+  METHOD app_comes_with_the_pull.
+    install_app( ).
+    fill( i_table = 'TRDIR' i_rows = `NAME=ZFAD_APP_DEPLOYER` ).
+    p_test = abap_true.
+    mo->mv_repo_keys_read = abap_true.
+    mo->mt_repo_keys = VALUE #( ( `WAPA ZUT_BSP` ) ).
+    mo->mt_issues = VALUE #( ( category = 'REPO_PULL' obj_name = c_core action = 'Pull' ) ).
+    cl_abap_unit_assert=>assert_false( waiting_app( ) ).
+    " a repository that is not registered yet: nobody knows what it brings
+    CLEAR mo->mt_repo_keys.
+    mo->mt_issues = VALUE #( ( category = 'REPO_MISSING' obj_name = c_demo action = 'Register' ) ).
+    cl_abap_unit_assert=>assert_false( waiting_app( ) ).
   ENDMETHOD.
 
   METHOD launchpad_content_left.
