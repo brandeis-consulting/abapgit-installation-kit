@@ -15,6 +15,7 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
     TYPES tt_e070 TYPE STANDARD TABLE OF e070 WITH EMPTY KEY.
     TYPES tt_e071 TYPE STANDARD TABLE OF e071 WITH EMPTY KEY.
     CLASS-DATA go_db TYPE REF TO if_osql_test_environment.
+    CLASS-DATA gt_doubles TYPE tt_tabname.
     DATA mo_git TYPE REF TO ltd_git.
     DATA mo_out TYPE REF TO ltd_outside.
     DATA mo TYPE REF TO lcl_kit.
@@ -42,6 +43,8 @@ CLASS ltc_db DEFINITION ABSTRACT FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM
   PRIVATE SECTION.
     CLASS-METHODS class_setup.
     CLASS-METHODS class_teardown.
+    "! ends all tests when a table is not replaced: a step would change the real one
+    CLASS-METHODS only_doubles.
     METHODS setup.
 ENDCLASS.
 
@@ -60,7 +63,25 @@ CLASS ltc_db IMPLEMENTATION.
     SELECT tabname FROM dd02l FOR ALL ENTRIES IN @lt_names
       WHERE tabname = @lt_names-table_line AND as4local = 'A'
       INTO TABLE @DATA(lt_there).
-    go_db = cl_osql_test_environment=>create( VALUE #( FOR lv_there IN lt_there ( CONV #( lv_there ) ) ) ).
+    gt_doubles = VALUE #( FOR lv_there IN lt_there ( lv_there-tabname ) ).
+    go_db = cl_osql_test_environment=>create( VALUE #( FOR lv_double IN gt_doubles ( CONV #( lv_double ) ) ) ).
+    only_doubles( ).
+  ENDMETHOD.
+
+  METHOD only_doubles.
+    " a new double is empty; a real table with rows shows them here, before the first test
+    LOOP AT gt_doubles INTO DATA(lv_table).
+      SELECT SINGLE @abap_true FROM (lv_table) INTO @DATA(lv_real).
+      IF sy-subrc = 0.
+        cl_abap_unit_assert=>abort( |{ lv_table } is not replaced by a test double| ).
+      ENDIF.
+    ENDLOOP.
+    " what the kit changes itself has to be in the list
+    LOOP AT VALUE tt_tabname( ( 'TADIR' ) ( 'DD02L' ) ( 'DDDDLSRC' ) ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'OBJSL' ) ) INTO lv_table.
+      IF NOT line_exists( gt_doubles[ table_line = lv_table ] ).
+        cl_abap_unit_assert=>abort( |{ lv_table } has no test double| ).
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD class_teardown.
@@ -70,6 +91,10 @@ CLASS ltc_db IMPLEMENTATION.
 
   METHOD setup.
     go_db->clear_doubles( ).
+    SELECT SINGLE @abap_true FROM t000 INTO @DATA(lv_real).    " never empty in a system
+    IF sy-subrc = 0.
+      cl_abap_unit_assert=>abort( `The tables are not replaced by test doubles` ).
+    ENDIF.
     CLEAR: p_uninst, p_branch, p_role, p_rolds, p_bcat, p_fac, p_facnac, p_tplac, p_tplnac, p_trkorr, p_rltrk, p_url, p_desc,
            p_kitchk, p_kitupd, p_kitonl, p_wl, p_target, s_pref, s_pref[], s_go, s_go[], s_root, s_root[].
     p_test = abap_true.

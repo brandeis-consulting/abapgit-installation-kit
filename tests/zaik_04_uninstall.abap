@@ -1,4 +1,4 @@
-CLASS ltc_uninstall_db DEFINITION INHERITING FROM ltc_db FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
+CLASS ltc_uninstall_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
   " what the uninstall plans, step by step; nothing is deleted: only the plan is tested
   PRIVATE SECTION.
     METHODS setup.

@@ -1,4 +1,4 @@
-CLASS ltc_repos_db DEFINITION INHERITING FROM ltc_db FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
+CLASS ltc_repos_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
   " what the comparison with GitHub plans; abapGit is the double LTD_GIT
   PRIVATE SECTION.
     CONSTANTS c_prog TYPE string VALUE `/src/zut_report.prog.abap`.
@@ -293,7 +293,7 @@ CLASS ltc_repos_db IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
-CLASS ltc_packages_db DEFINITION INHERITING FROM ltc_db FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
+CLASS ltc_packages_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK LEVEL HARMLESS DURATION MEDIUM.
   " packages: what is missing, wrong or left over, and the checks of the root package
   PRIVATE SECTION.
     METHODS with_packages RETURNING VALUE(r) TYPE string.
