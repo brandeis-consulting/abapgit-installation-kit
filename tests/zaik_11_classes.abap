@@ -319,3 +319,40 @@ CLASS ltc_classrun_out IMPLEMENTATION.
     cl_abap_unit_assert=>assert_char_cp( act = lo_out->if_oo_adt_classrun_out~get( data = `last` ) exp = `3 texts*| last` ).
   ENDMETHOD.
 ENDCLASS.
+
+CLASS ltc_only_text_differs DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  " #290: a package.devc.xml changed in its short text and nowhere else
+  PRIVATE SECTION.
+    METHODS differs IMPORTING i_local TYPE string i_remote TYPE string RETURNING VALUE(r) TYPE abap_bool.
+    METHODS short_text FOR TESTING.
+    METHODS more_than_the_text FOR TESTING.
+    METHODS no_text FOR TESTING.
+    METHODS not_readable FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_only_text_differs IMPLEMENTATION.
+  METHOD differs.
+    r = zcl_aik_abapgit=>only_text_differs( i_local  = cl_abap_codepage=>convert_to( i_local )
+                                            i_remote = cl_abap_codepage=>convert_to( i_remote ) ).
+  ENDMETHOD.
+
+  METHOD short_text.
+    cl_abap_unit_assert=>assert_true( differs( i_local = `<DEVC><CTEXT>By hand</CTEXT></DEVC>` i_remote = `<DEVC><CTEXT>Core</CTEXT></DEVC>` ) ).
+    cl_abap_unit_assert=>assert_false( differs( i_local = `<DEVC><CTEXT>Core</CTEXT></DEVC>` i_remote = `<DEVC><CTEXT>Core</CTEXT></DEVC>` ) ).
+  ENDMETHOD.
+
+  METHOD more_than_the_text.
+    cl_abap_unit_assert=>assert_false( differs( i_local  = `<DEVC><CTEXT>By hand</CTEXT><MAINPACK>X</MAINPACK></DEVC>`
+                                                i_remote = `<DEVC><CTEXT>Core</CTEXT></DEVC>` ) ).
+  ENDMETHOD.
+
+  METHOD no_text.
+    cl_abap_unit_assert=>assert_false( differs( i_local = `<DEVC/>` i_remote = `<DEVC><CTEXT>Core</CTEXT></DEVC>` ) ).
+    cl_abap_unit_assert=>assert_false( differs( i_local = `<DEVC><CTEXT>Core</CTEXT></DEVC>` i_remote = `<DEVC/>` ) ).
+  ENDMETHOD.
+
+  METHOD not_readable.
+    " no UTF-8: in doubt more than the short text
+    cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>only_text_differs( i_local = CONV #( 'FFFE' ) i_remote = CONV #( 'FF' ) ) ).
+  ENDMETHOD.
+ENDCLASS.

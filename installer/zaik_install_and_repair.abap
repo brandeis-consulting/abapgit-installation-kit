@@ -885,7 +885,8 @@ INTERFACE lif_git.
                 ct_files  TYPE string_table
                 ct_local  TYPE string_table
                 ct_unread TYPE string_table
-                ct_i18n   TYPE string_table.
+                ct_i18n   TYPE string_table
+                ct_text   TYPE string_table.
     METHODS repo_package_parent
       IMPORTING i_package TYPE devclass
                 i_sub     TYPE devclass
@@ -1028,7 +1029,7 @@ CLASS lcl_git IMPLEMENTATION.
   METHOD lif_git~repo_changes.
     PERFORM repo_changes IN PROGRAM (mv_pool)
       USING i_package i_user i_token i_keep
-      CHANGING c_count c_i18n c_error ct_files ct_local ct_unread ct_i18n.
+      CHANGING c_count c_i18n c_error ct_files ct_local ct_unread ct_i18n ct_text.
   ENDMETHOD.
 
   METHOD lif_git~repo_package_parent.
@@ -5754,7 +5755,8 @@ CLASS lcl_kit IMPLEMENTATION.
       ( object = 'SICF' table = 'ICFSERVICE'       field = 'ICF_NAME' )
       ( object = 'CLAS' table = 'SEOCLASS'         field = 'CLSNAME' )
       ( object = 'INTF' table = 'SEOCLASS'         field = 'CLSNAME' )
-      ( object = 'PROG' table = 'TRDIR'            field = 'NAME' )
+      " with the inactive versions (TRDIR has the active ones only): a program never activated is no left-over entry
+      ( object = 'PROG' table = 'PROGDIR'          field = 'NAME' )
       ( object = 'TABL' table = 'DD02L'            field = 'TABNAME' )
       ( object = 'DTEL' table = 'DD04L'            field = 'ROLLNAME' )
       ( object = 'DOMA' table = 'DD01L'            field = 'DOMNAME' )
@@ -7798,10 +7800,11 @@ CLASS lcl_kit IMPLEMENTATION.
     DATA lt_local TYPE string_table.
     DATA lt_unread TYPE string_table.
     DATA lt_i18n TYPE string_table.
+    DATA lt_text TYPE string_table.
     git( )->repo_changes(
       EXPORTING i_package = i_package i_user = lv_empty i_token = lv_empty i_keep = abap_true
       CHANGING  c_count = lv_count c_i18n = lv_i18n c_error = lv_error ct_files = lt_files ct_local = lt_local
-                ct_unread = lt_unread ct_i18n = lt_i18n ).
+                ct_unread = lt_unread ct_i18n = lt_i18n ct_text = lt_text ).
     DATA(lv_no_display) = display_missing( lt_files ).
     IF lv_error IS NOT INITIAL.
       r = fail( |ERROR: { github_error( lv_error ) }| ).
@@ -11263,12 +11266,13 @@ CLASS lcl_kit IMPLEMENTATION.
       DATA lt_local TYPE string_table.
       DATA lt_unread TYPE string_table.
       DATA lt_i18n TYPE string_table.
+      DATA lt_text TYPE string_table.
       " a root the kit did not create keeps its text: its package.devc.xml is no difference
       DATA(lv_keep) = keep_package( ls_repo-package ).
       git( )->repo_changes(
         EXPORTING i_package = ls_repo-package i_user = lv_user i_token = lv_token i_keep = lv_keep
         CHANGING  c_count = lv_count c_i18n = lv_i18n c_error = lv_error ct_files = lt_files ct_local = lt_local
-                  ct_unread = lt_unread ct_i18n = lt_i18n ).
+                  ct_unread = lt_unread ct_i18n = lt_i18n ct_text = lt_text ).
       IF lv_error IS NOT INITIAL.
         add( i_prio = 2 i_kind = c_install i_category = 'REPO_ERROR' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
              i_info = |{ ls_repo-name }: { github_error( lv_error ) }{ COND string( WHEN lv_token IS INITIAL AND login_error( lv_error ) = abap_true
@@ -11277,6 +11281,17 @@ CLASS lcl_kit IMPLEMENTATION.
         APPEND ls_repo-name TO lt_open.
         CONTINUE.
       ENDIF.
+      " a package that differs in its short text only: the open step PKG_TEXT sets it, nothing is left to pull
+      DATA(lt_text_set) = VALUE string_table( ).
+      LOOP AT lt_text INTO DATA(lv_text).
+        SPLIT lv_text AT ` ` INTO DATA(lv_text_package) DATA(lv_text_file).
+        CHECK line_exists( mt_issues[ category = 'PKG_TEXT' obj_name = lv_text_package ] ).
+        APPEND lv_text_package TO lt_text_set.
+        DELETE lt_files WHERE table_line = lv_text_file.
+        IF sy-subrc = 0.
+          lv_count -= 1.
+        ENDIF.
+      ENDLOOP.
       " objects the user may not display look deleted or changed to abapGit: no pull is planned on that
       DATA(lv_no_display) = display_missing( lt_files ).
       IF lv_no_display IS NOT INITIAL.
@@ -11427,6 +11442,10 @@ CLASS lcl_kit IMPLEMENTATION.
         LOOP AT lt_held_names INTO DATA(lv_held_name).
           DATA(lv_held_line) = |overwrite TABL { lv_held_name } *|.
           DELETE lt_takeover WHERE table_line CP lv_held_line.
+        ENDLOOP.
+        LOOP AT lt_text_set INTO DATA(lv_text_set).
+          DATA(lv_text_line) = |overwrite DEVC { lv_text_set } *|.
+          DELETE lt_takeover WHERE table_line CP lv_text_line.
         ENDLOOP.
         " an unread object looks new: the pull would overwrite it without a word - a go first
         IF lv_count > 0 AND lt_unread IS NOT INITIAL.
@@ -13338,6 +13357,19 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
         CONTINUE.
       ENDIF.
+      " inactive versions of other users: an object that exists only as such a version may survive. Before every
+      " step that comes first (launchpad, jobs, a waiting repository): a warning after the deletion helps nobody
+      IF lv_exists = abap_true.
+        DATA(lt_inact) = inactive_objects( it_packages = subtree( ls_repo-package ) ).
+        DELETE lt_inact WHERE uname = sy-uname.
+        IF lt_inact IS NOT INITIAL.
+          DATA(lt_inact_names) = VALUE string_table( FOR ls_inact IN lt_inact
+                                                     ( |{ ls_inact-object }\|{ ls_inact-obj_name } ({ ls_inact-uname })\|| ) ).
+          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_INACT' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
+               i_info = |{ ls_repo-name }: { lines( lt_inact ) } object(s) with an inactive version of another user - | &&
+                        |one that was never active may stay after the uninstall: { content_names( lt_inact_names ) }| ).
+        ENDIF.
+      ENDIF.
       IF line_exists( lt_waiting[ table_line = ls_repo-name ] ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_WAITING' i_object = 'DEVC' i_name = lv_name
              i_info = |{ ls_repo-name } waits: the repositories that use it are uninstalled first| ).
@@ -13433,18 +13465,6 @@ CLASS lcl_kit IMPLEMENTATION.
           CONTINUE.
         ENDIF.
         CLEAR lv_kept_delflag.
-      ENDIF.
-      " inactive versions of other users: an object that exists only as such a version may survive
-      IF lv_objects > 0.
-        DATA(lt_inact) = inactive_objects( it_packages = subtree( ls_repo-package ) ).
-        DELETE lt_inact WHERE uname = sy-uname.
-        IF lt_inact IS NOT INITIAL.
-          DATA(lt_inact_names) = VALUE string_table( FOR ls_inact IN lt_inact
-                                                     ( |{ ls_inact-object }\|{ ls_inact-obj_name } ({ ls_inact-uname })\|| ) ).
-          add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_INACT' i_object = 'DEVC' i_name = lv_name i_warn = abap_true
-               i_info = |{ ls_repo-name }: { lines( lt_inact ) } object(s) with an inactive version of another user - | &&
-                        |one that was never active may stay after the uninstall: { content_names( lt_inact_names ) }| ).
-        ENDIF.
       ENDIF.
       IF lv_objects > 0 OR ( lv_registered = abap_true AND lv_packages > 0 ).
         add( i_prio = 2 i_kind = c_uninst i_category = 'UNINST_OBJ' i_object = 'DEVC' i_name = lv_name
@@ -17734,6 +17754,7 @@ CLASS ltd_git DEFINITION FOR TESTING.
     DATA mt_no_branch   TYPE string_table.
     DATA mv_parent      TYPE devclass.
     DATA mv_head_error  TYPE string.
+    DATA mt_text       TYPE string_table.
     DATA mt_i18n        TYPE string_table.
     DATA mt_kept        TYPE string_table.
     DATA mt_missing     TYPE string_table.    " local folders still to be excluded
@@ -17854,13 +17875,14 @@ CLASS ltd_git IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD lif_git~repo_changes.
-    CLEAR: c_count, c_i18n, ct_files, ct_local, ct_unread, ct_i18n.
+    CLEAR: c_count, c_i18n, ct_files, ct_local, ct_unread, ct_i18n, ct_text.
     c_error = mv_error.
     CHECK i_package = mt_repos[ 1 ]-package.
     ct_files = mt_files.
     ct_local = mt_local.
     ct_unread = mt_unread.
     ct_i18n = mt_i18n.
+    ct_text = mt_text.
     c_i18n = lines( mt_i18n ).
     c_count = lines( mt_files ).
   ENDMETHOD.

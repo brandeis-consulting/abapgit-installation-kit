@@ -34,6 +34,8 @@ CLASS ltc_uninstall_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTIN
     METHODS application_logs_go_first FOR TESTING.
     METHODS kept_authorization_object FOR TESTING.
     METHODS inactive_version_of_others FOR TESTING.
+    METHODS drafts_named_before_all_steps FOR TESTING.
+    METHODS own_draft_is_no_warning FOR TESTING.
     METHODS rest_below_the_root FOR TESTING.
     METHODS empty_rest_below_the_root FOR TESTING.
     METHODS what_is_left_is_named FOR TESTING.
@@ -346,6 +348,27 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     mo->detect_uninstall( ).
     says( i_category = 'UNINST_INACT' i_name = c_demo i_text = `*CLAS ZCL_UT_DEMO (OTHER)*` ).
     says( i_category = 'UNINST_OBJ' i_name = c_demo ).
+  ENDMETHOD.
+
+  METHOD drafts_named_before_all_steps.
+    " #195: a job goes first and Core waits for Demo - both drafts are named before anything is deleted
+    object( i_object = 'PROG' i_name = 'ZUT_REPORT' i_package = c_demo ).
+    object( i_object = 'PROG' i_name = 'ZUT_DRAFT' i_package = c_core ).
+    fill( i_table = 'TBTCO' i_rows = `JOBNAME=J;JOBCOUNT=2;STATUS=S` ).
+    fill( i_table = 'TBTCP' i_rows = `JOBNAME=J;JOBCOUNT=2;STEPCOUNT=1;PROGNAME=ZUT_REPORT` ).
+    fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=OTHER|OBJECT=PROG;OBJ_NAME=ZUT_DRAFT;UNAME=OTHER` ).
+    mo->detect_uninstall( ).
+    says( i_category = 'UNINST_JOB' i_name = c_demo ).
+    says( i_category = 'UNINST_INACT' i_name = c_demo i_text = `*PROG ZUT_REPORT (OTHER)*` ).
+    says( i_category = 'UNINST_WAITING' i_name = c_core ).
+    says( i_category = 'UNINST_INACT' i_name = c_core i_text = `*PROG ZUT_DRAFT (OTHER)*` ).
+  ENDMETHOD.
+
+  METHOD own_draft_is_no_warning.
+    object( i_object = 'PROG' i_name = 'ZUT_REPORT' i_package = c_demo ).
+    fill( i_table = 'DWINACTIV' i_rows = |OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME={ sy-uname }| ).
+    mo->detect_uninstall( ).
+    none( 'UNINST_INACT' ).
   ENDMETHOD.
 
   METHOD rest_below_the_root.

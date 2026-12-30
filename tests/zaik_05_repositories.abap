@@ -15,6 +15,7 @@ CLASS ltc_repos_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RI
     METHODS folder_of_another_release FOR TESTING.
     METHODS local_folder_other_release FOR TESTING.
     METHODS error_at_the_folders FOR TESTING.
+    METHODS short_text_is_no_pull FOR TESTING.
     METHODS mixed_routes_no_pull FOR TESTING.
     METHODS unknown_request_as_test FOR TESTING.
     METHODS tables_not_comparable FOR TESTING.
@@ -146,6 +147,29 @@ CLASS ltc_repos_db IMPLEMENTATION.
     mo->find_repositories( ).
     says( i_category = 'TRANSPORT_MIX' i_name = c_core i_text = |*request { c_req } does not exist*no pull*| ).
     none( 'REPO_PULL' ).
+  ENDMETHOD.
+
+  METHOD short_text_is_no_pull.
+    " #290: the step PKG_TEXT sets the text back, nothing is left to pull or to take over
+    DATA(lv_file) = `/src/package.devc.xml`.
+    mo_git->mt_files = VALUE #( ( lv_file ) ).
+    mo_git->mt_text = VALUE #( ( |{ c_core } { lv_file }| ) ).
+    mo_git->mt_takeover = VALUE #( ( |overwrite DEVC { c_core } - differs in the system| ) ).
+    " nobody sets the text: it stays a takeover
+    mo->find_repositories( ).
+    says( i_category = 'REPO_TAKEOVER' i_name = c_core ).
+    CLEAR mo->mt_issues.
+    mo->add( i_prio = 1 i_kind = lcl_kit=>c_struct i_category = 'PKG_TEXT' i_object = 'DEVC' i_name = CONV #( c_core ) i_info = `text` i_action = 'Set' ).
+    mo->find_repositories( ).
+    none( 'REPO_TAKEOVER' ).
+    none( 'REPO_PULL' ).
+    " another file differs as well: a plain pull, the package is not named
+    CLEAR mo->mt_issues.
+    mo->add( i_prio = 1 i_kind = lcl_kit=>c_struct i_category = 'PKG_TEXT' i_object = 'DEVC' i_name = CONV #( c_core ) i_info = `text` i_action = 'Set' ).
+    mo_git->mt_files = VALUE #( ( lv_file ) ( c_prog ) ).
+    mo->find_repositories( ).
+    none( 'REPO_TAKEOVER' ).
+    says( i_category = 'REPO_PULL' i_name = c_core i_text = |Core: 1 file(s) differ from GitHub*{ c_prog }| ).
   ENDMETHOD.
 
   METHOD mixed_routes_no_pull.

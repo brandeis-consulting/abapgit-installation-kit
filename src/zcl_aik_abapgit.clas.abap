@@ -49,6 +49,8 @@ CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! @parameter it_known | files abapGit keeps a checksum of
     CLASS-METHODS gone_on_github IMPORTING it_files TYPE tt_file_state it_known TYPE string_table
                                  RETURNING VALUE(r) TYPE abap_bool.
+    "! Two package.devc.xml differ in the short text of the package and in nothing else
+    CLASS-METHODS only_text_differs IMPORTING i_local TYPE xstring i_remote TYPE xstring RETURNING VALUE(r) TYPE abap_bool.
     "! Users with an inactive draft of the object, empty = none
     "! @parameter it_drafts | "TYPE NAME users"
     CLASS-METHODS draft_users IMPORTING i_type TYPE csequence i_name TYPE csequence it_drafts TYPE string_table
@@ -223,7 +225,10 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `ENDFORM.` )
       ( `FORM repo_changes USING iv_package TYPE devclass iv_user TYPE string iv_token TYPE string iv_keep TYPE abap_bool` )
       ( `                 CHANGING cv_count TYPE i cv_i18n TYPE i cv_error TYPE string ct_files TYPE string_table` )
-      ( `                          ct_local TYPE string_table ct_unread TYPE string_table ct_i18n TYPE string_table.` )
+      ( `                          ct_local TYPE string_table ct_unread TYPE string_table ct_i18n TYPE string_table` )
+      ( `                          ct_text TYPE string_table.` )
+      ( `  DATA lt_local   TYPE zif_abapgit_definitions=>ty_files_item_tt.` )
+      ( `  DATA lt_remote  TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
       ( `  DATA li_repo    TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA lt_results TYPE zif_abapgit_definitions=>ty_results_tt.` )
       ( `  DATA ls_result  TYPE zif_abapgit_definitions=>ty_result.` )
@@ -235,7 +240,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `  DATA li_log      TYPE REF TO zif_abapgit_log.` )
       ( `  DATA lt_messages TYPE zif_abapgit_log=>ty_log_outs.` )
       ( `  DATA ls_message  TYPE zif_abapgit_log=>ty_log_out.` )
-      ( `  CLEAR: cv_count, cv_i18n, ct_files, ct_local, ct_unread, ct_i18n.` )
+      ( `  CLEAR: cv_count, cv_i18n, ct_files, ct_local, ct_unread, ct_i18n, ct_text.` )
       ( `  PERFORM get_repo USING iv_package iv_user iv_token CHANGING li_repo cv_error.` )
       ( `  IF li_repo IS NOT BOUND.` )
       ( `    RETURN.` )
@@ -245,7 +250,8 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       " read the system's objects with a log first (the status takes them from the buffer): an object
       " abapGit cannot read (authorization, lost connection) is missing there and looks deleted
       ( `      CREATE OBJECT li_log TYPE zcl_abapgit_log.` )
-      ( `      li_repo->get_files_local( ii_log = li_log ).` )
+      ( `      lt_local = li_repo->get_files_local( ii_log = li_log ).` )
+      ( `      lt_remote = li_repo->get_files_remote( ).` )
       ( `      lt_messages = li_log->get_messages( ).` )
       ( `      LOOP AT lt_messages INTO ls_message WHERE type CA 'EA' AND obj_name IS NOT INITIAL.` )
       ( `        CONCATENATE ls_message-obj_type ls_message-obj_name ls_message-text INTO lv_file SEPARATED BY space.` )
@@ -274,6 +280,17 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `          cv_count = cv_count + 1.` )
       ( `          CONCATENATE ls_result-path ls_result-filename INTO lv_file.` )
       ( `          APPEND lv_file TO ct_files.` )
+      " a package whose short text alone differs: "PACKAGE file" (PKG_TEXT sets the text)
+      ( `          IF ls_result-obj_type = 'DEVC' AND ls_result-lstate <> 'D' AND ls_result-rstate <> 'D'.` )
+      ( `            READ TABLE lt_local ASSIGNING FIELD-SYMBOL(<ls_local>) WITH KEY file-path = ls_result-path file-filename = ls_result-filename.` )
+      ( `            IF sy-subrc = 0.` )
+      ( `              READ TABLE lt_remote ASSIGNING FIELD-SYMBOL(<ls_remote>) WITH KEY path = ls_result-path filename = ls_result-filename.` )
+      ( `              IF sy-subrc = 0 AND zcl_aik_abapgit=>only_text_differs( i_local = <ls_local>-file-data i_remote = <ls_remote>-data ) = abap_true.` )
+      ( `                CONCATENATE ls_result-obj_name lv_file INTO lv_file SEPARATED BY space.` )
+      ( `                APPEND lv_file TO ct_text.` )
+      ( `              ENDIF.` )
+      ( `            ENDIF.` )
+      ( `          ENDIF.` )
       ( `        ENDIF.` )
       ( `      ENDLOOP.` )
       " objects gone on GitHub: abapGit reports their files like those of an object created here (LSTATE A)
@@ -1530,6 +1547,23 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
         r = abap_true.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD only_text_differs.
+    TRY.
+        DATA(lv_local) = cl_abap_codepage=>convert_from( i_local ).
+        DATA(lv_remote) = cl_abap_codepage=>convert_from( i_remote ).
+      CATCH cx_root.
+        " not readable as text: in doubt it is more than the short text
+        RETURN.
+    ENDTRY.
+    CHECK lv_local <> lv_remote.
+    REPLACE PCRE `<CTEXT>[^<]*</CTEXT>` IN lv_local WITH `<CTEXT/>`.
+    CHECK sy-subrc = 0.
+    REPLACE PCRE `<CTEXT>[^<]*</CTEXT>` IN lv_remote WITH `<CTEXT/>`.
+    CHECK sy-subrc = 0.
+    r = xsdbool( lv_local = lv_remote ).
   ENDMETHOD.
 
 

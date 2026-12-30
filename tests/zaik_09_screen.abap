@@ -433,6 +433,7 @@ CLASS ltc_clicks IMPLEMENTATION.
     ltd_function=>gv_answer = '1'.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=ONE` ).
   ENDMETHOD.
 

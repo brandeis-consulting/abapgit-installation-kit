@@ -200,6 +200,7 @@ CLASS ltc_details IMPLEMENTATION.
     " the program has no inactive source any more, only the entry in the worklist
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     inactive( i_object = 'REPS' i_name = 'ZUT_REPORT' ).
     mo->find_inactive( ).
     says( i_category = 'WORKLIST' i_name = 'ZUT_REPORT' i_text = `In the inactive worklist, but there is no inactive version*` ).
@@ -243,6 +244,7 @@ CLASS ltc_details IMPLEMENTATION.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     object( i_object = 'PROG' i_name = 'ZUT_SECOND' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT|NAME=ZUT_SECOND` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT|NAME=ZUT_SECOND` ).
     fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=ONE|OBJECT=PROG;OBJ_NAME=ZUT_SECOND;UNAME=ONE` ).
     mo->mt_held_drafts = VALUE #( ( `PROG ZUT_REPORT` ) ).
     DATA(lt_objects) = mo->to_activate( ).

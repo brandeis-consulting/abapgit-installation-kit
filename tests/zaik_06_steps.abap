@@ -46,6 +46,7 @@ CLASS ltc_steps_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RI
     METHODS purge_registration_stays FOR TESTING.
     METHODS delete_the_rest FOR TESTING.
     METHODS ghosts_in_the_directory FOR TESTING.
+    METHODS draft_is_no_ghost FOR TESTING.
     METHODS ghosts_need_direct_change FOR TESTING.
     METHODS unused_texts FOR TESTING.
     METHODS packages_left FOR TESTING.
@@ -402,6 +403,7 @@ CLASS ltc_steps_db IMPLEMENTATION.
   METHOD purge_leaves_objects.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     mo_git->mt_messages = VALUE #( ( `E no authorization` ) ).
     mo_git->mv_step_error = `dump`.
     fails( i_result = step( i_category = 'UNINST_OBJ' ) i_text = `ERROR: 1 of 1 object(s) left: PROG ZUT_REPORT, dump; ERROR: 1 object(s) left, dump (see PULL_LOG)` ).
@@ -411,6 +413,7 @@ CLASS ltc_steps_db IMPLEMENTATION.
   METHOD purge_locked.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     request( ).
     fill( i_table = 'TLOCK' i_rows = |OBJECT=PROG;LOKEY=ZUT_REPORT;HIKEY=ZUT_REPORT;TRKORR={ c_req }| ).
     fails( i_result = step( i_category = 'UNINST_OBJ' ) i_text = `ERROR: nothing deleted - 1 object(s) locked in open request*` ).
@@ -458,10 +461,21 @@ CLASS ltc_steps_db IMPLEMENTATION.
     " a released API of an object that is gone; the one of a living object stays
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     object( i_object = 'APIS' i_name = 'ZUT_REPORT                    PROG' ).
     object( i_object = 'APIS' i_name = 'ZUT_GONE                      PROG' ).
     cl_abap_unit_assert=>assert_equals( act = mo->remove_ghosts( c_core ) exp = 1 ).
     cl_abap_unit_assert=>assert_equals( act = lines( mo->release_content( c_core ) ) exp = 2 ).
+  ENDMETHOD.
+
+  METHOD draft_is_no_ghost.
+    " #195: a program never activated has only an inactive version - its directory entry stays, abapGit needs it
+    object( i_object = 'PROG' i_name = 'ZUT_DRAFT' ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_DRAFT;STATE=I` ).
+    cl_abap_unit_assert=>assert_equals( act = mo->remove_ghosts( c_core ) exp = 0 ).
+    cl_abap_unit_assert=>assert_equals( act = lines( mo->release_content( c_core ) ) exp = 1 ).
+    mo->find_orphan_tadir( ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( mo->mt_issues[ category = 'ORPHAN_TADIR' ] ) ) ).
   ENDMETHOD.
 
   METHOD ghosts_need_direct_change.

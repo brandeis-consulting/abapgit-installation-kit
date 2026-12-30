@@ -509,6 +509,7 @@ CLASS ltc_tools IMPLEMENTATION.
     mo_git->mt_repos = VALUE #( BASE mo_git->mt_repos ( package = '$ZAFD' url = `https://github.com/o/deployer` branch = `refs/heads/main` ) ).
     object( i_object = 'PROG' i_name = 'ZAFD_LEFT' i_package = '$ZAFD' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZAFD_LEFT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZAFD_LEFT` ).
     mo_git->mv_stays = abap_true.
     text_like( i_text = update( ) i_pattern = `ERROR: old local package $ZAFD not uninstalled, 1 object(s) left*` ).
   ENDMETHOD.

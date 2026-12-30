@@ -120,6 +120,7 @@ CLASS ltc_run_db IMPLEMENTATION.
     object( i_object = 'PROG' i_name = 'ZUT_GONE' ).
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=ONE` ).
     run_it( ).
     cl_abap_unit_assert=>assert_equals( act = row( i_category = 'REPO_MISSING' i_name = c_demo )-status exp = lcl_kit=>c_tested ).
@@ -154,6 +155,7 @@ CLASS ltc_run_db IMPLEMENTATION.
   METHOD real_run_repairs.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=ONE` ).
     " only this step has the go
     s_go[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'INACTIVE' ) ).
@@ -167,6 +169,7 @@ CLASS ltc_run_db IMPLEMENTATION.
   METHOD real_run_without_progress.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     fill( i_table = 'DWINACTIV' i_rows = `OBJECT=PROG;OBJ_NAME=ZUT_REPORT;UNAME=STAYS` ).
     " only this step has the go
     s_go[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'INACTIVE' ) ).
@@ -179,6 +182,7 @@ CLASS ltc_run_db IMPLEMENTATION.
   METHOD uninstall_as_test.
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = `NAME=ZUT_REPORT` ).
+    fill( i_table = 'PROGDIR' i_rows = `NAME=ZUT_REPORT` ).
     run_it( i_uninst = abap_true ).
     " Demo depends on Core and goes first
     cl_abap_unit_assert=>assert_equals( act = row( i_category = 'UNINST_OBJ' i_name = c_demo )-status exp = lcl_kit=>c_tested ).
@@ -384,6 +388,7 @@ CLASS ltc_run_db IMPLEMENTATION.
     object( i_object = 'INTF' i_name = 'ZIF_UT' ).
     object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
     fill( i_table = 'TRDIR' i_rows = |NAME=ZUT_REPORT;UCCHECK=X\|NAME={ 'ZCL_UT' WIDTH = 30 PAD = '=' }CP;UCCHECK=5| ).
+    fill( i_table = 'PROGDIR' i_rows = |NAME=ZUT_REPORT;UCCHECK=X\|NAME={ 'ZCL_UT' WIDTH = 30 PAD = '=' }CP;UCCHECK=5| ).
     cl_abap_unit_assert=>assert_initial( mo->uninst_auth_missing( ) ).
   ENDMETHOD.
 
