@@ -20,6 +20,8 @@ CLASS ltc_repos_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RI
     METHODS unknown_request_as_test FOR TESTING.
     METHODS tables_not_comparable FOR TESTING.
     METHODS gone_table_with_data_stays FOR TESTING.
+    METHODS gone_table_and_a_difference FOR TESTING.
+    METHODS gone_table_emptied_later FOR TESTING.
     METHODS stayed_different_is_known FOR TESTING.
     METHODS stays_different_in_this_run FOR TESTING.
     METHODS other_files_are_pulled_again FOR TESTING.
@@ -191,7 +193,21 @@ CLASS ltc_repos_db IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD gone_table_with_data_stays.
-    " the class gone on GitHub is pulled away with a go, the table with rows stays and is named
+    " only a table with rows is gone on GitHub: named, no step - its deletion was planned 16 times (#301)
+    p_test = abap_false.
+    mo_git->mt_files = VALUE #( ( `/src/zut_gone.tabl.xml` ) ).
+    mo_git->mt_held_names = VALUE #( ( `ZUT_GONE` ) ).
+    mo_git->mt_held_files = VALUE #( ( `/src/zut_gone.tabl.xml` ) ).
+    mo_git->mt_held_texts = VALUE #( ( `ZUT_GONE: gone on GitHub, it stays because it holds data` ) ).
+    mo->find_repositories( ).
+    says( i_category = 'REPO_DATALOSS' i_name = c_core i_text = `Core: 1 table(s) not pulled*ZUT_GONE: gone on GitHub, it stays*` ).
+    none( 'REPO_TAKEOVER' ).
+    none( 'REPO_PULL' ).
+    none( 'REPO_DIFFSTAYS' ).
+  ENDMETHOD.
+
+  METHOD gone_table_and_a_difference.
+    " the class goes with a go, the table stays: the row of the step does not count its file
     p_test = abap_false.
     mo_git->mt_files = VALUE #( ( `/src/zcl_gone.clas.abap` ) ( `/src/zut_gone.tabl.xml` ) ).
     mo_git->mt_takeover = VALUE #( ( `delete CLAS ZCL_GONE - gone on GitHub` ) ).
@@ -200,15 +216,22 @@ CLASS ltc_repos_db IMPLEMENTATION.
     mo_git->mt_held_texts = VALUE #( ( `ZUT_GONE: gone on GitHub, it stays because it holds data` ) ).
     mo->find_repositories( ).
     says( i_category = 'REPO_TAKEOVER' i_name = c_core i_text = `Core: the pull would delete 1, *; 1 file(s) from GitHub*` ).
-    says( i_category = 'REPO_DATALOSS' i_name = c_core i_text = `Core: 1 table(s) not pulled*ZUT_GONE: gone on GitHub, it stays*` ).
-    " the next round: only the table is left, no step for it - it was planned 16 times
-    CLEAR: mo->mt_issues, mo_git->mt_takeover.
-    mo_git->mt_files = VALUE #( ( `/src/zut_gone.tabl.xml` ) ).
-    mo->find_repositories( ).
-    none( 'REPO_TAKEOVER' ).
-    none( 'REPO_PULL' ).
-    none( 'REPO_DIFFSTAYS' ).
     says( i_category = 'REPO_DATALOSS' i_name = c_core i_text = `*ZUT_GONE*` ).
+    " a difference that is not the table's and stays after the pull is still named
+    CLEAR mo->mt_issues.
+    mo->mt_pull_seen[ package = c_core ]-pulled = abap_true.
+    mo->find_repositories( ).
+    says( i_category = 'REPO_DIFFSTAYS' i_name = c_core i_text = `Core: pulled in this run, the same 1 file(s) still differ*zcl_gone*` ).
+  ENDMETHOD.
+
+  METHOD gone_table_emptied_later.
+    " the rows are deleted: abapGit no longer holds the table, its deletion needs a go
+    p_test = abap_false.
+    mo_git->mt_files = VALUE #( ( `/src/zut_gone.tabl.xml` ) ).
+    mo_git->mt_takeover = VALUE #( ( `delete TABL ZUT_GONE - gone on GitHub` ) ).
+    mo->find_repositories( ).
+    says( i_category = 'REPO_TAKEOVER' i_name = c_core i_text = `Core: the pull would delete 1, *TABL ZUT_GONE*` ).
+    none( 'REPO_DATALOSS' ).
   ENDMETHOD.
 
   METHOD stayed_different_is_known.
