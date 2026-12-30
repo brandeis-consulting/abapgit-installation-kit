@@ -14756,9 +14756,14 @@ CLASS lcl_kit IMPLEMENTATION.
       INTO TABLE @DATA(lt_tables).
     LOOP AT lt_tables INTO DATA(lv_tobj).
       DATA(lv_table) = CONV tabname( lv_tobj ).
+      " OBJSL also names tables a release does not have
+      cl_abap_typedescr=>describe_by_name( EXPORTING  p_name         = lv_table
+                                           RECEIVING  p_descr_ref    = DATA(lo_type)
+                                           EXCEPTIONS type_not_found = 1 ).
+      CHECK sy-subrc = 0.
       DATA(lv_field) = VALUE fieldname( ).
       TRY.
-          DATA(lo_struct) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_name( lv_table ) ).
+          DATA(lo_struct) = CAST cl_abap_structdescr( lo_type ).
           LOOP AT lo_struct->get_ddic_field_list( ) INTO DATA(ls_field) WHERE keyflag = abap_true.
             CHECK ls_field-datatype <> 'CLNT'.
             lv_field = ls_field-fieldname.
