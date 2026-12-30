@@ -18,6 +18,7 @@ CLASS ltc_uninstall_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTIN
     METHODS received_namespace_stays FOR TESTING.
     METHODS own_request_is_merged FOR TESTING.
     METHODS foreign_request_locks FOR TESTING.
+    METHODS own_and_foreign_request FOR TESTING.
     METHODS lock_outside_the_repositories FOR TESTING.
     METHODS duplicate_entries_are_named FOR TESTING.
     METHODS different_routes_stop FOR TESTING.
@@ -170,6 +171,22 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     lock( i_object = 'CLAS' i_name = 'ZCL_UT_CORE' ).
     mo->detect_uninstall( ).
     says( i_category = 'UNINST_LOCKED' i_name = c_core i_text = `Core: 1 object(s) locked in open request ` && c_req && ` (OTHER): CLAS ZCL_UT_CORE - release ` && c_req && `*` ).
+    none( 'UNINST_OBJ' ).
+  ENDMETHOD.
+
+  METHOD own_and_foreign_request.
+    " a merge of the own request does not help while someone else holds an object
+    p_trkorr = 'UTSK900009'.
+    object( i_object = 'CLAS' i_name = 'ZCL_UT_CORE' ).
+    object( i_object = 'CLAS' i_name = 'ZCL_UT_MORE' ).
+    request( i_request = 'UTSK900009' ).
+    request( ).
+    lock( i_object = 'CLAS' i_name = 'ZCL_UT_CORE' ).
+    request( i_request = 'UTSK900008' i_user = sy-uname i_object = 'CLAS' i_name = 'ZCL_UT_MORE' ).
+    lock( i_object = 'CLAS' i_name = 'ZCL_UT_MORE' i_request = 'UTSK900008' ).
+    mo->detect_uninstall( ).
+    says( i_category = 'UNINST_LOCKED' i_name = c_core i_text = `Core: *(OTHER)*` ).
+    none( 'UNINST_COLLECT' ).
     none( 'UNINST_OBJ' ).
   ENDMETHOD.
 
