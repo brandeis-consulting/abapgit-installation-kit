@@ -2380,6 +2380,10 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS select_repositories IMPORTING i_dialog TYPE abap_bool RETURNING VALUE(r) TYPE abap_bool.
     METHODS repo_installed IMPORTING i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS all_selected RETURNING VALUE(r) TYPE abap_bool.
+    "! A repository for other releases (key stacks) is still in the system, e.g. after an upgrade: it stays, with its content
+    METHODS other_release_left RETURNING VALUE(r) TYPE abap_bool.
+    "! ... and this catalog holds an app that is not the project's on this release: the catalog stays as well
+    METHODS left_app_in IMPORTING i_catalog TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS add_summary.
     TYPES: BEGIN OF ty_sum,
              light TYPE c LENGTH 4,
@@ -4755,6 +4759,11 @@ CLASS lcl_kit IMPLEMENTATION.
     " installed: no package of its own, or a package held for another repository or in a received
     " namespace (never the project's, it keeps nothing of the root content)
     r = abap_true.
+    " one for other releases that is still here stays: the root content (Fiori and authorization content) is also its own
+    IF p_uninst = abap_true AND other_release_left( ) = abap_true.
+      r = abap_false.
+      RETURN.
+    ENDIF.
     LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
       IF p_uninst = abap_true AND ls_repo-package IS NOT INITIAL
          AND ( package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_false
@@ -4766,6 +4775,35 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       IF NOT line_exists( mt_repo_sel[ table_line = to_upper( ls_repo-name ) ] ).
         r = abap_false.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD other_release_left.
+    LOOP AT zcl_aik_descriptor=>gs_other-repositories INTO DATA(ls_repo).
+      CHECK NOT line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] ).
+      IF package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_true.
+        r = abap_true.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD left_app_in.
+    CHECK other_release_left( ) = abap_true.
+    SELECT sem_obj, sem_act FROM sui_tm_mm_app WHERE cat_id = @i_catalog INTO TABLE @DATA(lt_apps).
+    LOOP AT lt_apps INTO DATA(ls_app).
+      DATA(lv_own) = abap_false.
+      LOOP AT mt_descriptors INTO DATA(ls_desc) WHERE descriptor-launchpad_app-catalog = i_catalog.
+        IF ls_desc-descriptor-launchpad_app-semantic_object = ls_app-sem_obj AND ls_desc-descriptor-launchpad_app-action = ls_app-sem_act.
+          lv_own = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_own = abap_false.
+        r = abap_true.
         RETURN.
       ENDIF.
     ENDLOOP.
@@ -5351,7 +5389,7 @@ CLASS lcl_kit IMPLEMENTATION.
             lv_cat_rest = abap_true.
           ENDIF.
         ENDLOOP.
-        lv_cat_want = xsdbool( lv_cat_part = abap_false OR lv_cat_rest = abap_true ).
+        lv_cat_want = xsdbool( lv_cat_part = abap_false OR lv_cat_rest = abap_true OR left_app_in( ls_catalog-id ) = abap_true ).
       ENDIF.
       " installation without every repository: a catalog comes with its first app. No app of it here means
       " it belongs to a repository that is not selected (the descriptor does not say to which)
@@ -6971,7 +7009,7 @@ CLASS lcl_kit IMPLEMENTATION.
         CLEAR lv_cat_exists.
         CONTINUE.
       ENDIF.
-      DATA(lv_shared) = abap_false.
+      DATA(lv_shared) = xsdbool( p_uninst = abap_true AND left_app_in( ls_app-catalog ) = abap_true ).
       LOOP AT mt_descriptors INTO DATA(ls_other) WHERE devclass NOT IN lr_tree.
         " descriptors are read once per run: one of a repository uninstalled meanwhile does not count
         IF ls_other-descriptor-launchpad_app-catalog = ls_app-catalog AND package_exists( ls_other-devclass ) = abap_true.

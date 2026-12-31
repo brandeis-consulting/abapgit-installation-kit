@@ -26,6 +26,9 @@ CLASS ltc_run_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS other_release_not_pulled FOR TESTING.
     METHODS other_release_not_uninstalled FOR TESTING.
     METHODS other_release_is_needed FOR TESTING.
+    METHODS other_release_keeps_content FOR TESTING.
+    METHODS catalog_of_other_release FOR TESTING.
+    METHODS catalog_shared_with_left_one FOR TESTING.
     METHODS test_run_shows_the_steps FOR TESTING.
     METHODS test_run_of_an_app FOR TESTING.
     METHODS check_only FOR TESTING.
@@ -145,6 +148,55 @@ CLASS ltc_run_db IMPLEMENTATION.
   METHOD other_release_is_needed.
     run_it( i_json = replace( val = other_release( ) sub = `"dependsOn":["Core"]` with = `"dependsOn":["Core","Old"]` ) ).
     stopped_with( i_category = 'NO_DESCRIPTOR' i_text = `*repository Demo: dependsOn 'Old' is for 2020 only (stacks)*` ).
+  ENDMETHOD.
+
+  METHOD other_release_keeps_content.
+    " the rest of the root tree (Fiori and authorization content) goes with the last repository, but not
+    " while one for other releases is still here: part of the content is its own
+    DATA(lv_json) = replace( val = other_release( ) sub = `"packages":[]` with = `"packages":[{"name":"ZUT_FAC","parent":"ROOT"}],"fioriAuthContent":{"AC":"ZUT_FAC"}` ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| ).
+    mo_git->mt_repos = VALUE #( ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_FAC' parentcl = c_root ) ) ).
+    object( i_object = 'UIAD' i_name = 'ZUT_APP' i_package = 'ZUT_FAC' ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'UNINST_OBJ' i_name = c_root ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_OLD' parentcl = c_root ) ) ).
+    new_kit( lv_json ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    none( i_category = 'UNINST_OBJ' i_name = c_root ).
+  ENDMETHOD.
+
+  METHOD catalog_of_other_release.
+    " a catalog only the repository for other releases uses
+    DATA(lv_json) = replace( val = other_release( ) sub = `"packages":[]` with = `"packages":[],"launchpad":{"catalogs":[{"id":"ZUT_OLDCAT","titles":[{"langu":"E","title":"Old"}]}]}` ).
+    fill( i_table = 'SUI_TM_MM_CAT' i_rows = `ID=ZUT_OLDCAT` ).
+    fill( i_table = 'SUI_TM_MM_APP' i_rows = `APP_ID=1;CAT_ID=ZUT_OLDCAT;SEM_OBJ=ZOld;SEM_ACT=show` ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'PLAN_CATALOG' i_name = 'ZUT_OLDCAT' i_text = `*to be removed` ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_OLD' parentcl = c_root ) ) ).
+    new_kit( lv_json ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'PLAN_CATALOG' i_name = 'ZUT_OLDCAT' i_text = `*: exists` ).
+  ENDMETHOD.
+
+  METHOD catalog_shared_with_left_one.
+    " a catalog with an app of the project and one of the repository that stays
+    DATA(lv_json) = replace( val = replace( val = json_app( ) sub = `"schemaVersion":1` with = `"schemaVersion":2,"rootLanguageVersion":"NAC"` )
+                             sub = `"repositories":[` with = `"repositories":[{"name":"Old","url":"https://github.com/o/old","package":"ZUT_OLD","stacks":["2020"]},` ).
+    fill( i_table = 'SUI_TM_MM_CAT' i_rows = `ID=ZUT_CAT` ).
+    fill( i_table = 'SUI_TM_MM_APP' i_rows = `APP_ID=1;CAT_ID=ZUT_CAT;SEM_OBJ=ZUTObject;SEM_ACT=display|APP_ID=2;CAT_ID=ZUT_CAT;SEM_OBJ=ZOld;SEM_ACT=show` ).
+    install_app( lv_json ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'PLAN_CATALOG' i_name = 'ZUT_CAT' i_text = `*to be removed` ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_OLD' parentcl = c_root ) ) ).
+    new_kit( lv_json ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'PLAN_CATALOG' i_name = 'ZUT_CAT' i_text = `*: exists` ).
+    says( i_category = 'PLAN_APP' i_text = `*launchpad app to be removed*` ).
+    mo->content_of( EXPORTING i_root = c_core IMPORTING es_content = DATA(ls_content) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_content-apps ) exp = 1 ).
+    cl_abap_unit_assert=>assert_initial( ls_content-catalogs ).
   ENDMETHOD.
 
   METHOD nothing_open.
