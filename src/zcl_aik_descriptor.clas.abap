@@ -33,6 +33,9 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              " class of the repository the kit runs after its pull (IF_OO_ADT_CLASSRUN, runnable with F9):
              " translations, test data - what it does is the repository's business. Empty = none
              init_class  TYPE string,
+             " years of the ABAP Platform releases the repository is for, as in packages; empty = every
+             " release. Not listed: left out after reading, neither pulled nor uninstalled (GS_OTHER)
+             stacks      TYPE string_table,
            END OF ty_repository,
            " another project with its own installation descriptor (a cross association):
            " installed by its own run of the kit, never uninstalled with this project
@@ -86,6 +89,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
              service_binding TYPE string,
              launchpad_app   TYPE ty_launchpad_app,
              su24            TYPE ty_su24,
+             stacks          TYPE string_table,    " as in repositories
            END OF ty_app,
            BEGIN OF ty_job_catalog,
              job_catalog TYPE string,
@@ -109,6 +113,8 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
            END OF ty_descriptor.
 
     CLASS-DATA gs        TYPE ty_descriptor READ-ONLY.
+    "! Repositories and apps of the descriptor that are for other releases only (key stacks): not in GS
+    CLASS-DATA gs_other  TYPE ty_descriptor READ-ONLY.
     CLASS-DATA gv_error  TYPE string READ-ONLY.
     CLASS-DATA gv_source TYPE string READ-ONLY.   " raw URL or P_DESC
     "! Descriptor read with uninstallable false
@@ -127,6 +133,7 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
                                  i_json   TYPE string
                                  i_branch TYPE string DEFAULT `main`
                        EXPORTING es          TYPE ty_descriptor
+                                 es_other    TYPE ty_descriptor
                                  e_error     TYPE string
                                  e_source    TYPE string
                                  e_old_names TYPE string.
@@ -142,6 +149,24 @@ CLASS zcl_aik_descriptor DEFINITION PUBLIC FINAL CREATE PUBLIC.
                           RETURNING VALUE(r) TYPE string.
     "! Checks the descriptor beyond the JSON syntax: unknown keys (typos), values, references, cycles
     CLASS-METHODS validate IMPORTING i_json TYPE string is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
+    "! Year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
+    CLASS-METHODS system_year RETURNING VALUE(r) TYPE string.
+    "! A stacks list names this year; an empty list names every release
+    CLASS-METHODS is_for IMPORTING it_stacks TYPE string_table i_year TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Two stacks lists have no release in common (an empty list has every release)
+    CLASS-METHODS exclude_each_other IMPORTING it_one TYPE string_table it_two TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
+    "! Takes the repositories and apps for other releases than I_YEAR out of CS (key stacks), with the packages
+    "! that belong to them. Returns the error when the rest does not fit together. No year: nothing is taken out
+    CLASS-METHODS for_release IMPORTING i_year TYPE csequence
+                              EXPORTING es_other TYPE ty_descriptor
+                              CHANGING  cs TYPE ty_descriptor
+                              RETURNING VALUE(r) TYPE string.
+    "! dependsOn cycle between repositories, empty = none
+    CLASS-METHODS cycle_of IMPORTING is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
+    "! A value in stacks that is neither a year of a release nor CLOUD, empty = all are right
+    CLASS-METHODS wrong_stack IMPORTING it_stacks TYPE string_table RETURNING VALUE(r) TYPE string.
+    "! Rules for stacks on repositories and apps: schemaVersion, values, entries that stand twice
+    CLASS-METHODS validate_stacks IMPORTING is_desc TYPE ty_descriptor RETURNING VALUE(r) TYPE string.
     "! All JSON keys the descriptor type knows, in camelCase (derived from TY_DESCRIPTOR via RTTI)
     CLASS-METHODS known_keys IMPORTING io_type TYPE REF TO cl_abap_typedescr CHANGING ct_keys TYPE string_table.
     "! A top-level boolean key of the JSON: `true`, `false`, empty (key missing) or `invalid` (no boolean)
@@ -189,14 +214,14 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
   METHOD load.
     " the descriptor of the project: kept in GS for the whole run
     read( EXPORTING i_url = i_url i_json = i_json i_branch = i_branch
-          IMPORTING es = gs e_error = gv_error e_source = gv_source e_old_names = gv_old_names ).
+          IMPORTING es = gs es_other = gs_other e_error = gv_error e_source = gv_source e_old_names = gv_old_names ).
     gv_no_uninstall = xsdbool( gv_error IS INITIAL AND gs-uninstallable = abap_false ).
     r = xsdbool( gv_error IS INITIAL ).
   ENDMETHOD.
 
 
   METHOD read.
-    CLEAR: es, e_error, e_source, e_old_names.
+    CLEAR: es, es_other, e_error, e_source, e_old_names.
     DATA(lv_json) = i_json.
     IF lv_json IS INITIAL AND i_url IS INITIAL.
       e_error = `Enter the URL of the project's entry repository (P_URL, e.g. https://github.com/<owner>/<repository>)`.
@@ -284,8 +309,9 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
     " uninstallable: a missing key means true - the JSON parser cannot tell missing from false
     DATA(lv_uninstallable) = json_bool( i_json = lv_json i_key = `uninstallable` ).
     es-uninstallable = xsdbool( lv_uninstallable <> `false` ).
-    IF es-schema_version <> 1.
-      e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1)|.
+    " 2: like 1, with stacks on repositories and apps - an older kit would ignore the key and install every variant
+    IF es-schema_version <> 1 AND es-schema_version <> 2.
+      e_error = |Installation descriptor { e_source }: schemaVersion { es-schema_version } not supported (expected 1 or 2)|.
     ELSEIF es-repositories IS INITIAL.
       " rootPackage: no longer part of the contract - the user chooses the root; an old
       " descriptor that still names it is read, the key is ignored (the kit shows a hint)
@@ -371,11 +397,190 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       <ls_job>-job_catalog = to_upper( condense( <ls_job>-job_catalog ) ).
     ENDLOOP.
     DATA(lv_invalid) = validate( i_json = lv_json is_desc = es ).
+    IF lv_invalid IS INITIAL.
+      " the whole descriptor is right: from here on only what is for the release of this system
+      lv_invalid = for_release( EXPORTING i_year = system_year( ) IMPORTING es_other = es_other CHANGING cs = es ).
+    ENDIF.
     IF lv_invalid IS NOT INITIAL.
       e_error = |Installation descriptor { e_source }: { lv_invalid }|.
-      CLEAR es.
+      CLEAR: es, es_other.
       RETURN.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD system_year.
+    SELECT SINGLE release FROM cvers WHERE component = 'SAP_BASIS' INTO @DATA(lv_release).
+    CHECK lv_release CO '0123456789 ' AND lv_release IS NOT INITIAL.
+    DATA(lv_year) = 2019.
+    WHILE lv_year < 2100.
+      lv_year += 1.
+      IF zcl_aik_abapgit=>release_of_year( |{ lv_year }| ) = CONV i( lv_release ).
+        r = |{ lv_year }|.
+        RETURN.
+      ENDIF.
+    ENDWHILE.
+  ENDMETHOD.
+
+
+  METHOD is_for.
+    r = xsdbool( it_stacks IS INITIAL ).
+    LOOP AT it_stacks INTO DATA(lv_stack).
+      IF condense( lv_stack ) = condense( CONV string( i_year ) ).
+        r = abap_true.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD exclude_each_other.
+    r = xsdbool( it_one IS NOT INITIAL AND it_two IS NOT INITIAL ).
+    LOOP AT it_one INTO DATA(lv_one).
+      LOOP AT it_two INTO DATA(lv_two).
+        IF to_upper( condense( lv_one ) ) = to_upper( condense( lv_two ) ).
+          r = abap_false.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD for_release.
+    CLEAR es_other.
+    IF i_year IS NOT INITIAL.
+      LOOP AT cs-repositories INTO DATA(ls_repo).
+        IF is_for( it_stacks = ls_repo-stacks i_year = i_year ) = abap_false.
+          APPEND ls_repo TO es_other-repositories.
+          DELETE cs-repositories.
+        ENDIF.
+      ENDLOOP.
+      LOOP AT cs-apps INTO DATA(ls_app).
+        IF is_for( it_stacks = ls_app-stacks i_year = i_year ) = abap_false.
+          APPEND ls_app TO es_other-apps.
+          DELETE cs-apps.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    IF cs-repositories IS INITIAL.
+      r = |no repository is for the release of this system ({ i_year }), see key stacks|.
+      RETURN.
+    ENDIF.
+    LOOP AT cs-repositories INTO ls_repo.
+      " both variants of a repository are left: only on a release the kit does not know
+      DATA(lv_same) = 0.
+      LOOP AT cs-repositories INTO DATA(ls_twin) WHERE stacks IS NOT INITIAL.
+        IF to_upper( condense( ls_twin-name ) ) = to_upper( condense( ls_repo-name ) ) OR ls_twin-package = ls_repo-package.
+          lv_same += 1.
+        ENDIF.
+      ENDLOOP.
+      IF lv_same > 1.
+        r = |repository { ls_repo-name } stands there once per release (stacks), but the kit does not know the release of this system|.
+        RETURN.
+      ENDIF.
+      " what it needs has to be there on this release
+      LOOP AT ls_repo-depends_on INTO DATA(lv_need).
+        CHECK NOT line_exists( cs-repositories[ name = lv_need ] ) AND NOT line_exists( cs-references[ name = lv_need ] ).
+        DATA(lt_need) = VALUE string_table( ).
+        LOOP AT es_other-repositories INTO DATA(ls_need) WHERE name = lv_need.
+          APPEND LINES OF ls_need-stacks TO lt_need.
+        ENDLOOP.
+        r = |repository { ls_repo-name }: dependsOn '{ lv_need }' is for { concat_lines_of( table = lt_need sep = `, ` ) } only | &&
+            |(stacks), this system is { i_year }|.
+        RETURN.
+      ENDLOOP.
+    ENDLOOP.
+    r = cycle_of( cs ).
+    IF r IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+    " packages[] of a repository that was taken out, and everything below them: not created and not deleted
+    DATA lt_out TYPE string_table.
+    LOOP AT es_other-repositories INTO ls_repo.
+      CHECK NOT line_exists( cs-repositories[ package = ls_repo-package ] ).
+      APPEND ls_repo-package TO lt_out.
+    ENDLOOP.
+    CHECK lt_out IS NOT INITIAL.
+    DO lines( cs-packages ) TIMES.
+      LOOP AT cs-packages INTO DATA(ls_package).
+        IF line_exists( lt_out[ table_line = ls_package-parent ] ) AND NOT line_exists( lt_out[ table_line = ls_package-name ] ).
+          APPEND ls_package-name TO lt_out.
+        ENDIF.
+      ENDLOOP.
+    ENDDO.
+    LOOP AT cs-packages INTO ls_package.
+      CHECK line_exists( lt_out[ table_line = ls_package-name ] ).
+      IF line_exists( cs-repositories[ package = ls_package-name ] )
+         OR ls_package-name = cs-fiori_auth_content-abap_cloud OR ls_package-name = cs-fiori_auth_content-standard_abap.
+        r = |package { ls_package-name }: parent '{ ls_package-parent }' belongs to a repository that is not for the release | &&
+            |of this system ({ i_year }, see key stacks) - give it another parent|.
+        RETURN.
+      ENDIF.
+      DELETE cs-packages.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD wrong_stack.
+    LOOP AT it_stacks INTO DATA(lv_stack).
+      DATA(lv_year) = to_upper( condense( lv_stack ) ).
+      CHECK lv_year <> `CLOUD`.
+      IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
+        r = |stacks '{ lv_stack }' - valid values: the year of a release | &&
+            |(e.g. "2023", "2025": on-premise and private cloud) or "CLOUD" (SAP BTP, ABAP environment; SAP S/4HANA | &&
+            |Cloud Public Edition)|.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD validate_stacks.
+    " kit 0.5 and older read version 1 and ignore stacks here: they would install every variant
+    CONSTANTS c_version TYPE string VALUE `stacks here needs "schemaVersion": 2 (kit 0.6 or later)`.
+    LOOP AT is_desc-repositories INTO DATA(ls_repo).
+      DATA(lv_index) = sy-tabix.
+      IF ls_repo-stacks IS NOT INITIAL AND is_desc-schema_version = 1.
+        r = |repository { ls_repo-name }: { c_version }|.
+        RETURN.
+      ENDIF.
+      DATA(lv_wrong) = wrong_stack( ls_repo-stacks ).
+      IF lv_wrong IS NOT INITIAL.
+        r = |repository { ls_repo-name }: { lv_wrong }|.
+        RETURN.
+      ENDIF.
+      CHECK is_desc-schema_version = 2.
+      LOOP AT is_desc-repositories INTO DATA(ls_twin) FROM lv_index + 1.
+        CHECK to_upper( condense( ls_twin-name ) ) = to_upper( condense( ls_repo-name ) ) OR ls_twin-package = ls_repo-package.
+        IF exclude_each_other( it_one = ls_repo-stacks it_two = ls_twin-stacks ) = abap_false.
+          r = |repositories { ls_repo-name } and { ls_twin-name }: same name or package - allowed only when both have | &&
+              |stacks and no release is in both|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+    LOOP AT is_desc-apps INTO DATA(ls_app).
+      lv_index = sy-tabix.
+      DATA(lv_app) = |app { ls_app-service_binding } { ls_app-launchpad_app-semantic_object }-{ ls_app-launchpad_app-action }|.
+      IF ls_app-stacks IS NOT INITIAL AND is_desc-schema_version = 1.
+        r = |{ lv_app }: { c_version }|.
+        RETURN.
+      ENDIF.
+      lv_wrong = wrong_stack( ls_app-stacks ).
+      IF lv_wrong IS NOT INITIAL.
+        r = |{ lv_app }: { lv_wrong }|.
+        RETURN.
+      ENDIF.
+      CHECK is_desc-schema_version = 2.
+      LOOP AT is_desc-apps INTO DATA(ls_app_twin) FROM lv_index + 1
+           WHERE service_binding = ls_app-service_binding
+             AND launchpad_app-semantic_object = ls_app-launchpad_app-semantic_object
+             AND launchpad_app-action = ls_app-launchpad_app-action.
+        IF exclude_each_other( it_one = ls_app-stacks it_two = ls_app_twin-stacks ) = abap_false.
+          r = |{ lv_app } stands there twice - allowed only when both have stacks and no release is in both|.
+          RETURN.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -430,22 +635,17 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
       " Cloud Private Edition, SAP BW/4HANA, ABAP Platform) or CLOUD (SAP BTP, ABAP environment and SAP S/4HANA Cloud Public
       " Edition); case does not matter. A NAC package (Standard ABAP) never goes to CLOUD
       LOOP AT ls_package-stacks INTO DATA(lv_stack).
-        DATA(lv_year) = to_upper( condense( lv_stack ) ).
-        IF lv_year = `CLOUD`.
-          IF language_version( ls_package-language_version ) = `NAC`.
-            r = |package { ls_package-name }: stacks '{ lv_stack }' - a NAC package (Standard ABAP) cannot | &&
-                |go to CLOUD (SAP BTP, ABAP environment; SAP S/4HANA Cloud Public Edition)|.
-            RETURN.
-          ENDIF.
-          CONTINUE.
-        ENDIF.
-        IF strlen( lv_year ) <> 4 OR lv_year CN '0123456789' OR zcl_aik_abapgit=>release_of_year( lv_year ) = 0.
-          r = |package { ls_package-name }: stacks '{ lv_stack }' - valid values: the year of a release | &&
-              |(e.g. "2023", "2025": on-premise and private cloud) or "CLOUD" (SAP BTP, ABAP environment; SAP S/4HANA | &&
-              |Cloud Public Edition)|.
+        IF to_upper( condense( lv_stack ) ) = `CLOUD` AND language_version( ls_package-language_version ) = `NAC`.
+          r = |package { ls_package-name }: stacks '{ lv_stack }' - a NAC package (Standard ABAP) cannot | &&
+              |go to CLOUD (SAP BTP, ABAP environment; SAP S/4HANA Cloud Public Edition)|.
           RETURN.
         ENDIF.
       ENDLOOP.
+      DATA(lv_wrong) = wrong_stack( ls_package-stacks ).
+      IF lv_wrong IS NOT INITIAL.
+        r = |package { ls_package-name }: { lv_wrong }|.
+        RETURN.
+      ENDIF.
       " parent chain within the list: a cycle would create packages forever
       DATA(lv_parent) = ls_package-parent.
       DO lines( is_desc-packages ) + 1 TIMES.
@@ -491,6 +691,35 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
+    r = validate_stacks( is_desc ).
+    IF r IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+    " references: other projects with their own descriptor - name and GitHub URL, not one of
+    " this project's repositories
+    LOOP AT is_desc-references INTO DATA(ls_ref).
+      IF ls_ref-name IS INITIAL OR ls_ref-url IS INITIAL.
+        r = |references: every entry needs name and url|.
+        RETURN.
+      ENDIF.
+      IF strlen( condense( ls_ref-name ) ) > 40.
+        r = |reference { ls_ref-name }: name longer than 40 characters|.
+        RETURN.
+      ENDIF.
+      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_ref-url.
+      IF sy-subrc <> 0.
+        r = |reference { ls_ref-name }: url '{ ls_ref-url }' - expected https://github.com/<owner>/<repository>|.
+        RETURN.
+      ENDIF.
+      IF line_exists( is_desc-repositories[ name = ls_ref-name ] ) OR line_exists( is_desc-repositories[ url = ls_ref-url ] ).
+        r = |reference { ls_ref-name }: also a repository of this descriptor - a project is either included or referenced|.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD cycle_of.
     " dependsOn cycle: remove repositories whose dependencies are all resolved; what is left is a cycle
     DATA lt_open TYPE STANDARD TABLE OF string WITH EMPTY KEY.
     DATA lt_done TYPE SORTED TABLE OF string WITH UNIQUE KEY table_line.
@@ -530,27 +759,6 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
           |one of them must not depend on the others|.
       RETURN.
     ENDIF.
-    " references: other projects with their own descriptor - name and GitHub URL, not one of
-    " this project's repositories
-    LOOP AT is_desc-references INTO DATA(ls_ref).
-      IF ls_ref-name IS INITIAL OR ls_ref-url IS INITIAL.
-        r = |references: every entry needs name and url|.
-        RETURN.
-      ENDIF.
-      IF strlen( condense( ls_ref-name ) ) > 40.
-        r = |reference { ls_ref-name }: name longer than 40 characters|.
-        RETURN.
-      ENDIF.
-      FIND PCRE `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` IN ls_ref-url.
-      IF sy-subrc <> 0.
-        r = |reference { ls_ref-name }: url '{ ls_ref-url }' - expected https://github.com/<owner>/<repository>|.
-        RETURN.
-      ENDIF.
-      IF line_exists( is_desc-repositories[ name = ls_ref-name ] ) OR line_exists( is_desc-repositories[ url = ls_ref-url ] ).
-        r = |reference { ls_ref-name }: also a repository of this descriptor - a project is either included or referenced|.
-        RETURN.
-      ENDIF.
-    ENDLOOP.
   ENDMETHOD.
 
 

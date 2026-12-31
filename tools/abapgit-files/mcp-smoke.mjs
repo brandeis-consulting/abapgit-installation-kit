@@ -308,6 +308,30 @@ try {
   ok(!r.isError && /^updated INTF:ZIF_SMOKE_REL/m.test(r.text), 'stacks: change one copy', r.text);
   r = await call('write_objects', { repo, objects: [intf('ZSMOKE_APP', 'x')] });
   ok(r.isError && /ZSMOKE_R23 and ZSMOKE_R25/.test(r.text), 'stacks: no third copy in a package for all releases', r.text);
+  // stacks on repositories and apps (schemaVersion 2)
+  const descr = (x) => fs.writeFileSync(path.join(repo, 'installer', 'installation-descriptor.json'), JSON.stringify(x, null, 2));
+  const rp = (name, pkg, stacks, dependsOn) => ({ name, url: `https://example.invalid/${pkg}`, package: pkg, ...(stacks && { stacks }), ...(dependsOn && { dependsOn }) });
+  const twins = [rp('Data', 'ZSMOKE_R23', ['2023']), rp('Data', 'ZSMOKE_R25', ['2025']), rp('App', 'ZSMOKE_APP', null, ['Data'])];
+  const twinPackages = ['ZSMOKE_APP', 'ZSMOKE_R23', 'ZSMOKE_R25'].map((name) => ({ name, parent: 'ZSMOKE', languageVersion: 'AC' }));
+  const ownStacks = twinPackages.map((p) => ({ ...p, ...(p.name !== 'ZSMOKE_APP' && { stacks: [p.name === 'ZSMOKE_R23' ? '2023' : '2025'] }) }));
+  const app = (stacks) => ({ serviceBinding: 'ZUI_S', launchpadApp: { semanticObject: 'ZS', action: 'show' }, ...(stacks && { stacks }) });
+  const problems = async (x) => { descr({ schemaVersion: 2, packages: ownStacks, repositories: twins, ...x }); return (await call('check', { repo })).text; };
+  let t = await problems({ packages: twinPackages, apps: [app(['2023']), app(['2025'])] });
+  ok(/objects checked/.test(t) && !/descriptor:|two folders/.test(t), 'stacks on repositories: one per release is fine, packages take them over', t);
+  t = await problems({ schemaVersion: 1, apps: [app(['2023'])] });
+  ok(/repository Data: stacks here needs "schemaVersion": 2/.test(t) && /app ZUI_S ZS-show: stacks here needs/.test(t), 'stacks on repositories and apps need schemaVersion 2', t);
+  t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', ['2023', '2025']), rp('Data', 'ZSMOKE_R25', ['2025'])] });
+  ok(/repositories Data and Data: same name or package/.test(t), 'stacks: same repository twice on one release', t);
+  t = await problems({ apps: [app(['2023']), app()] });
+  ok(/app ZUI_S ZS-show stands there twice/.test(t), 'stacks: same app twice on one release', t);
+  t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', ['2023']), rp('App', 'ZSMOKE_APP', ['2023', '2025'], ['Data'])] });
+  ok(/repository App: dependsOn 'Data' is not there for 2025/.test(t) && !/for 2023/.test(t), 'stacks: dependsOn is checked for every release', t);
+  t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', ['soon', '2024']), rp('App', 'ZSMOKE_APP')] });
+  ok(/stacks 'SOON' - valid values/.test(t) && /stacks '2024' - valid values/.test(t), 'stacks: wrong value', t);
+  t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', '2023'), rp('App', 'ZSMOKE_APP')] });
+  ok(/repository Data: stacks must be a list/.test(t), 'stacks: no list', t);
+  t = await problems({ schemaVersion: 1, repositories: [rp('Data', 'ZSMOKE_R23'), rp('App', 'ZSMOKE_APP')] });
+  ok(/objects checked/.test(t) && !/descriptor:/.test(t), 'descriptor with schemaVersion 1 as before', t);
   r = await call('read_objects', { repo });
   ok(r.isError && /"objects" \(array\) is required/.test(r.text), 'read_objects: missing argument is an error', r.text);
 } catch (e) {

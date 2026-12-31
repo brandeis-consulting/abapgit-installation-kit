@@ -308,6 +308,10 @@
 *&  packages[].stacks: a package only for these ABAP releases (exact year,
 *&                e.g. "2025") or CLOUD; elsewhere not created, folder
 *&                excluded (REPO_RELEASE)
+*&  repositories[].stacks, apps[].stacks: the same for a repository or a
+*&                launchpad app (schemaVersion 2): elsewhere it is not part
+*&                of the project, neither installed nor uninstalled
+*&                (REPO_OTHERREL, hint)
 *& Prio 3 - objects: all checks below.
 *&
 *& Check after a real installation (P_VERIFY, changes nothing), per
@@ -2088,7 +2092,6 @@ CLASS lcl_kit DEFINITION FINAL.
     "! project's (REPO_FOREIGN, REPO_NAMESPACE), so they never keep the project in Installed projects
     METHODS run_repo_flags RETURNING VALUE(r) TYPE char8.
     " release-dependent packages (key stacks of the descriptor) and transport routes
-    METHODS system_release RETURNING VALUE(r) TYPE i.
     " year of the ABAP Platform release of this system (2023, 2025, ...), empty when unknown
     METHODS system_year RETURNING VALUE(r) TYPE string.
     " packages of the descriptor that name other releases (key stacks)
@@ -2129,6 +2132,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS request_open RETURNING VALUE(r) TYPE abap_bool.
     "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
+    "! Hint per repository of the descriptor that is for other releases only (key stacks), one row for such apps
+    METHODS find_other_release.
     "! Which package of the installation descriptor the root package is or lies below (empty: none)
     METHODS root_own_kind RETURNING VALUE(r) TYPE string.
     METHODS short_finding IMPORTING is_issue TYPE ty_issue RETURNING VALUE(r) TYPE string.
@@ -5541,6 +5546,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " Prio 0 - precondition: root package exists with rootLanguageVersion of the descriptor (+ abapGit)
     check_root( ).
     check_root_foreign( ).
+    find_other_release( ).
     " the packages for Fiori and authorization content receive the project's content (packages, catalogs,
     " apps, moved objects): one that is not the project's stops an installation before any change
     IF p_uninst = abap_false.
@@ -6192,6 +6198,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `and releases it afterwards; a stopped run can leave it. The step releases it (abapGit API, ` &&
                                  `no object changes); the next pull takes the head of the branch. A commit you chose yourself ` &&
                                  `for the entry repository is released as well.`
+      WHEN 'REPO_OTHERREL'  THEN `Information: the installation descriptor gives this repository or app only to other releases (key ` &&
+                                 `stacks). On this system it is not part of the project: never pulled, never uninstalled. After an upgrade ` &&
+                                 `its package can still be here: remove it with abapGit if nobody needs it.`
       WHEN 'REPO_STAYS'     THEN `This run asks for a branch (P_BRANCH) the repository does not have, and the descriptor names ` &&
                                  `none for it: the repository stays on the branch it is installed on and is updated from there.`
       WHEN 'REPO_BRANCH'    THEN `Critical: the abapGit repository is on another branch than this run wants (P_BRANCH ` &&
@@ -8648,23 +8657,8 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD system_release.
-    SELECT SINGLE release FROM cvers WHERE component = 'SAP_BASIS' INTO @DATA(lv_release).
-    r = COND #( WHEN lv_release CO '0123456789 ' AND lv_release IS NOT INITIAL THEN CONV i( lv_release ) ).
-  ENDMETHOD.
-
-
   METHOD system_year.
-    DATA(lv_system) = system_release( ).
-    CHECK lv_system > 0.
-    DATA(lv_year) = 2019.
-    WHILE lv_year < 2100.
-      lv_year += 1.
-      IF zcl_aik_abapgit=>release_of_year( |{ lv_year }| ) = lv_system.
-        r = |{ lv_year }|.
-        RETURN.
-      ENDIF.
-    ENDWHILE.
+    r = zcl_aik_descriptor=>system_year( ).
   ENDMETHOD.
 
 
@@ -8678,14 +8672,7 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD not_for_year.
     CHECK i_year IS NOT INITIAL.
     LOOP AT it_packages INTO DATA(ls_package) WHERE stacks IS NOT INITIAL.
-      DATA(lv_relevant) = abap_false.
-      LOOP AT ls_package-stacks INTO DATA(lv_stack).
-        IF condense( lv_stack ) = condense( CONV string( i_year ) ).
-          lv_relevant = abap_true.
-          EXIT.
-        ENDIF.
-      ENDLOOP.
-      IF lv_relevant = abap_false.
+      IF zcl_aik_descriptor=>is_for( it_stacks = ls_package-stacks i_year = i_year ) = abap_false.
         APPEND to_upper( condense( ls_package-name ) ) TO rt.
       ENDIF.
     ENDLOOP.
@@ -13118,6 +13105,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
     " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
     find_kit( ).
+    find_other_release( ).
     " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
     find_role_request( ).
     " the root is the parent of the project's packages: one of them as root would take the whole
@@ -13960,6 +13948,29 @@ CLASS lcl_kit IMPLEMENTATION.
       lv_at = lv_up.
       CLEAR lv_up.
     ENDDO.
+  ENDMETHOD.
+
+
+  METHOD find_other_release.
+    " they are not in the descriptor the run works with: said once, so nobody looks for them
+    LOOP AT zcl_aik_descriptor=>gs_other-repositories INTO DATA(ls_repo).
+      add( i_prio = 5 i_kind = COND #( WHEN p_uninst = abap_true THEN c_uninst ELSE c_install ) i_category = 'REPO_OTHERREL'
+           i_object = 'DEVC' i_name = CONV #( ls_repo-package )
+           i_info = |{ ls_repo-name } ({ ls_repo-url }{ COND string( WHEN ls_repo-branch IS NOT INITIAL THEN |, branch { ls_repo-branch }| ) }) | &&
+                    |is for { concat_lines_of( table = ls_repo-stacks sep = `, ` ) } only (stacks), this system is { system_year( ) }: | &&
+                    COND string( WHEN line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] )
+                                   THEN `another entry of the descriptor counts here`
+                                 WHEN package_exists( CONV #( ls_repo-package ) ) = abap_true
+                                   THEN |left out; its package { ls_repo-package } is in the system and stays as it is|
+                                 ELSE `left out` ) ).
+    ENDLOOP.
+    CHECK zcl_aik_descriptor=>gs_other-apps IS NOT INITIAL.
+    DATA(lt_apps) = VALUE string_table( FOR ls_app IN zcl_aik_descriptor=>gs_other-apps
+      ( |{ ls_app-launchpad_app-semantic_object }-{ ls_app-launchpad_app-action } (for { concat_lines_of( table = ls_app-stacks sep = `, ` ) })| ) ).
+    add( i_prio = 5 i_kind = COND #( WHEN p_uninst = abap_true THEN c_uninst ELSE c_install ) i_category = 'REPO_OTHERREL'
+         i_object = 'DEVC' i_name = CONV #( p_all )
+         i_info = |Launchpad apps for other releases left out (stacks), this system is { system_year( ) }: | &&
+                  |{ concat_lines_of( table = lt_apps sep = `, ` ) }| ).
   ENDMETHOD.
 
 
@@ -19958,8 +19969,8 @@ CLASS ltc_descriptor IMPLEMENTATION.
   METHOD broken_json_is_named.
     zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = `{"schemaVersion":1,"repositories":[` IMPORTING e_error = DATA(lv_error) ).
     cl_abap_unit_assert=>assert_not_initial( lv_error ).
-    zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = `{"schemaVersion":2}` IMPORTING e_error = lv_error ).
-    cl_abap_unit_assert=>assert_char_cp( exp = `*schemaVersion 2 not supported*` act = lv_error ).
+    zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = `{"schemaVersion":3}` IMPORTING e_error = lv_error ).
+    cl_abap_unit_assert=>assert_char_cp( exp = `*schemaVersion 3 not supported*` act = lv_error ).
   ENDMETHOD.
 
 

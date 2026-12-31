@@ -301,6 +301,17 @@ class Repo {
     for (const p of Array.isArray(d?.packages) ? d.packages : []) {
       if (p?.name) this.descriptorPackages.set(String(p.name).toUpperCase(), { parent: p.parent ? String(p.parent).toUpperCase() : null, languageVersion: p.languageVersion, description: p.description, stacks: Array.isArray(p.stacks) ? p.stacks.map(String) : null });
     }
+    // repositories[].stacks: the releases of the repository package. Several entries for one package
+    // (one per release): together; one entry without stacks = all releases
+    this.repositoryStacks = new Map();
+    for (const r of Array.isArray(d?.repositories) ? d.repositories : []) {
+      if (!r?.package) continue;
+      const k = String(r.package).toUpperCase();
+      const s = Array.isArray(r.stacks) && r.stacks.length ? r.stacks.map(String) : null;
+      const before = this.repositoryStacks.get(k);
+      this.repositoryStacks.set(k, before === undefined ? s : before && s ? [...before, ...s] : null);
+    }
+    this.descriptorProblems = stacksProblems(d);
     // the root package (also written as parent "ROOT"): rootLanguageVersion, default abapCloud as in the
     // installer; ends a walk up the parents (kept apart from packages[]: it is no package of the repository)
     this.descriptorRoot = d?.rootPackage
@@ -371,13 +382,16 @@ class Repo {
     }
   }
 
-  // Releases ("stacks") of a package: its own descriptor entry or the nearest parent's; null = all.
+  // Releases ("stacks") of a package: its own descriptor entry (packages[], then repositories[]) or the
+  // nearest parent's; null = all.
   stacksOf(pkg) {
     const seen = new Set();
     for (let p = pkg; p && !seen.has(p); p = this.parentPackage(p)) {
       seen.add(p);
       const s = this.descriptorPackages.get(p)?.stacks;
       if (s?.length) return s;
+      const r = this.repositoryStacks.get(p);
+      if (r?.length) return r;
     }
     return null;
   }
@@ -2081,6 +2095,42 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// Rules of the kit for "stacks" on repositories[] and apps[], checked for every release the descriptor
+// names (the kit itself sees only the release of its system). Returns the problems as lines.
+function stacksProblems(d) {
+  const out = [];
+  const list = (x) => (Array.isArray(x) ? x.filter((e) => e && typeof e === 'object') : []);
+  const up = (s) => String(s ?? '').trim().toUpperCase();
+  const stacks = (e) => (Array.isArray(e.stacks) ? e.stacks.map(up) : []);
+  const apart = (a, b) => stacks(a).length > 0 && stacks(b).length > 0 && !stacks(a).some((s) => stacks(b).includes(s));
+  const repos = list(d?.repositories);
+  const apps = list(d?.apps);
+  const appKey = (a) => `${a.serviceBinding ?? ''} ${a.launchpadApp?.semanticObject ?? ''}-${a.launchpadApp?.action ?? ''}`;
+  const all = [...repos.map((e) => [`repository ${e.name}`, e]), ...apps.map((e) => [`app ${appKey(e)}`, e])];
+  for (const [what, e] of all) {
+    if (e.stacks !== undefined && !Array.isArray(e.stacks)) { out.push(`descriptor: ${what}: stacks must be a list, e.g. ["2023"]`); continue; }
+    if (stacks(e).length && Number(d.schemaVersion) !== 2) out.push(`descriptor: ${what}: stacks here needs "schemaVersion": 2 (kit 0.6 or later)`);
+    for (const s of stacks(e)) if (s !== 'CLOUD' && !/^20(2[0-35-9]|[3-9]\d)$/.test(s)) out.push(`descriptor: ${what}: stacks '${s}' - valid values: the year of a release ("2023", "2025") or "CLOUD"`);
+  }
+  if (Number(d?.schemaVersion) !== 2) return out;
+  const pairs = (l, same, text) => l.forEach((a, i) => l.slice(i + 1).forEach((b) => { if (same(a, b) && !apart(a, b)) out.push(text(a, b)); }));
+  pairs(repos, (a, b) => up(a.name) === up(b.name) || up(a.package) === up(b.package),
+    (a, b) => `descriptor: repositories ${a.name} and ${b.name}: same name or package - allowed only when both have stacks and no release is in both`);
+  pairs(apps, (a, b) => appKey(a) === appKey(b),
+    (a) => `descriptor: app ${appKey(a)} stands there twice - allowed only when both have stacks and no release is in both`);
+  // what a repository needs has to be there on each of its releases
+  const years = [...new Set(repos.flatMap(stacks))].sort();
+  const on = (e, y) => !stacks(e).length || stacks(e).includes(y);
+  for (const r of repos) {
+    for (const need of Array.isArray(r.dependsOn) ? r.dependsOn : []) {
+      const found = repos.filter((x) => x.name === need);
+      const missing = years.filter((y) => on(r, y) && !found.some((x) => on(x, y)));
+      if (found.length && missing.length) out.push(`descriptor: repository ${r.name}: dependsOn '${need}' is not there for ${missing.join(', ')} (stacks)`);
+    }
+  }
+  return out;
+}
+
 // Opens a repository the way the MCP server and the CLI both do: for FOLDER_LOGIC FULL the package of
 // src/ comes from the installation descriptor (the repository entry whose url is the origin), else from
 // the parents the descriptor names for the first-level packages.
@@ -2092,8 +2142,11 @@ function descriptorRepoPackage(root) {
   if (!Array.isArray(repos) || !repos.length) return null;
   const norm = (u) => String(u || '').toLowerCase().replace(/\.git$/, '').replace(/\/+$/, '');
   const origin = norm(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
-  const hit = repos.find((r) => origin && norm(r?.url) === origin) || (repos.length === 1 ? repos[0] : null);
-  return hit?.package ? String(hit.package).toUpperCase() : null;
+  // one entry per release (stacks) may name the same url: only a package they share is clear
+  let hits = repos.filter((r) => origin && norm(r?.url) === origin);
+  if (!hits.length && repos.length === 1) hits = repos;
+  const packages = new Set(hits.map((r) => (r?.package ? String(r.package).toUpperCase() : null)));
+  return packages.size === 1 ? [...packages][0] : null;
 }
 
 function openRepo(root) {

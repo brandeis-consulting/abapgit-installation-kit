@@ -21,6 +21,11 @@ CLASS ltc_run_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS last_run RETURNING VALUE(rs) TYPE zcl_aik_run_log=>ty_run.
     METHODS stopped_with IMPORTING i_category TYPE csequence i_text TYPE csequence.
     METHODS nothing_open FOR TESTING.
+    "! JSON with a repository and an app that are for 2020 only
+    METHODS other_release RETURNING VALUE(r) TYPE string.
+    METHODS other_release_not_pulled FOR TESTING.
+    METHODS other_release_not_uninstalled FOR TESTING.
+    METHODS other_release_is_needed FOR TESTING.
     METHODS test_run_shows_the_steps FOR TESTING.
     METHODS test_run_of_an_app FOR TESTING.
     METHODS check_only FOR TESTING.
@@ -99,6 +104,47 @@ CLASS ltc_run_db IMPLEMENTATION.
     " the log has the run with its end, and abapGit was asked to change nothing
     cl_abap_unit_assert=>assert_not_initial( last_run( )-finished_at ).
     cl_abap_unit_assert=>assert_initial( mo_git->mt_calls ).
+  ENDMETHOD.
+
+  METHOD other_release.
+    r = replace( val = replace( val = json( ) sub = `"schemaVersion":1` with = `"schemaVersion":2,"rootLanguageVersion":"NAC"` )
+                 sub = `"repositories":[` with = `"apps":[{"serviceBinding":"ZUT_SRV","stacks":["2020"],"launchpadApp":{"semanticObject":"ZObj","action":"show"}}],` &&
+                 `"repositories":[{"name":"Old","url":"https://github.com/o/old","package":"ZUT_OLD","branch":"r2020","stacks":["2020"]},` ).
+  ENDMETHOD.
+
+  METHOD other_release_not_pulled.
+    run_it( i_json = other_release( ) ).
+    says( i_category = 'REPO_OTHERREL' i_name = 'ZUT_OLD' i_text = `Old (https://github.com/o/old, branch r2020) is for 2020 only (stacks), this system is*left out` ).
+    says( i_category = 'REPO_OTHERREL' i_name = c_root i_text = `Launchpad apps for other releases left out*ZObj-show (for 2020)` ).
+    says( i_category = 'PLAN_REPO' i_name = c_core ).
+    none( i_category = 'PLAN_REPO' i_name = 'ZUT_OLD' ).
+    none( i_category = 'REPO_MISSING' i_name = 'ZUT_OLD' ).
+    none( i_category = 'PKG_MISSING' i_name = 'ZUT_OLD' ).
+    " named in S_REPO it is not taken either
+    s_repo[] = VALUE #( ( sign = 'I' option = 'EQ' low = 'OLD' ) ).
+    run_it( i_json = other_release( ) ).
+    none( i_category = 'REPO_MISSING' i_name = 'ZUT_OLD' ).
+  ENDMETHOD.
+
+  METHOD other_release_not_uninstalled.
+    " its package came before an upgrade of the system: all repositories go, this one stays
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_OLD' parentcl = c_root ) ) ).
+    object( i_object = 'PROG' i_name = 'ZUT_OLD_REPORT' i_package = 'ZUT_OLD' ).
+    object( i_object = 'PROG' i_name = 'ZUT_REPORT' ).
+    p_nodisp = abap_true.
+    run_it( i_uninst = abap_true i_json = other_release( ) ).
+    says( i_category = 'REPO_OTHERREL' i_name = 'ZUT_OLD' i_text = `*its package ZUT_OLD is in the system and stays as it is` ).
+    says( i_category = 'UNINST_OBJ' i_name = c_demo ).
+    LOOP AT mo->mt_issues INTO DATA(ls_row) WHERE category CP 'UNINST*'.
+      cl_abap_unit_assert=>assert_false( xsdbool( ls_row-obj_name CS 'ZUT_OLD' OR ls_row-info CS 'ZUT_OLD' ) ).
+    ENDLOOP.
+    DATA(lt_tree) = mo->subtree( c_root ).
+    cl_abap_unit_assert=>assert_false( xsdbool( line_exists( lt_tree[ table_line = 'ZUT_OLD' ] ) ) ).
+  ENDMETHOD.
+
+  METHOD other_release_is_needed.
+    run_it( i_json = replace( val = other_release( ) sub = `"dependsOn":["Core"]` with = `"dependsOn":["Core","Old"]` ) ).
+    stopped_with( i_category = 'NO_DESCRIPTOR' i_text = `*repository Demo: dependsOn 'Old' is for 2020 only (stacks)*` ).
   ENDMETHOD.
 
   METHOD nothing_open.

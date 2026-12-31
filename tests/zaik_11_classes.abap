@@ -356,3 +356,199 @@ CLASS ltc_only_text_differs IMPLEMENTATION.
     cl_abap_unit_assert=>assert_false( zcl_aik_abapgit=>only_text_differs( i_local = CONV #( 'FFFE' ) i_remote = CONV #( 'FF' ) ) ).
   ENDMETHOD.
 ENDCLASS.
+
+CLASS ltc_other_release DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  " #150: key stacks on repositories and apps - one descriptor, other repositories per release
+  PRIVATE SECTION.
+    DATA mv_here TYPE string.
+    METHODS setup.
+    "! an entry of repositories[]; I_MORE starts with a comma
+    METHODS repo IMPORTING i_name TYPE string i_stacks TYPE string DEFAULT `` i_package TYPE string OPTIONAL i_more TYPE string DEFAULT ``
+                 RETURNING VALUE(r) TYPE string.
+    METHODS app IMPORTING i_stacks TYPE string DEFAULT `` i_title TYPE string DEFAULT `A` RETURNING VALUE(r) TYPE string.
+    METHODS read IMPORTING i_repos TYPE string i_more TYPE string DEFAULT `` i_version TYPE i DEFAULT 2
+                 EXPORTING es TYPE zcl_aik_descriptor=>ty_descriptor es_other TYPE zcl_aik_descriptor=>ty_descriptor e_error TYPE string.
+    METHODS wrong IMPORTING i_repos TYPE string i_text TYPE string i_more TYPE string DEFAULT `` i_version TYPE i DEFAULT 2.
+    METHODS right IMPORTING i_repos TYPE string i_more TYPE string DEFAULT `` i_version TYPE i DEFAULT 2
+                  EXPORTING es TYPE zcl_aik_descriptor=>ty_descriptor es_other TYPE zcl_aik_descriptor=>ty_descriptor.
+    METHODS version_one_as_before FOR TESTING.
+    METHODS version_two_is_needed FOR TESTING.
+    METHODS values_are_checked FOR TESTING.
+    METHODS year_as_a_number FOR TESTING.
+    METHODS other_repository_left_out FOR TESTING.
+    METHODS one_name_per_release FOR TESTING.
+    METHODS twice_on_one_release FOR TESTING.
+    METHODS needs_another_release FOR TESTING.
+    METHODS may_need_the_variant FOR TESTING.
+    METHODS nothing_for_this_release FOR TESTING.
+    METHODS release_not_known FOR TESTING.
+    METHODS apps_per_release FOR TESTING.
+    METHODS packages_go_along FOR TESTING.
+    METHODS package_below_left_out FOR TESTING.
+    METHODS cycle_on_this_release FOR TESTING.
+    METHODS lists_without_common_year FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_other_release IMPLEMENTATION.
+  METHOD setup.
+    mv_here = zcl_aik_descriptor=>system_year( ).
+    cl_abap_unit_assert=>assert_not_initial( mv_here ).
+  ENDMETHOD.
+
+  METHOD repo.
+    r = |\{"name":"{ i_name }","url":"https://github.com/o/{ to_lower( i_name ) }","package":"{ COND string( WHEN i_package IS INITIAL
+      THEN |Z{ to_upper( i_name ) }| ELSE i_package ) }"{ COND string( WHEN i_stacks IS NOT INITIAL THEN |,"stacks":[{ i_stacks }]| ) }{ i_more }\}|.
+  ENDMETHOD.
+
+  METHOD app.
+    r = |\{"serviceBinding":"ZUT_SRV","launchpadApp":\{"catalog":"ZC","semanticObject":"ZObj","action":"show","ui5AppId":"{ i_title }"\}| &&
+        |{ COND string( WHEN i_stacks IS NOT INITIAL THEN |,"stacks":[{ i_stacks }]| ) }\}|.
+  ENDMETHOD.
+
+  METHOD read.
+    zcl_aik_descriptor=>read( EXPORTING i_url = `` i_json = |\{"schemaVersion":{ i_version },"repositories":[{ i_repos }]{ i_more }\}|
+                              IMPORTING es = es es_other = es_other e_error = e_error ).
+  ENDMETHOD.
+
+  METHOD wrong.
+    read( EXPORTING i_repos = i_repos i_more = i_more i_version = i_version IMPORTING es = DATA(ls) es_other = DATA(ls_other) e_error = DATA(lv_error) ).
+    cl_abap_unit_assert=>assert_char_cp( act = lv_error exp = i_text ).
+    cl_abap_unit_assert=>assert_initial( ls ).
+    cl_abap_unit_assert=>assert_initial( ls_other ).
+  ENDMETHOD.
+
+  METHOD right.
+    read( EXPORTING i_repos = i_repos i_more = i_more i_version = i_version IMPORTING es = es es_other = es_other e_error = DATA(lv_error) ).
+    cl_abap_unit_assert=>assert_initial( lv_error ).
+  ENDMETHOD.
+
+  METHOD version_one_as_before.
+    " also what version 2 refuses: the same package twice
+    right( EXPORTING i_version = 1 i_repos = |{ repo( `Core` ) },{ repo( i_name = `Demo` i_package = `ZCORE` ) }|
+           IMPORTING es = DATA(ls_one) es_other = DATA(ls_other) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_one-repositories ) exp = 2 ).
+    cl_abap_unit_assert=>assert_initial( ls_other ).
+    " without the key both versions say the same
+    right( EXPORTING i_version = 1 i_repos = |{ repo( `Core` ) },{ repo( `Demo` ) }| i_more = |,"apps":[{ app( ) }]| IMPORTING es = ls_one ).
+    right( EXPORTING i_version = 2 i_repos = |{ repo( `Core` ) },{ repo( `Demo` ) }| i_more = |,"apps":[{ app( ) }]| IMPORTING es = DATA(ls_two) ).
+    ls_two-schema_version = 1.
+    cl_abap_unit_assert=>assert_equals( act = ls_two exp = ls_one ).
+  ENDMETHOD.
+
+  METHOD version_two_is_needed.
+    wrong( i_version = 1 i_repos = repo( i_name = `Core` i_stacks = |"{ mv_here }"| ) i_text = `*repository Core: stacks here needs "schemaVersion": 2*` ).
+    wrong( i_version = 1 i_repos = repo( `Core` ) i_more = |,"apps":[{ app( i_stacks = |"{ mv_here }"| ) }]|
+           i_text = `*app ZUT_SRV ZObj-show: stacks here needs "schemaVersion": 2*` ).
+  ENDMETHOD.
+
+  METHOD values_are_checked.
+    wrong( i_repos = repo( i_name = `Core` i_stacks = `"1899"` ) i_text = `*repository Core: stacks '1899' - valid values*` ).
+    wrong( i_repos = repo( `Core` ) i_more = |,"apps":[{ app( i_stacks = `"2023","soon"` ) }]| i_text = `*app ZUT_SRV ZObj-show: stacks 'soon' - valid values*` ).
+  ENDMETHOD.
+
+  METHOD year_as_a_number.
+    right( EXPORTING i_repos = |{ repo( i_name = `Core` i_stacks = mv_here ) },{ repo( i_name = `Old` i_stacks = `2020` ) }| IMPORTING es = DATA(ls_desc) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-repositories ) exp = 1 ).
+  ENDMETHOD.
+
+  METHOD other_repository_left_out.
+    right( EXPORTING i_repos = |{ repo( `Core` ) },{ repo( i_name = `Old` i_stacks = `"2020","cloud"` ) },| &&
+                               |{ repo( i_name = `Here` i_stacks = |"2020","{ mv_here }"| ) }|
+           IMPORTING es = DATA(ls_desc) es_other = DATA(ls_other) ).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( table = VALUE string_table( FOR ls IN ls_desc-repositories ( ls-name ) ) sep = ` ` )
+                                        exp = `Core Here` ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_other-repositories ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_other-repositories[ 1 ]-package exp = `ZOLD` ).
+  ENDMETHOD.
+
+  METHOD one_name_per_release.
+    right( EXPORTING i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` i_more = `,"branch":"old"` ) },| &&
+                               |{ repo( i_name = `Core` i_stacks = |"{ mv_here }"| i_more = `,"branch":"here"` ) }|
+           IMPORTING es = DATA(ls_desc) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-repositories ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_desc-repositories[ 1 ]-branch exp = `here` ).
+  ENDMETHOD.
+
+  METHOD twice_on_one_release.
+    CONSTANTS c_text TYPE string VALUE `*same name or package - allowed only when both have stacks and no release is in both`.
+    wrong( i_repos = |{ repo( i_name = `Core` i_stacks = `"2020","2021"` ) },{ repo( i_name = `CORE` i_stacks = `"2021"` i_package = `ZB` ) }| i_text = c_text ).
+    wrong( i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` ) },{ repo( `Core` ) }| i_text = c_text ).
+    wrong( i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` ) },{ repo( i_name = `Demo` i_package = `ZCORE` ) }| i_text = c_text ).
+  ENDMETHOD.
+
+  METHOD needs_another_release.
+    wrong( i_repos = |{ repo( i_name = `Core` i_stacks = `"2020","2021"` ) },{ repo( i_name = `Demo` i_more = `,"dependsOn":["Core"]` ) }|
+           i_text  = |*repository Demo: dependsOn 'Core' is for 2020, 2021 only (stacks), this system is { mv_here }| ).
+    " both are for the other release: nothing to say
+    right( i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` ) },{ repo( i_name = `Demo` i_stacks = `"2020"` i_more = `,"dependsOn":["Core"]` ) },| &&
+                     repo( `Here` ) ).
+  ENDMETHOD.
+
+  METHOD may_need_the_variant.
+    right( EXPORTING i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` ) },{ repo( i_name = `Core` i_stacks = |"{ mv_here }"| ) },| &&
+                               repo( i_name = `Demo` i_more = `,"dependsOn":["Core"]` )
+           IMPORTING es = DATA(ls_desc) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-repositories ) exp = 2 ).
+  ENDMETHOD.
+
+  METHOD nothing_for_this_release.
+    wrong( i_repos = repo( i_name = `Core` i_stacks = `"2020"` ) i_text = |*no repository is for the release of this system ({ mv_here })*| ).
+  ENDMETHOD.
+
+  METHOD release_not_known.
+    " as for packages: nothing is left out - unless a repository stands there per release
+    DATA(ls_desc) = VALUE zcl_aik_descriptor=>ty_descriptor( repositories = VALUE #( ( name = `Core` package = `ZCORE` )
+      ( name = `Old` package = `ZOLD` stacks = VALUE #( ( `2020` ) ) ) ) ).
+    cl_abap_unit_assert=>assert_initial( zcl_aik_descriptor=>for_release( EXPORTING i_year = `` CHANGING cs = ls_desc ) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-repositories ) exp = 2 ).
+    APPEND VALUE #( name = `old` package = `ZOLD` stacks = VALUE #( ( `2021` ) ) ) TO ls_desc-repositories.
+    cl_abap_unit_assert=>assert_char_cp( act = zcl_aik_descriptor=>for_release( EXPORTING i_year = `` CHANGING cs = ls_desc )
+                                         exp = `repository Old stands there once per release*does not know the release of this system` ).
+  ENDMETHOD.
+
+  METHOD apps_per_release.
+    right( EXPORTING i_repos = repo( `Core` ) i_more = |,"apps":[{ app( i_stacks = `"2020"` i_title = `old` ) },{ app( i_stacks = |"{ mv_here }"| i_title = `here` ) }]|
+           IMPORTING es = DATA(ls_desc) es_other = DATA(ls_other) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-apps ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_desc-apps[ 1 ]-launchpad_app-ui5_app_id exp = `here` ).
+    cl_abap_unit_assert=>assert_equals( act = ls_other-apps[ 1 ]-launchpad_app-ui5_app_id exp = `old` ).
+    wrong( i_repos = repo( `Core` ) i_more = |,"apps":[{ app( i_stacks = `"2020"` ) },{ app( ) }]|
+           i_text  = `*app ZUT_SRV ZObj-show stands there twice*` ).
+  ENDMETHOD.
+
+  METHOD packages_go_along.
+    right( EXPORTING i_repos = |{ repo( `Core` ) },{ repo( i_name = `Old` i_stacks = `"2020"` ) }|
+                     i_more  = `,"packages":[{"name":"ZOLD_B","parent":"ZOLD_A"},{"name":"ZOLD_A","parent":"ZOLD"},{"name":"ZOLD","parent":"ROOT"},{"name":"ZCORE","parent":"ROOT"}]`
+           IMPORTING es = DATA(ls_desc) ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-packages ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_desc-packages[ 1 ]-name exp = `ZCORE` ).
+    " the package of a variant that counts here stays
+    right( EXPORTING i_repos = |{ repo( i_name = `Core` i_stacks = `"2020"` ) },{ repo( i_name = `Core` i_stacks = |"{ mv_here }"| ) }|
+                     i_more  = `,"packages":[{"name":"ZCORE","parent":"ROOT"}]` IMPORTING es = ls_desc ).
+    cl_abap_unit_assert=>assert_equals( act = lines( ls_desc-packages ) exp = 1 ).
+  ENDMETHOD.
+
+  METHOD package_below_left_out.
+    wrong( i_repos = |{ repo( `Core` ) },{ repo( i_name = `Old` i_stacks = `"2020"` ) }| i_more = `,"packages":[{"name":"ZCORE","parent":"ZOLD"}]`
+           i_text  = `*package ZCORE: parent 'ZOLD' belongs to a repository that is not for the release*give it another parent` ).
+    wrong( i_repos = |{ repo( `Core` ) },{ repo( i_name = `Old` i_stacks = `"2020"` ) }|
+           i_more  = `,"fioriAuthContent":{"AC":"ZFAC"},"packages":[{"name":"ZFAC","parent":"ZOLD"}]`
+           i_text  = `*package ZFAC: parent 'ZOLD' belongs to*` ).
+  ENDMETHOD.
+
+  METHOD cycle_on_this_release.
+    DATA(lv_b) = repo( i_name = `B` i_more = `,"dependsOn":["A"]` ).
+    wrong( i_repos = |{ repo( i_name = `A` i_stacks = `"2020"` ) },{ repo( i_name = `A` i_stacks = |"{ mv_here }"| i_more = `,"dependsOn":["B"]` ) },{ lv_b }|
+           i_text  = `*dependsOn cycle between*` ).
+    right( i_repos = |{ repo( i_name = `A` i_stacks = `"2020"` i_more = `,"dependsOn":["B"]` ) },{ repo( i_name = `A` i_stacks = |"{ mv_here }"| ) },{ lv_b }| ).
+  ENDMETHOD.
+
+  METHOD lists_without_common_year.
+    cl_abap_unit_assert=>assert_true( zcl_aik_descriptor=>exclude_each_other( it_one = VALUE #( ( `2023` ) ) it_two = VALUE #( ( `2025` ) ( `CLOUD` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_descriptor=>exclude_each_other( it_one = VALUE #( ( `cloud` ) ) it_two = VALUE #( ( `2025` ) ( `CLOUD` ) ) ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_descriptor=>exclude_each_other( it_one = VALUE #( ) it_two = VALUE #( ( `2025` ) ) ) ).
+    cl_abap_unit_assert=>assert_true( zcl_aik_descriptor=>is_for( it_stacks = VALUE #( ) i_year = `2025` ) ).
+    cl_abap_unit_assert=>assert_true( zcl_aik_descriptor=>is_for( it_stacks = VALUE #( ( ` 2025 ` ) ) i_year = `2025` ) ).
+    cl_abap_unit_assert=>assert_false( zcl_aik_descriptor=>is_for( it_stacks = VALUE #( ( `CLOUD` ) ) i_year = `2025` ) ).
+  ENDMETHOD.
+ENDCLASS.

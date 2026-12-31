@@ -50,7 +50,7 @@ const TOOLS = [
       + 'SRVB serviceDefinition, optional bindingType (odataV4Ui default|odataV4WebApi|odataV2Ui|odataV2WebApi),serviceVersion (1 default),published (true default). '
       + 'DTEL domain|dataType+length,labels; DOMA dataType,length,values; MSAG messages. '
       + 'delete:true; edits[{old,new,key?}] instead of source for small changes (old exactly once). '
-      + 'An object that exists once per release (descriptor packages[].stacks) needs "package". '
+      + 'An object that exists once per release (descriptor packages[].stacks or repositories[].stacks) needs "package". '
       + 'Omitted keys keep existing values (defaults for new objects). Language version comes from the package: omit it.',
     inputSchema: {
       type: 'object',
@@ -76,7 +76,7 @@ const TOOLS = [
   },
   {
     name: 'check',
-    description: 'Local check without SAP: object names referenced in CDS, BDEF, SRVD, DDLX, DCLS, SRVB and behavior pools exist in the repo or a sibling clone (non-Z/Y = SAP); source names match file names; XML parses.',
+    description: 'Local check without SAP: object names referenced in CDS, BDEF, SRVD, DDLX, DCLS, SRVB and behavior pools exist in the repo or a sibling clone (non-Z/Y = SAP); source names match file names; XML parses; "stacks" in the installation descriptor fit together.',
     inputSchema: { type: 'object', properties: { repo: REPO, package: { type: 'string', description: 'Limit to package incl. subpackages' } }, required: ['repo'] },
   },
   {
@@ -372,6 +372,7 @@ function check(args) {
     scope = scope.filter((o) => o.dir === dir || o.dir.startsWith(dir + path.sep));
   }
   const { problems, found } = checkObjects(repo, scope);
+  problems.unshift(...repo.descriptorProblems);
   const lines = [problems.length ? `PROBLEMS: ${problems.length} (${scope.length} objects checked)` : `OK: ${scope.length} objects checked`, ...problems];
   if (found.size) lines.push(`info: ${[...found].map(([r, n]) => `${n} reference(s) found in ../${r}`).join(', ')} (must be installed first)`);
   const lint = runAbaplint(repo, args.package ? repo.pkgDirs.get(String(args.package).toUpperCase()) : null);
