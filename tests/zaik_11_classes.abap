@@ -300,6 +300,70 @@ CLASS ltc_gone_on_github IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 
+CLASS ltc_stays_without_file DEFINITION FINAL INHERITING FROM ltc_db FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  " #315: GitHub has no file of it, still no pull deletes it
+  PRIVATE SECTION.
+    CONSTANTS c_v2 TYPE string VALUE `/ZUT/UI_V2                         0001`.
+    METHODS stays IMPORTING i_object TYPE string it_gone TYPE string_table OPTIONAL RETURNING VALUE(r) TYPE abap_bool.
+    METHODS bindings.
+    METHODS namespace FOR TESTING.
+    METHODS service_of_a_binding FOR TESTING.
+    METHODS su22_of_a_binding FOR TESTING.
+    METHODS binding_goes_as_well FOR TESTING.
+    METHODS no_binding FOR TESTING.
+    METHODS other_objects FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_stays_without_file IMPLEMENTATION.
+  METHOD stays.
+    r = zcl_aik_abapgit=>stays_without_file( i_object = i_object it_gone = it_gone ).
+  ENDMETHOD.
+
+  METHOD bindings.
+    object( i_object = 'SRVB' i_name = '/ZUT/UI_V4' ).
+    object( i_object = 'SRVB' i_name = '/ZUT/UI_V2' ).
+    fill( i_table = 'USOBHASH' i_rows = |NAME={ repeat( val = `A` occ = 30 ) };TYPE=HT;PGMID=R3TR;OBJECT=G4BA;OBJ_NAME=/ZUT/UI_V4\|| &&
+                                        |NAME={ repeat( val = `B` occ = 30 ) };TYPE=HT;PGMID=R3TR;OBJECT=IWSV;OBJ_NAME={ c_v2 }\|| &&
+                                        |NAME={ repeat( val = `C` occ = 30 ) };TYPE=HT;PGMID=R3TR;OBJECT=G4BA;OBJ_NAME=/ZUT/OTHER| ).
+  ENDMETHOD.
+
+  METHOD namespace.
+    cl_abap_unit_assert=>assert_true( stays( `NSPC /ZUT/` ) ).
+  ENDMETHOD.
+
+  METHOD service_of_a_binding.
+    bindings( ).
+    cl_abap_unit_assert=>assert_true( stays( `G4BA /ZUT/UI_V4` ) ).
+    cl_abap_unit_assert=>assert_true( stays( |IWSV { c_v2 }| ) ).
+    cl_abap_unit_assert=>assert_true( stays( `IWMO /ZUT/UI_V2                      0001` ) ).
+  ENDMETHOD.
+
+  METHOD su22_of_a_binding.
+    bindings( ).
+    cl_abap_unit_assert=>assert_true( stays( |SUSH { repeat( val = `A` occ = 30 ) }HT| ) ).
+    cl_abap_unit_assert=>assert_true( stays( |SUSH { repeat( val = `B` occ = 30 ) }HT| ) ).
+    " values of a service without binding, and values nothing is known of
+    cl_abap_unit_assert=>assert_false( stays( |SUSH { repeat( val = `C` occ = 30 ) }HT| ) ).
+    cl_abap_unit_assert=>assert_false( stays( |SUSH { repeat( val = `D` occ = 30 ) }HT| ) ).
+    cl_abap_unit_assert=>assert_false( stays( `SUSH SHORT` ) ).
+  ENDMETHOD.
+
+  METHOD binding_goes_as_well.
+    bindings( ).
+    cl_abap_unit_assert=>assert_false( stays( i_object = `G4BA /ZUT/UI_V4` it_gone = VALUE #( ( `SRVB /ZUT/UI_V4` ) ) ) ).
+    cl_abap_unit_assert=>assert_true( stays( i_object = `G4BA /ZUT/UI_V4` it_gone = VALUE #( ( `SRVB /ZUT/UI_V2` ) ) ) ).
+  ENDMETHOD.
+
+  METHOD no_binding.
+    cl_abap_unit_assert=>assert_false( stays( `G4BA /ZUT/UI_V4` ) ).
+  ENDMETHOD.
+
+  METHOD other_objects.
+    bindings( ).
+    cl_abap_unit_assert=>assert_false( stays( `CLAS /ZUT/UI_V4` ) ).
+  ENDMETHOD.
+ENDCLASS.
+
 CLASS ltc_classrun_out DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   " what an initialization class writes becomes one line of text
   PRIVATE SECTION.

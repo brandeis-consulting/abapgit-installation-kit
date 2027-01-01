@@ -49,6 +49,11 @@ CLASS zcl_aik_abapgit DEFINITION PUBLIC FINAL CREATE PUBLIC.
     "! @parameter it_known | files abapGit keeps a checksum of
     CLASS-METHODS gone_on_github IMPORTING it_files TYPE tt_file_state it_known TYPE string_table
                                  RETURNING VALUE(r) TYPE abap_bool.
+    "! No pull deletes it although GitHub has no file of it: a namespace (other projects live in it), and what the
+    "! system generates for a service binding that stays - its service group or OData V2 service, with SU22 values
+    "! @parameter i_object | "TYPE NAME"
+    "! @parameter it_gone | objects gone on GitHub, "TYPE NAME"
+    CLASS-METHODS stays_without_file IMPORTING i_object TYPE csequence it_gone TYPE string_table RETURNING VALUE(r) TYPE abap_bool.
     "! Two package.devc.xml differ in the short text of the package and in nothing else
     CLASS-METHODS only_text_differs IMPORTING i_local TYPE xstring i_remote TYPE xstring RETURNING VALUE(r) TYPE abap_bool.
     "! Users with an inactive draft of the object, empty = none
@@ -135,19 +140,44 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    cv_branch = li_online->get_selected_branch( ).` )
       ( `  ENDIF.` )
       ( `ENDFORM.` )
+      " abapGit takes the state of the system as its last pull when a repository is registered: every object there
+      " looked pulled (gone on GitHub: deleted) and every change made here looked made on GitHub (overwritten
+      " without a word). Only files equal to GitHub are known; packages stay, the kit creates them itself
+      ( `FORM known_from_github USING ii_repo TYPE REF TO zif_abapgit_repo RAISING zcx_abapgit_exception.` )
+      ( `  DATA lt_sums   TYPE zif_abapgit_persistence=>ty_local_checksum_tt.` )
+      ( `  DATA lt_remote TYPE zif_abapgit_git_definitions=>ty_files_tt.` )
+      ( `  DATA lo_sums   TYPE REF TO zcl_abapgit_repo_checksums.` )
+      ( `  DATA ls_file   TYPE zif_abapgit_git_definitions=>ty_file_signature.` )
+      ( `  FIELD-SYMBOLS <ls_sum> LIKE LINE OF lt_sums.` )
+      ( `  lt_sums = ii_repo->checksums( )->get( ).` )
+      ( `  lt_remote = ii_repo->get_files_remote( ).` )
+      ( `  LOOP AT lt_sums ASSIGNING <ls_sum> WHERE item-obj_type IS NOT INITIAL AND item-obj_type <> 'DEVC'.` )
+      ( `    LOOP AT <ls_sum>-files INTO ls_file.` )
+      ( `      READ TABLE lt_remote TRANSPORTING NO FIELDS WITH KEY path = ls_file-path filename = ls_file-filename sha1 = ls_file-sha1.` )
+      ( `      IF sy-subrc <> 0.` )
+      ( `        DELETE <ls_sum>-files.` )
+      ( `      ENDIF.` )
+      ( `    ENDLOOP.` )
+      ( `  ENDLOOP.` )
+      ( `  DELETE lt_sums WHERE files IS INITIAL.` )
+      ( `  CREATE OBJECT lo_sums EXPORTING ii_repo = ii_repo.` )
+      ( `  lo_sums->force_write( lt_sums ).` )
+      ( `ENDFORM.` )
       ( `FORM repo_register USING iv_package TYPE devclass iv_url TYPE string iv_user TYPE string iv_token TYPE string` )
       ( `                  CHANGING cv_error TYPE string.` )
+      ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA lx_error TYPE REF TO zcx_abapgit_exception.` )
       ( `  TRY.` )
       ( `      IF iv_token IS NOT INITIAL.` )
       ( `        zcl_abapgit_login_manager=>set_basic( iv_uri = iv_url iv_username = iv_user iv_password = iv_token ).` )
       ( `      ENDIF.` )
-      ( `      zcl_abapgit_repo_srv=>get_instance( )->new_online(` )
+      ( `      li_repo = zcl_abapgit_repo_srv=>get_instance( )->new_online(` )
       ( `        iv_url            = iv_url` )
       ( `        iv_branch_name    = 'refs/heads/main'` )
       ( `        iv_package        = iv_package` )
       ( `        iv_folder_logic   = zif_abapgit_dot_abapgit=>c_folder_logic-full` )
       ( `        iv_abap_lang_vers = zif_abapgit_dot_abapgit=>c_abap_language_version-undefined ).` )
+      ( `      PERFORM known_from_github USING li_repo.` )
       ( `      COMMIT WORK AND WAIT.` )
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
       ( `      cv_error = lx_error->get_text( ).` )
@@ -357,6 +387,12 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `    ENDLOOP.` )
       ( `    IF zcl_aik_abapgit=>gone_on_github( it_files = lt_files it_known = lt_known ) = abap_true.` )
       ( `      APPEND lv_object TO ct_gone.` )
+      ( `    ENDIF.` )
+      ( `  ENDLOOP.` )
+      ( `  lt_objects = ct_gone.` )
+      ( `  LOOP AT lt_objects INTO lv_object.` )
+      ( `    IF zcl_aik_abapgit=>stays_without_file( i_object = lv_object it_gone = lt_objects ) = abap_true.` )
+      ( `      DELETE ct_gone WHERE table_line = lv_object.` )
       ( `    ENDIF.` )
       ( `  ENDLOOP.` )
       ( `ENDFORM.` )
@@ -1337,6 +1373,7 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `ENDFORM.` )
       ( `FORM repo_register_branch USING iv_package TYPE devclass iv_url TYPE string iv_user TYPE string` )
       ( `                                iv_token TYPE string iv_branch TYPE string CHANGING cv_error TYPE string.` )
+      ( `  DATA li_repo  TYPE REF TO zif_abapgit_repo.` )
       ( `  DATA lx_error TYPE REF TO zcx_abapgit_exception.` )
       ( `  DATA lv_name  TYPE string.` )
       ( `  lv_name = 'refs/heads/' && iv_branch.` )
@@ -1344,12 +1381,13 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
       ( `      IF iv_token IS NOT INITIAL.` )
       ( `        zcl_abapgit_login_manager=>set_basic( iv_uri = iv_url iv_username = iv_user iv_password = iv_token ).` )
       ( `      ENDIF.` )
-      ( `      zcl_abapgit_repo_srv=>get_instance( )->new_online(` )
+      ( `      li_repo = zcl_abapgit_repo_srv=>get_instance( )->new_online(` )
       ( `        iv_url            = iv_url` )
       ( `        iv_branch_name    = CONV #( lv_name )` )
       ( `        iv_package        = iv_package` )
       ( `        iv_folder_logic   = zif_abapgit_dot_abapgit=>c_folder_logic-full` )
       ( `        iv_abap_lang_vers = zif_abapgit_dot_abapgit=>c_abap_language_version-undefined ).` )
+      ( `      PERFORM known_from_github USING li_repo.` )
       ( `      COMMIT WORK AND WAIT.` )
       ( `    CATCH zcx_abapgit_exception INTO lx_error.` )
       ( `      cv_error = lx_error->get_text( ).` )
@@ -1580,6 +1618,37 @@ CLASS zcl_aik_abapgit IMPLEMENTATION.
         r = abap_true.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD stays_without_file.
+    DATA(lv_object) = CONV string( i_object ).
+    SPLIT lv_object AT ` ` INTO DATA(lv_type) DATA(lv_name).
+    IF lv_type = 'NSPC'.
+      r = abap_true.
+      RETURN.
+    ENDIF.
+    IF lv_type = 'SUSH'.
+      " SU22 values: hash (30) and type (2), the service they belong to stands in USOBHASH
+      CHECK strlen( lv_name ) = 32.
+      DATA(lv_hash) = CONV usobhash-name( lv_name(30) ).
+      DATA(lv_kind) = CONV usobhash-type( lv_name+30(2) ).
+      SELECT SINGLE object, obj_name FROM usobhash
+        WHERE name = @lv_hash AND type = @lv_kind AND pgmid = 'R3TR'
+        INTO @DATA(ls_service).
+      CHECK sy-subrc = 0.
+      lv_type = ls_service-object.
+      lv_name = ls_service-obj_name.
+    ENDIF.
+    CHECK lv_type = 'G4BA' OR lv_type = 'IWSV' OR lv_type = 'IWMO'.
+    " named like the binding, an OData V2 service and its model with the version behind it
+    SPLIT lv_name AT ` ` INTO DATA(lv_binding) DATA(lv_version) ##NEEDED.
+    " the binding goes: what belongs to it goes as well
+    CHECK NOT line_exists( it_gone[ table_line = |SRVB { lv_binding }| ] ).
+    DATA(lv_key) = CONV tadir-obj_name( lv_binding ).
+    SELECT SINGLE @abap_true FROM tadir
+      WHERE pgmid = 'R3TR' AND object = 'SRVB' AND obj_name = @lv_key AND delflag = @space
+      INTO @r.
   ENDMETHOD.
 
 
