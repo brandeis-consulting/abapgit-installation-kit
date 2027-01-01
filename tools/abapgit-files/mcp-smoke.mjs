@@ -326,6 +326,8 @@ try {
   ok(/app ZUI_S ZS-show stands there twice/.test(t), 'stacks: same app twice on one release', t);
   t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', ['2023']), rp('App', 'ZSMOKE_APP', ['2023', '2025'], ['Data'])] });
   ok(/repository App: dependsOn 'Data' is not there for 2025/.test(t) && !/for 2023/.test(t), 'stacks: dependsOn is checked for every release', t);
+  t = await problems({ apps: [app(['2025'])], repositories: [rp('Data', 'ZSMOKE_R23', ['2023']), rp('App', 'ZSMOKE_APP', null, ['Data'])] });
+  ok(/repository App: dependsOn 'Data' is not there for 2025/.test(t), 'stacks: dependsOn on a release only an app names', t);
   t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', ['soon', '2024']), rp('App', 'ZSMOKE_APP')] });
   ok(/stacks 'SOON' - valid values/.test(t) && /stacks '2024' - valid values/.test(t), 'stacks: wrong value', t);
   t = await problems({ repositories: [rp('Data', 'ZSMOKE_R23', '2023'), rp('App', 'ZSMOKE_APP')] });

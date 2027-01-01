@@ -2119,7 +2119,7 @@ function stacksProblems(d) {
   pairs(apps, (a, b) => appKey(a) === appKey(b),
     (a) => `descriptor: app ${appKey(a)} stands there twice - allowed only when both have stacks and no release is in both`);
   // what a repository needs has to be there on each of its releases
-  const years = [...new Set(repos.flatMap(stacks))].sort();
+  const years = [...new Set([...repos, ...apps, ...list(d.packages)].flatMap(stacks))].sort();
   const on = (e, y) => !stacks(e).length || stacks(e).includes(y);
   for (const r of repos) {
     for (const need of Array.isArray(r.dependsOn) ? r.dependsOn : []) {
