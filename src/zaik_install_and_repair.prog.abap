@@ -2135,6 +2135,8 @@ CLASS lcl_kit DEFINITION FINAL.
     "! P_TRKORR filled, but released or unknown: nothing can be recorded in it (row NO_REQUEST)
     METHODS find_closed_request IMPORTING i_kind TYPE string.
     METHODS request_open RETURNING VALUE(r) TYPE abap_bool.
+    "! Uninstall: packages record changes, but P_TRKORR is empty or cannot be used (row NO_REQUEST)
+    METHODS find_uninstall_request.
     "! Installation: root package held in abapGit for another repository
     METHODS check_root_foreign.
     "! Hint per repository of the descriptor that is for other releases only (key stacks), one row for such apps
@@ -8537,6 +8539,36 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD find_uninstall_request.
+    " a real uninstall in packages that record changes needs a request: without one abapGit's
+    " delete fails on the transport entry after it locked the object (MSAG: RS_ACCESS_PERMISSION,
+    " released only on success) - the lock stays for the rest of the job and the next round's purge
+    " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
+    " A test run shows it as a warning and plans on, so it predicts the real run
+    find_closed_request( c_uninst ).
+    IF p_trkorr IS INITIAL.
+      DATA lr_record TYPE RANGE OF devclass.
+      lr_record = VALUE #( FOR lv_rec IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
+                           ( sign = 'I' option = 'EQ' low = lv_rec ) ).
+      IF lr_record IS NOT INITIAL.
+        SELECT devclass FROM tdevc WHERE devclass IN @lr_record AND korrflag = @abap_true
+          INTO TABLE @DATA(lt_record) UP TO 1 ROWS.
+        IF lt_record IS NOT INITIAL AND p_test = abap_true.
+          add( i_prio = 2 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
+               i_warn = abap_true
+               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the real uninstall needs a workbench | &&
+                        |request in P_TRKORR (field "Record changes in request"), without one it stops| ).
+        ELSEIF lt_record IS NOT INITIAL.
+          add( i_prio = 0 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
+               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the uninstall records every | &&
+                        |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
+                        |or start a test run| ).
+        ENDIF.
+      ENDIF.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD check_root.
     " language version of the root: the descriptor's rootLanguageVersion (default ABAP Cloud)
     DATA(lv_want) = zcl_aik_descriptor=>package_kind( zcl_aik_descriptor=>gs-root_language_version ).
@@ -13226,7 +13258,9 @@ CLASS lcl_kit IMPLEMENTATION.
     " the kit itself first (KIT_UPDATE): the app deployer removes the launchpad content
     find_kit( ).
     find_other_release( ).
-    " the Basis steps delete or change the role: a customizing request first (NO_ROLE_REQ)
+    " both requests before the first stop: the user enters them together. The Basis steps delete or change
+    " the role: a customizing request first (NO_ROLE_REQ)
+    find_uninstall_request( ).
     find_role_request( ).
     " the root is the parent of the project's packages: one of them as root would take the whole
     " package (and an abapGit purge of whoever holds it) into the root step - stop before any change
@@ -13240,9 +13274,9 @@ CLASS lcl_kit IMPLEMENTATION.
                       ELSE |Nothing changed: give a package above the project's packages as root (P_ALL), or leave it | &&
                            |empty. Root { p_all } is or lies below a package of the project ({ lv_root_desc })| ) ).
     ENDIF.
-    IF line_exists( mt_issues[ prio = 0 ] ).
+    LOOP AT mt_issues TRANSPORTING NO FIELDS WHERE prio = 0 AND category <> 'NO_REQUEST'.
       RETURN.
-    ENDIF.
+    ENDLOOP.
     IF repo_selected( ) = abap_false.
       add( i_prio = 0 i_kind = c_uninst i_category = 'UNINST_NONE' i_object = 'DEVC' i_name = CONV #( p_all )
            i_info = `Uninstall: no repository selected - check the repositories to remove on the screen ` &&
@@ -13260,36 +13294,9 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    " a real uninstall in packages that record changes needs a request: without one abapGit's
-    " delete fails on the transport entry after it locked the object (MSAG: RS_ACCESS_PERMISSION,
-    " released only on success) - the lock stays for the rest of the job and the next round's purge
-    " stops with "is open or being edited by a user", nothing deleted. Stop before, like an installation
-    " A test run shows it as a warning and plans on, so it predicts the real run
-    find_closed_request( c_uninst ).
+    " the other blockers too (used outside, locks, routes - read only), so the user fixes them
+    " together, not one after the other; nothing is deleted
     DATA(lv_no_request) = xsdbool( line_exists( mt_issues[ prio = 0 category = 'NO_REQUEST' ] ) ).
-    IF p_trkorr IS INITIAL.
-      DATA lr_record TYPE RANGE OF devclass.
-      lr_record = VALUE #( FOR lv_rec IN root_tree( ) WHERE ( table_line IS NOT INITIAL )
-                           ( sign = 'I' option = 'EQ' low = lv_rec ) ).
-      IF lr_record IS NOT INITIAL.
-        SELECT devclass FROM tdevc WHERE devclass IN @lr_record AND korrflag = @abap_true
-          INTO TABLE @DATA(lt_record) UP TO 1 ROWS.
-        IF lt_record IS NOT INITIAL AND p_test = abap_true.
-          add( i_prio = 2 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
-               i_warn = abap_true
-               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the real uninstall needs a workbench | &&
-                        |request in P_TRKORR (field "Record changes in request"), without one it stops| ).
-        ELSEIF lt_record IS NOT INITIAL.
-          add( i_prio = 0 i_kind = c_uninst i_category = 'NO_REQUEST' i_object = 'DEVC' i_name = CONV #( p_all )
-               i_info = |Package { lt_record[ 1 ]-devclass } records changes: the uninstall records every | &&
-                        |deletion - enter a workbench request in P_TRKORR (field "Record changes in request") | &&
-                        |or start a test run| ).
-          " the other blockers too (used outside, locks, routes - read only), so the user fixes them
-          " together, not one after the other; nothing is deleted
-          lv_no_request = abap_true.
-        ENDIF.
-      ENDIF.
-    ENDIF.
 
     " locks in other requests: per repository below (UNINST_LOCKED), it stops before anything is deleted
     " all deployment data before anything is deleted (the purge removes the service bindings and job

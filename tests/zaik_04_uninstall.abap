@@ -9,6 +9,7 @@ CLASS ltc_uninstall_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTIN
     METHODS registration_alone FOR TESTING.
     METHODS all_gone_nothing_planned FOR TESTING.
     METHODS recording_stops_the_real_run FOR TESTING.
+    METHODS both_requests_are_named FOR TESTING.
     METHODS nothing_selected FOR TESTING.
     METHODS abapgit_missing FOR TESTING.
     METHODS kept_repository_keeps_the_used FOR TESTING.
@@ -97,6 +98,20 @@ CLASS ltc_uninstall_db IMPLEMENTATION.
     mo->detect_uninstall( ).
     cl_abap_unit_assert=>assert_equals( act = row( 'NO_REQUEST' )-status exp = lcl_kit=>c_failed ).
     none( 'UNINST_OBJ' ).
+  ENDMETHOD.
+
+  METHOD both_requests_are_named.
+    " the client records customizing and the packages record changes: both rows at once, nothing planned
+    fill( i_table = 'T000' i_rows = |MANDT={ sy-mandt };CCCORACTIV=1| ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_CORE_SUB' parentcl = c_core korrflag = abap_true ) ) ).
+    p_lpdev = abap_false.
+    p_role = 'ZUT_ROLE'.
+    p_test = abap_false.
+    mo->detect_uninstall( ).
+    cl_abap_unit_assert=>assert_equals( act = row( 'NO_ROLE_REQ' )-prio exp = 0 ).
+    cl_abap_unit_assert=>assert_equals( act = row( 'NO_REQUEST' )-prio exp = 0 ).
+    none( 'UNINST_OBJ' ).
+    none( 'UNINST_PKG' ).
   ENDMETHOD.
 
   METHOD nothing_selected.
