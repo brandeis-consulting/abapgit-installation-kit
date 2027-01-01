@@ -346,6 +346,7 @@ CLASS ltc_screen IMPLEMENTATION.
     cl_abap_unit_assert=>assert_initial( check( 'ONLI' ) ).
     p_test = abap_false.
     p_trkorr = c_req.
+    request( ).
     ltd_function=>gv_answer = '2'.
     refused( i_ucomm = 'ONLI' i_text = `Uninstall cancelled*` ).
     called( `POPUP_TO_CONFIRM` ).
