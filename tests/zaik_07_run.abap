@@ -200,6 +200,9 @@ CLASS ltc_run_db IMPLEMENTATION.
     run_it( i_uninst = abap_true i_json = other_release( ) ).
     says( i_category = 'REPO_NAMESPACE' i_name = c_core i_text = `Core: below * lies ZUT_OLD (a repository for other releases, REPO_OTHERREL)*nothing is uninstalled*` ).
     none( 'UNINST_OBJ' ).
+    " the overview does not name it as deleted
+    cl_abap_unit_assert=>assert_false( xsdbool( row( 'PLAN_WHAT' )-explain CS 'ZUT_OLD' ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( row( 'PLAN_WHAT' )-explain CS c_core ) ).
   ENDMETHOD.
 
   METHOD left_ones_share_a_package.

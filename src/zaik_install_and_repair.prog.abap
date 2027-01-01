@@ -5604,6 +5604,13 @@ CLASS lcl_kit IMPLEMENTATION.
       APPEND LINES OF subtree( p_all ) TO lt_gone.
     ENDIF.
     DELETE lt_gone WHERE table_line = p_all.
+    " a repository for other releases stays (REPO_OTHERREL); below a package that goes, the run stops
+    LOOP AT zcl_aik_descriptor=>gs_other-repositories INTO DATA(ls_left).
+      CHECK NOT line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_left-package ] ).
+      LOOP AT subtree( CONV #( ls_left-package ) ) INTO DATA(lv_left).
+        DELETE lt_gone WHERE table_line = lv_left.
+      ENDLOOP.
+    ENDLOOP.
     SORT lt_gone BY table_line.
     DELETE ADJACENT DUPLICATES FROM lt_gone.
     lt_what = VALUE #( BASE lt_what FOR lv_gone IN lt_gone ( |{ c_plan_package }{ lv_gone }| ) ).
