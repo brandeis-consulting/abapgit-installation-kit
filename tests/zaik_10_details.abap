@@ -229,19 +229,26 @@ CLASS ltc_details IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD inactive_bsp_page.
-    " the worklist names a page with its application (30 characters) and the page: longer than a TADIR key
+    " the worklist names a page with its application (30 characters) and the page: mostly longer than a TADIR key,
+    " a short page name just fits (40 characters)
     DATA(lv_own) = |{ 'ZUT_APP' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML|.
+    DATA(lv_short) = |{ 'ZUT_APP' WIDTH = 30 }INDEX.HTML|.
     object( i_object = 'WAPA' i_name = 'ZUT_APP' ).
     put( VALUE tt_tdevc( ( devclass = 'ZELSE' ) ) ).
     object( i_object = 'WAPA' i_name = 'ZELSE_APP' i_package = 'ZELSE' ).
     fill( i_table = 'DWINACTIV'
           i_rows  = |OBJECT=WAPP;OBJ_NAME={ lv_own };UNAME=ONE\|| &&
+                    |OBJECT=WAPP;OBJ_NAME={ lv_short };UNAME=ONE\|| &&
+                    |OBJECT=WAPP;OBJ_NAME={ 'ZELSE_APP' WIDTH = 30 }INDEX.HTML;UNAME=ONE\|| &&
                     |OBJECT=WAPP;OBJ_NAME={ 'ZELSE_APP' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML;UNAME=ONE\|| &&
                     |OBJECT=WAPP;OBJ_NAME={ 'ZUT_GONE' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML;UNAME=ONE| ).
     DATA(lt_rows) = mo->to_activate( ).
-    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
-    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-obj_name exp = lv_own ).
-    cl_abap_unit_assert=>assert_equals( act = mo->main_object( lt_rows[ 1 ] )-obj_name exp = 'ZUT_APP' ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 2 ).
+    LOOP AT VALUE string_table( ( lv_own ) ( lv_short ) ) INTO DATA(lv_page).
+      cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_rows[ obj_name = lv_page ] ) ) ).
+      cl_abap_unit_assert=>assert_equals( act = mo->main_object( VALUE #( object = 'WAPP' obj_name = lv_page ) )-obj_name
+                                          exp = 'ZUT_APP' ).
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD objects_of_another_release.
