@@ -28,7 +28,7 @@ Center](https://github.com/brandeis-consulting/abap-prc/blob/main/installer/inst
    `jobCatalogs`, see [Deployment data](#deployment-data-apps-and-jobcatalogs).
 4. **Test it in a sandbox system:** start the kit with your entry repository; a test run, a real installation, an
    uninstall. Before the descriptor is on `main`, call the kit from your own code
-   ([`SUBMIT`](install-a-project.md#call-without-the-screen-submit-job-ai)) with `P_BRANCH` = your branch, or pass the
+   ([`SUBMIT`](install-a-project.md#call-without-the-screen-submit-job)) with `P_BRANCH` = your branch, or pass the
    descriptor as JSON in `P_DESC`, together with the other parameters of a run. Check:
    - the plan of the test run shows your repositories and a `REF_PROJECT` row for each reference it installs;
    - after the real run your apps open, and SU24 shows the values of each `su24.name`;
@@ -102,11 +102,11 @@ On other releases the kit does not create the package and does not pull its fold
   before 2020 are rejected.
 - **`CLOUD`** marks a package for SAP BTP, ABAP environment and SAP S/4HANA Cloud Public Edition, where the kit
   does not run: a package with only `CLOUD` is left out. Not possible for a `NAC` package.
-- **Releases the kit knows,** by `SAP_BASIS`: 7.55 (2020), 7.56 (2021), 7.57 (2022), 7.58 (2023), 8.16 (2025) and
+- **Releases `stacks` can tell apart,** by `SAP_BASIS`: 7.55 (2020), 7.56 (2021), 7.57 (2022), 7.58 (2023), 8.16 (2025) and
   8.17, which it takes as the release after 2025 with the value `"2026"` – an assumption that can change. On any other
   `SAP_BASIS` version the kit ignores `stacks` and installs every package.
 - **Content left in such a package from earlier** is named in a warning (`RELEASE_OBJ`) and deleted only with
-  `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job-ai)).
+  `S_GO = RELEASE_OBJ` ([without the screen](install-a-project.md#call-without-the-screen-submit-job)).
 
 **Check** on a release the package is not for: the row `REPO_MISSING` (first installation) or `REPO_RELEASE` (later)
 names the package. If the real run says "Nothing to exclude" for the repository that holds it, check the folder logic.

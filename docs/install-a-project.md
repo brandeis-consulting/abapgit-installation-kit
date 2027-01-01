@@ -8,15 +8,15 @@ it, or repairs what an earlier attempt left. What it cannot repair:
 On the screen: [before you start](#before-you-start) · [install, update or repair](#install-update-or-repair) ·
 [read the result](#read-the-result) · [what a run changes](#what-a-run-changes) ·
 [if a run stops](#if-a-run-stops) · [uninstall](#uninstall) · [update the kit](#update-the-kit).
-By job, program or AI: [for scripts and AI](#for-scripts-and-ai).
+By job or program: [for scripts and jobs](#for-scripts-and-jobs).
 
 ## Before you start
 
 - **Install only projects whose source you trust.** The kit does not check what a project's code does. The code,
   roles and SU24 values of all its repositories and references come into your system, and a class of the project can
   run with your user (`REPO_INITCLASS`).
-- An on-premise or private cloud ABAP **development or sandbox system**; which releases are tested:
-  [limitations](../README.md#limitations). The kit does not check what kind of system it runs in.
+- An ABAP **development or sandbox system**: SAP S/4HANA or ABAP Platform, release 2023 or 2025, on-premise or private
+  cloud. The kit does not check what kind of system it runs in.
 - The [abapGit developer version](abapgit-developer-version.md), once per system.
 - The kit in the local package `$ZAIK` – see the [quickstart](../README.md#quickstart-install-a-project). It
   installs its helper, the [ABAP Fiori Deployer](https://github.com/brandeis-consulting/abap-fiori-deployer)
@@ -141,7 +141,7 @@ changes. The role is in the **Customizing request for roles**.
   up to the class, and in a request only if the class records it there
 - every step of an uninstall
 
-Two steps need more than that, the go [`S_GO`](#call-without-the-screen-submit-job-ai) of a call without the screen:
+Two steps need more than that, the go [`S_GO`](#call-without-the-screen-submit-job) of a call without the screen:
 deleting the content of a package for another release (`RELEASE_OBJ`), and an uninstall although objects outside the
 project use it (`UNINST_USED`).
 
@@ -261,11 +261,11 @@ A job or `SUBMIT` does not update the kit: it runs on with the old one and warns
 **Who may start the kit:** the report has no authorization group. To limit it, give it a transaction or an
 authorization group – and check the group after every **Update kit**. The same holds for `ZAIK_REGRESSION`.
 
-## For scripts and AI
+## For scripts and jobs
 
 The rest of this page is reference for calls without the screen.
 
-### Call without the screen (SUBMIT, job, AI)
+### Call without the screen (SUBMIT, job)
 
 Start with a test run, read the result, then the real run: `P_SAFE` first; `P_FULL` only when you want to run all
 critical steps – or give them one by one in `S_GO`. The screen's questions do not stop such a call; they come back as
@@ -414,8 +414,8 @@ branch (`P_BRANCH`, optional), mode, go (`P_GO`), go for usages outside the proj
 
 ### Read the run log
 
-Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM` – for a
-look back, and for an AI that should explain a run. The kit writes them during the run (the head at the start, the
+Every run (also a test run) writes one row into `ZAIK_RUN` and one row per finding into `ZAIK_RUN_ITEM`, so
+that you can look up later what a run did. The kit writes them during the run (the head at the start, the
 rows after every round): a run without `FINISHED_AT` that no longer runs stopped there.
 
 | `ZAIK_RUN` field | Content |
@@ -452,7 +452,7 @@ The table also holds headings, group rows and plan rows: take the counts from `Z
   init class of the project writes. The spool of a regression run holds the summaries. The kit does not check who
   opens a run: every user of the screen sees the newest run (**Last run**), and any run by its id. How long you may
   keep this is up to the rules of your company.
-- **Before you publish it** – a result list, log, spool or screenshot in a public issue or for an external AI
+- **Before you publish it** – a result list, log, spool or screenshot in a public issue or for an external
   service – remove user names, system ID, request numbers, URLs of private repositories and destination names.
   Never post a token.
 - **The kit deletes no rows.** To remove old runs, delete their rows from `ZAIK_RUN` and `ZAIK_RUN_ITEM` by
