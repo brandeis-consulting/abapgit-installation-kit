@@ -1258,6 +1258,11 @@ INTERFACE lif_outside.
     IMPORTING i_description TYPE csequence
     RETURNING VALUE(rt)     TYPE if_satc_api_result=>ty_findings
     RAISING   cx_static_check cx_dynamic_check.
+  "! a task of the user in a request
+  METHODS add_task
+    IMPORTING i_request TYPE trkorr
+              i_type    TYPE trfunction
+    RETURNING VALUE(r)  TYPE string.
   " windows of this report
   METHODS show_list.
   METHODS show_run IMPORTING i_run_id TYPE sysuuid_x16.
@@ -1427,6 +1432,21 @@ CLASS lcl_outside IMPLEMENTATION.
     SUBMIT /iwfnd/r_med_cache_cleanup WITH allmodel = abap_true WITH allproxy = abap_true
       EXPORTING LIST TO MEMORY AND RETURN.
     CALL FUNCTION 'LIST_FREE_MEMORY'.
+  ENDMETHOD.
+
+  METHOD lif_outside~add_task.
+    CALL FUNCTION 'TR_INSERT_NEW_COMM'
+      EXPORTING
+        wi_kurztext   = 'Repairs by the installation kit'
+        wi_trfunction = i_type
+        wi_strkorr    = i_request
+      EXCEPTIONS
+        OTHERS        = 1.
+    IF sy-subrc <> 0.
+      MESSAGE ID sy-msgid TYPE 'E' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO r.
+      RETURN.
+    ENDIF.
+    COMMIT WORK AND WAIT.
   ENDMETHOD.
 
   METHOD lif_outside~calculate_app_index.
@@ -2609,6 +2629,11 @@ CLASS lcl_kit DEFINITION FINAL.
     "! A package above it (TDEVC parents) is not the project's: held by another abapGit repository or in a
     "! received namespace - then the package belongs to that tree, not to the project
     METHODS foreign_above IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
+    "! Received namespace of the package (TRNSPACE role C) when the user has no repair task in P_TRKORR yet: every
+    "! change there is a repair, and CTS refuses it without such a task (TK 248). Empty = nothing missing
+    METHODS repair_task_missing IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! Adds that task; the error, empty = there
+    METHODS add_repair_task IMPORTING i_package TYPE csequence RETURNING VALUE(r) TYPE string.
     METHODS purge_repo IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
                        RETURNING VALUE(r) TYPE string.
     METHODS delete_packages IMPORTING i_name TYPE sobj_name i_test TYPE abap_bool
@@ -6343,7 +6368,8 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `last pull, or same-named objects in another package that abapGit would move into the ` &&
                                  `project package. With your go the kit pulls and overwrites them (abapGit API, recorded ` &&
                                  `in P_TRKORR). Local changes are lost; moved objects leave their package. An object that came with a pull and is ` &&
-                                 `gone on GitHub is deleted, a table with data stays; an object created here stays. An object that misses a file on ` &&
+                                 `gone on GitHub is deleted, a table with data stays; an object created here stays, as do a namespace and the ` &&
+                                 `services generated for a service binding. An object that misses a file on ` &&
                                  `GitHub is updated in place, never deleted and created again; that part of it can stay in the system. An inactive ` &&
                                  `draft of a listed object is discarded, else it would be activated over the pulled version; until your go the run ` &&
                                  `does not activate it. Check the whole ` &&
@@ -12480,6 +12506,11 @@ CLASS lcl_kit IMPLEMENTATION.
       r = fail( |ERROR: not pulled - { lv_locks }| ).
       RETURN.
     ENDIF.
+    DATA(lv_no_task) = add_repair_task( ls_repo-package ).
+    IF lv_no_task IS NOT INITIAL.
+      r = fail( |ERROR: not pulled - { lv_no_task }| ).
+      RETURN.
+    ENDIF.
     " the entry repository at the commit its descriptor was read from: a push during the run
     " mixed an old descriptor with new sources
     " (only on the same branch: the descriptor may name another one for its own repository)
@@ -14170,6 +14201,34 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD repair_task_missing.
+    DATA(lv_package) = CONV devclass( to_upper( condense( CONV string( i_package ) ) ) ).
+    FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
+    CHECK sy-subrc = 0 AND p_trkorr IS NOT INITIAL.
+    SELECT SINGLE @abap_true FROM trnspace WHERE namespace = @lv_namespace AND role = 'C' INTO @DATA(lv_received).
+    CHECK sy-subrc = 0 AND lv_received = abap_true.
+    " a package that records nothing needs no task; one that does not exist yet may record
+    SELECT SINGLE korrflag FROM tdevc WHERE devclass = @lv_package INTO @DATA(lv_recording).
+    CHECK sy-subrc <> 0 OR lv_recording IS NOT INITIAL.
+    SELECT SINGLE @abap_true FROM e070
+      WHERE strkorr = @p_trkorr AND as4user = @sy-uname AND trfunction = 'R' AND trstatus IN ( 'D', 'L' )
+      INTO @DATA(lv_there).
+    IF lv_there = abap_false.
+      r = lv_namespace.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD add_repair_task.
+    DATA(lv_namespace) = repair_task_missing( i_package ).
+    CHECK lv_namespace IS NOT INITIAL.
+    DATA(lv_error) = outside( )->add_task( i_request = p_trkorr i_type = 'R' ).
+    CHECK lv_error IS NOT INITIAL.
+    r = |namespace { lv_namespace } is received from another system, so a change needs a repair task of yours in request | &&
+        |{ p_trkorr }, and the kit could not add it ({ lv_error }). Add it in SE09, then run again|.
+  ENDMETHOD.
+
+
   METHOD namespace_verdict.
     DATA(lv_package) = to_upper( condense( CONV string( i_package ) ) ).
     FIND PCRE `^(/[^/]+/)` IN lv_package SUBMATCHES DATA(lv_namespace).
@@ -14406,6 +14465,11 @@ CLASS lcl_kit IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    DATA(lv_no_task) = add_repair_task( lv_package ).
+    IF lv_no_task IS NOT INITIAL.
+      r = fail( |ERROR: nothing deleted - { lv_no_task }| ).
+      RETURN.
+    ENDIF.
     DATA(lv_pool)  = git_pool( ).
     DATA(lv_error) = ``.
     DATA lr_tree TYPE RANGE OF devclass.
@@ -16279,8 +16343,17 @@ CLASS lcl_kit IMPLEMENTATION.
     ENDIF.
     IF p_trkorr IS NOT INITIAL AND NOT line_exists( mt_issues[ category = 'NO_REQUEST' ] ).
       IF request_open( ) = abap_true.
+        LOOP AT zcl_aik_descriptor=>gs-repositories INTO DATA(ls_repo).
+          DATA(lv_repair) = repair_task_missing( ls_repo-package ).
+          IF lv_repair IS NOT INITIAL.
+            EXIT.
+          ENDIF.
+        ENDLOOP.
         add( i_kind = c_install i_category = 'PRE_REQUEST' i_object = 'TRKO' i_name = CONV #( p_trkorr ) i_ok = abap_true
-             i_info = |Request { p_trkorr } open| ).
+             i_info = |Request { p_trkorr } open| &&
+                      COND string( WHEN lv_repair IS NOT INITIAL
+                                   THEN |. Namespace { lv_repair } is received from another system: the real run adds the repair task | &&
+                                        |you need there| ) ).
       ENDIF.
     ENDIF.
   ENDMETHOD.

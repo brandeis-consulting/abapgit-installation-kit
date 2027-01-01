@@ -57,6 +57,13 @@ CLASS ltc_steps_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RI
     METHODS clicked_step FOR TESTING.
     METHODS click_cancelled FOR TESTING.
     METHODS click_without_step FOR TESTING.
+    " #316: a repository in a namespace another system owns
+    METHODS in_received_namespace IMPORTING i_recording TYPE csequence DEFAULT 'X'.
+    METHODS repair_task_is_added FOR TESTING.
+    METHODS repair_task_is_there FOR TESTING.
+    METHODS repair_task_not_needed FOR TESTING.
+    METHODS repair_task_refused FOR TESTING.
+    METHODS repair_task_is_announced FOR TESTING.
 ENDCLASS.
 
 CLASS ltc_steps_db IMPLEMENTATION.
@@ -576,5 +583,51 @@ CLASS ltc_steps_db IMPLEMENTATION.
     mo->run_step( 2 ).
     mo->run_step( 3 ).
     cl_abap_unit_assert=>assert_initial( ltd_function=>gt_calls ).
+  ENDMETHOD.
+
+  METHOD in_received_namespace.
+    new_kit( replace( val = json( ) sub = c_demo with = `/ZUT/DEMO` occ = 0 ) ).
+    fill( i_table = 'TRNSPACE' i_rows = `NAMESPACE=/ZUT/;ROLE=C` ).
+    put( VALUE tt_tdevc( ( devclass = '/ZUT/DEMO' parentcl = c_root korrflag = i_recording ) ) ).
+    mo_git->mt_repos[ 2 ]-package = '/ZUT/DEMO'.
+    p_trkorr = c_req.
+    request( i_user = sy-uname ).
+    request( i_request = c_task i_task_of = c_req i_user = sy-uname ).
+  ENDMETHOD.
+
+  METHOD repair_task_is_added.
+    in_received_namespace( ).
+    cl_abap_unit_assert=>assert_initial( mo->add_repair_task( '/ZUT/DEMO' ) ).
+    asked( |task R in { c_req }| ).
+  ENDMETHOD.
+
+  METHOD repair_task_is_there.
+    in_received_namespace( ).
+    fill( i_table = 'E070' i_rows = |TRKORR=UTSK900008;STRKORR={ c_req };AS4USER={ sy-uname };TRFUNCTION=R;TRSTATUS=D| ).
+    cl_abap_unit_assert=>assert_initial( mo->add_repair_task( '/ZUT/DEMO' ) ).
+    cl_abap_unit_assert=>assert_initial( mo_out->mt_calls ).
+  ENDMETHOD.
+
+  METHOD repair_task_not_needed.
+    in_received_namespace( i_recording = ` ` ).
+    " a package that records nothing, and one outside such a namespace
+    cl_abap_unit_assert=>assert_initial( mo->repair_task_missing( '/ZUT/DEMO' ) ).
+    cl_abap_unit_assert=>assert_initial( mo->repair_task_missing( c_core ) ).
+    cl_abap_unit_assert=>assert_equals( act = mo->repair_task_missing( '/ZUT/NEW' ) exp = `/ZUT/` ).
+  ENDMETHOD.
+
+  METHOD repair_task_refused.
+    in_received_namespace( ).
+    mo_out->mv_task_error = `no authorization`.
+    text_like( i_text = mo->pull_repo( i_name = '/ZUT/DEMO' i_test = abap_false i_takeover = abap_false )
+               i_pattern = |ERROR: not pulled*/ZUT/*{ c_req }*no authorization*SE09*| ).
+    text_like( i_text = mo->purge_repo( i_name = '/ZUT/DEMO' i_test = abap_false ) i_pattern = `ERROR: nothing deleted*SE09*` ).
+  ENDMETHOD.
+
+  METHOD repair_task_is_announced.
+    in_received_namespace( ).
+    mo->add_prerequisites( ).
+    says( i_category = 'PRE_REQUEST' i_text = `*open. Namespace /ZUT/*adds the repair task*` ).
+    cl_abap_unit_assert=>assert_initial( mo_out->mt_calls ).
   ENDMETHOD.
 ENDCLASS.

@@ -56,6 +56,7 @@ CLASS ltd_outside DEFINITION FINAL FOR TESTING.
              text TYPE string,     " empty: the test passed
            END OF ty_test.
     DATA mt_calls TYPE string_table.
+    DATA mv_task_error TYPE string.
     DATA mt_answers TYPE STANDARD TABLE OF ty_answer WITH EMPTY KEY.
     DATA mt_git_answers TYPE STANDARD TABLE OF ty_answer WITH EMPTY KEY.
     DATA mt_files TYPE STANDARD TABLE OF ty_file WITH EMPTY KEY.
@@ -219,6 +220,11 @@ CLASS ltd_outside IMPLEMENTATION.
   METHOD lif_outside~clear_gateway_cache.
     check_raise( ).
     APPEND `gateway cache` TO mt_calls.
+  ENDMETHOD.
+
+  METHOD lif_outside~add_task.
+    APPEND |task { i_type } in { i_request }| TO mt_calls.
+    r = mv_task_error.
   ENDMETHOD.
 
   METHOD lif_outside~calculate_app_index.
