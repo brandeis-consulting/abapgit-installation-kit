@@ -529,6 +529,11 @@ CLASS ltc_result DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS verdict_of_skipped_steps FOR TESTING.
     METHODS plan_of_an_uninstall FOR TESTING.
     METHODS plan_after_a_real_run FOR TESTING.
+    METHODS plan_names_the_packages FOR TESTING.
+    METHODS plan_of_a_part_packages FOR TESTING.
+    METHODS plan_packages_done_and_open FOR TESTING.
+    METHODS plan_many_packages FOR TESTING.
+    METHODS plan_install_no_packages FOR TESTING.
     METHODS plan_names_the_role FOR TESTING.
     METHODS rows_are_combined FOR TESTING.
     METHODS content_rows FOR TESTING.
@@ -599,6 +604,51 @@ CLASS ltc_result IMPLEMENTATION.
     mo->mt_issues = VALUE #( ( category = 'UNINST_APPLOG' status = lcl_kit=>c_done result = 'Deleted 3 application log(s) of ZUT' ) ).
     mo->add_plan( ).
     text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = `Deleted: repository Old, 3 application logs*` ).
+  ENDMETHOD.
+
+  METHOD plan_names_the_packages.
+    " the subpackage of a repository goes as well, the root package stays
+    fill( i_table = 'TDEVC' i_rows = |DEVCLASS=ZUT_CORE_SUB;PARENTCL={ c_core }| ).
+    p_uninst = abap_true.
+    p_inst = abap_false.
+    mo->add_plan( ).
+    text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = |Would delete: *, 3 packages ({ c_core }, ZUT_CORE_SUB, { c_demo })| ).
+  ENDMETHOD.
+
+  METHOD plan_of_a_part_packages.
+    mo->mt_repo_sel = VALUE #( ( `DEMO` ) ).
+    p_uninst = abap_true.
+    p_inst = abap_false.
+    mo->add_plan( ).
+    text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = |Would delete: *, package { c_demo }| ).
+  ENDMETHOD.
+
+  METHOD plan_packages_done_and_open.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
+    p_uninst = abap_true.
+    p_inst = abap_false.
+    p_test = abap_false.
+    mo->mt_what_start = VALUE #( ( |package { c_core }| ) ( |package { c_demo }| ) ).
+    mo->add_plan( ).
+    text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = |Deleted: package { c_demo }; still to delete: *package { c_core }| ).
+  ENDMETHOD.
+
+  METHOD plan_many_packages.
+    DO 20 TIMES.
+      fill( i_table = 'TDEVC' i_rows = |DEVCLASS=ZUT_CORE_SUBPACKAGE_{ sy-index };PARENTCL={ c_core }| ).
+    ENDDO.
+    p_uninst = abap_true.
+    p_inst = abap_false.
+    mo->add_plan( ).
+    text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = `Would delete: *, 22 packages (names in the details)` ).
+    text_like( i_text = row( 'PLAN_WHAT' )-explain i_pattern = `Would delete: *, 22 packages (*ZUT_CORE_SUBPACKAGE_20*)*` ).
+  ENDMETHOD.
+
+  METHOD plan_install_no_packages.
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
+    mo->add_plan( ).
+    text_like( i_text = row( 'PLAN_WHAT' )-info i_pattern = `Would install: *repository Demo*` ).
+    cl_abap_unit_assert=>assert_false( xsdbool( row( 'PLAN_WHAT' )-info CS `package` ) ).
   ENDMETHOD.
 
   METHOD plan_names_the_role.

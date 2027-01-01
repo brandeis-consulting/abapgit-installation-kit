@@ -1689,6 +1689,9 @@ CLASS lcl_kit DEFINITION FINAL.
     "! plan entry of a catalog that only comes when an app of the selected repositories uses it, and back
     CLASS-METHODS catalog_maybe IMPORTING i_id TYPE csequence RETURNING VALUE(r) TYPE string.
     CLASS-METHODS plan_entry IMPORTING i_text TYPE csequence RETURNING VALUE(r) TYPE string.
+    "! the entries of the plan headline in one text, the packages at the end
+    CLASS-METHODS plan_list IMPORTING it TYPE string_table RETURNING VALUE(r) TYPE string.
+    CONSTANTS c_plan_package TYPE string VALUE `package `.
     CLASS-METHODS plan_word IMPORTING i_exists TYPE abap_bool i_want TYPE abap_bool i_noun TYPE csequence
                                       i_verb TYPE csequence i_uninst TYPE abap_bool RETURNING VALUE(r) TYPE string.
     "! what to do about objects locked in other requests: I_OTHERS requests, the first one I_FIRST;
@@ -5292,6 +5295,25 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD plan_list.
+    DATA lt_text TYPE string_table.
+    DATA lt_packages TYPE string_table.
+    LOOP AT it INTO DATA(lv_text).
+      IF lv_text CP |{ c_plan_package }*|.
+        APPEND substring( val = lv_text off = strlen( c_plan_package ) ) TO lt_packages.
+      ELSE.
+        APPEND lv_text TO lt_text.
+      ENDIF.
+    ENDLOOP.
+    IF lines( lt_packages ) = 1.
+      APPEND |{ c_plan_package }{ lt_packages[ 1 ] }| TO lt_text.
+    ELSEIF lt_packages IS NOT INITIAL.
+      APPEND |{ lines( lt_packages ) } packages ({ concat_lines_of( table = lt_packages sep = `, ` ) })| TO lt_text.
+    ENDIF.
+    r = concat_lines_of( table = lt_text sep = `, ` ).
+  ENDMETHOD.
+
+
   METHOD plan_word.
     " the state of a plan row in neutral words: there as wanted, or what the run does
     r = COND #( WHEN i_exists = abap_true AND i_want = abap_true   THEN i_noun
@@ -5326,6 +5348,7 @@ CLASS lcl_kit IMPLEMENTATION.
     " installs or deletes, in one row above the plan
     DATA lt_what TYPE string_table.
     DATA lt_not_here TYPE string_table.    " catalogs nothing in this run creates
+    DATA lt_gone TYPE tt_devclass.         " packages an uninstall deletes
     DATA(lv_new_repo) = abap_false.
     LOOP AT repo_catalog( ) INTO DATA(ls_repo).
       " install: complete only with package and registration; uninstall: gone only without either
@@ -5373,6 +5396,9 @@ CLASS lcl_kit IMPLEMENTATION.
          AND ( lv_want = abap_true OR foreign_namespace( ls_repo-package ) IS INITIAL ).
         APPEND COND string( WHEN lv_want = abap_true THEN |repository { ls_repo-name }|
                             ELSE |{ lines( release_content( ls_repo-package ) ) } objects of { ls_repo-name }| ) TO lt_what.
+        IF lv_want = abap_false AND package_exists( ls_repo-package ) = abap_true.
+          APPEND LINES OF subtree( ls_repo-package ) TO lt_gone.
+        ENDIF.
       ENDIF.
     ENDLOOP.
     LOOP AT zcl_aik_descriptor=>gs-launchpad-catalogs INTO DATA(ls_catalog).
@@ -5529,10 +5555,18 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT mt_issues INTO DATA(ls_unref) WHERE category = 'UNINST_REF' AND status <> c_done.
       APPEND |referenced project { ls_unref-obj_name }| TO lt_what.
     ENDLOOP.
+    " the packages go as well: of each repository, and with the whole project those of the root tree
+    IF lv_want = abap_false AND lv_part = abap_false AND package_exists( p_all ) = abap_true.
+      APPEND LINES OF subtree( p_all ) TO lt_gone.
+    ENDIF.
+    DELETE lt_gone WHERE table_line = p_all.
+    SORT lt_gone BY table_line.
+    DELETE ADJACENT DUPLICATES FROM lt_gone.
+    lt_what = VALUE #( BASE lt_what FOR lv_gone IN lt_gone ( |{ c_plan_package }{ lv_gone }| ) ).
     DATA(lv_what) = COND string( WHEN lt_what IS INITIAL
                                    THEN COND #( WHEN lv_want = abap_true THEN nothing_to_install( mt_issues )
                                                 ELSE `Nothing to delete: nothing of the project is installed` )
-                                   ELSE |{ lv_verb }: { concat_lines_of( table = lt_what sep = `, ` ) }| ).
+                                   ELSE |{ lv_verb }: { plan_list( lt_what ) }| ).
     mt_plan_what = lt_what.
     " after a real run: what it did, from the start of the run, and what is still open
     IF p_test = abap_false AND mt_what_start IS NOT INITIAL.
@@ -5557,18 +5591,22 @@ CLASS lcl_kit IMPLEMENTATION.
       ENDIF.
       lv_what = COND #( WHEN lt_done IS NOT INITIAL
                           THEN |{ COND string( WHEN lv_want = abap_true THEN `Installed` ELSE `Deleted` ) }: | &&
-                               |{ concat_lines_of( table = lt_done sep = `, ` ) }| ) &&
+                               |{ plan_list( lt_done ) }| ) &&
                 COND #( WHEN lt_what IS NOT INITIAL
                           THEN |{ COND string( WHEN lt_done IS NOT INITIAL THEN `; ` ) }still to | &&
                                |{ COND string( WHEN lv_want = abap_true THEN `install` ELSE `delete` ) }: | &&
-                               |{ concat_lines_of( table = lt_what sep = `, ` ) }| ).
+                               |{ plan_list( lt_what ) }| ).
     ENDIF.
     IF lv_stays IS NOT INITIAL.
       lv_what = |{ lv_what }; { lv_stays }|.
     ENDIF.
+    " too long for the row: the names of the packages are in the details only
+    DATA(lv_row) = COND string( WHEN strlen( lv_what ) <= 255 THEN lv_what
+                                ELSE replace( val = lv_what pcre = `(?-x)(\d+ packages) \([^)]*\)`
+                                              with = `$1 (names in the details)` occ = 0 ) ).
     INSERT VALUE #( prio = -2 kind = 'Plan' category = 'PLAN_WHAT' object = 'DEVC' obj_name = p_all status = c_hint
-                    info = COND #( WHEN strlen( lv_what ) > 255 THEN |{ substring( val = lv_what len = 252 ) }...|
-                                   ELSE lv_what )
+                    info = COND #( WHEN strlen( lv_row ) > 255 THEN |{ substring( val = lv_row len = 252 ) }...|
+                                   ELSE lv_row )
                     explain = |{ lv_what }. { explain( 'PLAN_WHAT' ) }| ) INTO lt_plan INDEX 1.
     INSERT LINES OF lt_plan INTO mt_issues INDEX 1.
   ENDMETHOD.
@@ -5942,7 +5980,9 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `the run log ZAIK_RUN_ITEM keeps each.`
       WHEN 'PLAN_WHAT'      THEN `Plan (read only): in one line what the run installs or deletes - repositories (with ` &&
                                  `their number of objects for an uninstall), launchpad apps and catalogs, business ` &&
-                                 `catalog and role with their user assignments. The rows below show each part.`
+                                 `catalog and role with their user assignments, and the packages an uninstall deletes. A package stays ` &&
+                                 `when an object in it stays, e.g. an authorization object a role still uses (UNINST_AUTH). The ` &&
+                                 `root package always stays. The rows below show the parts.`
       WHEN 'PLAN_REPO'      THEN `Plan (read only): a repository of the installation descriptor - URL, package, whether ` &&
                                  `it is selected and installed. Changes nothing.`
       WHEN 'PLAN_CATALOG'   THEN `Plan (read only): a technical launchpad catalog of the installation descriptor and ` &&
