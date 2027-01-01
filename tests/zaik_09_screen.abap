@@ -30,6 +30,7 @@ CLASS ltc_screen DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS uninstall_asks FOR TESTING.
     METHODS real_run_needs_a_request FOR TESTING.
     METHODS real_run_needs_role_request FOR TESTING.
+    METHODS wrong_input_refused FOR TESTING.
     METHODS help_for_destination FOR TESTING.
     METHODS help_for_requests FOR TESTING.
     METHODS size_of_the_plan FOR TESTING.
@@ -132,7 +133,7 @@ CLASS ltc_screen IMPLEMENTATION.
     object( i_object = 'CLAS' i_name = 'ZCL_UT' i_package = 'ZUT_CORE_SUB' ).
     p_desc = replace( val = json( ) sub = `"name":"Core"` with = |"name":"Core","description":"{ repeat( val = `long ` occ = 20 ) }"| ).
     ready( ).
-    text_like( i_text = t_r1 i_pattern = `Core (required): 2 object(s) in the system - long *...` ).
+    text_like( i_text = t_r1 i_pattern = `Core (required): 2 object(s) - long *...` ).
     cl_abap_unit_assert=>assert_equals( act = strlen( t_r1 ) exp = 75 ).
   ENDMETHOD.
 
@@ -360,6 +361,7 @@ CLASS ltc_screen IMPLEMENTATION.
     p_test = abap_false.
     refused( i_ucomm = 'ONLI' i_text = `Package ZUT_CORE records changes*` ).
     p_trkorr = c_req.
+    request( ).
     cl_abap_unit_assert=>assert_initial( check( 'ONLI' ) ).
   ENDMETHOD.
 
@@ -382,6 +384,44 @@ CLASS ltc_screen IMPLEMENTATION.
     text_like( i_text = lcl_kit=>role_request_problem( ) i_pattern = `*is not modifiable*` ).
     ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRSTATUS' i_value = 'D' ).
     cl_abap_unit_assert=>assert_initial( lcl_kit=>role_request_problem( ) ).
+  ENDMETHOD.
+
+  METHOD wrong_input_refused.
+    " refused in a test run as well, with the cursor in the field; empty requests are fine there
+    DATA lv_field TYPE c LENGTH 20.
+    p_kitchk = abap_false.
+    p_all = c_root.
+    ready( ).
+    p_test = abap_true.
+    CLEAR: p_trkorr, p_rltrk.
+    cl_abap_unit_assert=>assert_initial( check( 'ONLI' ) ).
+    p_all = 'ZUT_NOT_THERE'.
+    refused( i_ucomm = 'ONLI' i_text = `Root package ZUT_NOT_THERE does not exist*` ).
+    p_all = c_root.
+    p_trkorr = 'UTSK900009'.
+    refused( i_ucomm = 'ONLI' i_text = `Request UTSK900009 does not exist` ).
+    refused( i_ucomm = 'SJOB' i_text = `Request UTSK900009 does not exist` ).
+    lcl_kit=>wrong_input( IMPORTING e_field = lv_field ).
+    cl_abap_unit_assert=>assert_equals( act = lv_field exp = 'P_TRKORR' ).
+    " a SUBMIT without screen gets it as a row of the run
+    p_nodisp = abap_true.
+    cl_abap_unit_assert=>assert_initial( check( 'ONLI' ) ).
+    p_nodisp = abap_false.
+    request( i_status = 'R' ).
+    p_trkorr = c_req.
+    refused( i_ucomm = 'ONLI' i_text = `Request * is released*` ).
+    ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRSTATUS' i_value = 'D' ).
+    cl_abap_unit_assert=>assert_initial( check( 'ONLI' ) ).
+    ltd_tables=>set( i_table = 'E070' i_where = |trkorr = '{ c_req }'| i_field = 'TRFUNCTION' i_value = 'W' ).
+    refused( i_ucomm = 'ONLI' i_text = `Request * is no workbench request (type W)` ).
+    CLEAR p_trkorr.
+    " the customizing request, when it is filled
+    p_lpdev = abap_false.
+    p_role = 'ZUT_ROLE'.
+    p_rltrk = 'UTSK900009'.
+    refused( i_ucomm = 'ONLI' i_text = `Customizing request for roles UTSK900009 does not exist` ).
+    CLEAR: p_rltrk, p_role.
+    p_test = abap_false.
   ENDMETHOD.
 
   METHOD help_for_destination.

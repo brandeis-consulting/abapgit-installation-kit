@@ -1882,6 +1882,8 @@ CLASS lcl_kit DEFINITION FINAL.
     CLASS-METHODS f4_request IMPORTING i_functions TYPE csequence
                              CHANGING  c_request   TYPE trkorr.
     CLASS-METHODS role_request_problem RETURNING VALUE(r) TYPE string.
+    "! A package or request on the screen that is wrong on its own, in a test run as well (empty = fine or not filled)
+    CLASS-METHODS wrong_input EXPORTING e_field TYPE csequence RETURNING VALUE(r) TYPE string.
     CLASS-METHODS screen_repo_state IMPORTING i_package TYPE devclass
                                     EXPORTING e_exists  TYPE abap_bool
                                               e_objects TYPE i.
@@ -2951,7 +2953,7 @@ CLASS lcl_kit IMPLEMENTATION.
       screen_repo_state( EXPORTING i_package = CONV #( to_upper( condense( ls_repo-package ) ) )
                          IMPORTING e_exists  = lv_exists
                                    e_objects = lv_objects ).
-      DATA(lv_repo_state) = COND string( WHEN lv_objects > 0 THEN |{ lv_objects } object(s) in the system|
+      DATA(lv_repo_state) = COND string( WHEN lv_objects > 0 THEN |{ lv_objects } object(s)|
                                          WHEN lv_exists = abap_true THEN `only empty packages`
                                          ELSE `not installed` ).
       IF p_uninst = abap_true.
@@ -3208,13 +3210,13 @@ CLASS lcl_kit IMPLEMENTATION.
     " ended the caller (a unit test that called the kit dumped)
     CHECK sscrfields-ucomm = 'ONLI' OR sscrfields-ucomm = 'SJOB'.
     CHECK sy-batch = abap_false AND p_nodisp = abap_false.
-    " the role changes of the Basis steps need a customizing request; the request for the
-    " packages: below (the whole project tree, with the cursor on the field)
-    IF p_test = abap_false.
-      DATA(lv_role_request) = role_request_problem( ).
-      IF lv_role_request IS NOT INITIAL.
-        MESSAGE |{ lv_role_request } (or start a test run)| TYPE 'E'.
-      ENDIF.
+    " a value that is wrong on its own: nothing starts, in the test run neither. An empty request for the
+    " packages of a real run: below (the whole project tree)
+    DATA lv_field TYPE c LENGTH 20.
+    DATA(lv_wrong) = wrong_input( IMPORTING e_field = lv_field ).
+    IF lv_wrong IS NOT INITIAL.
+      SET CURSOR FIELD lv_field.
+      MESSAGE lv_wrong TYPE 'E'.
     ENDIF.
     " uninstall in the dialog: at least one repository checked
     IF p_uninst = abap_true AND sy-batch = abap_false AND p_nodisp = abap_false
@@ -3831,6 +3833,36 @@ CLASS lcl_kit IMPLEMENTATION.
     " the descriptor of the URL on the screen was read (Load or Enter) with the current destination
     r = xsdbool( gv_load = abap_true AND gv_desc_url = p_url AND gv_desc_dest = p_gitdst AND p_url IS NOT INITIAL
                  AND zcl_aik_descriptor=>gv_error IS INITIAL ).
+  ENDMETHOD.
+
+
+  METHOD wrong_input.
+    e_field = 'P_ALL'.
+    IF p_all IS NOT INITIAL.
+      SELECT SINGLE @abap_true FROM tdevc WHERE devclass = @p_all INTO @DATA(lv_root).
+      IF lv_root = abap_false.
+        r = |Root package { p_all } does not exist: correct the name or create the package|.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    e_field = 'P_TRKORR'.
+    IF p_trkorr IS NOT INITIAL.
+      SELECT SINGLE trfunction, trstatus FROM e070 WHERE trkorr = @p_trkorr INTO @DATA(ls_request).
+      IF sy-subrc <> 0.
+        r = |Request { p_trkorr } does not exist|.
+      ELSEIF ls_request-trfunction NA 'KSRX'.
+        r = |Request { p_trkorr } is no workbench request (type { ls_request-trfunction })|.
+      ELSEIF ls_request-trstatus <> 'D' AND ls_request-trstatus <> 'L'.
+        r = |Request { p_trkorr } is released: enter an open one|.
+      ENDIF.
+      IF r IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    e_field = 'P_RLTRK'.
+    IF p_rltrk IS NOT INITIAL OR p_test = abap_false.
+      r = role_request_problem( ).
+    ENDIF.
   ENDMETHOD.
 
 
@@ -16162,7 +16194,7 @@ CLASS lcl_kit IMPLEMENTATION.
                                         ELSE col_positive )
                           int = 1 ).
       " a LED, not the traffic light: that one was unreadable on the coloured row
-      cs_row-icon = COND #( WHEN ms_list-light = 'R' THEN '@5C@' WHEN lv_yellow = abap_true THEN c_waiting ELSE c_done ).
+      cs_row-icon = COND #( WHEN ms_list-light = 'R' THEN '@5C@' WHEN lv_yellow = abap_true THEN c_waiting ELSE c_ok ).
     ELSEIF is_restart( ls_issue ) = abap_true.
       " nothing broken, start again: yellow like an open step
       ls_color = VALUE #( col = col_total ).
