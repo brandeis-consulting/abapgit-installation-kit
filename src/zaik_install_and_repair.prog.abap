@@ -11852,10 +11852,13 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD main_object.
-    SELECT SINGLE * FROM tadir
-      WHERE pgmid = 'R3TR' AND object = @is_row-object AND obj_name = @is_row-obj_name
-      INTO @rs.
-    CHECK sy-subrc <> 0.
+    " a longer name (a BSP page: application + page) is never a TADIR key, the WHERE would dump (SAPSQL_DATA_LOSS)
+    IF strlen( is_row-obj_name ) <= 40.
+      SELECT SINGLE * FROM tadir
+        WHERE pgmid = 'R3TR' AND object = @is_row-object AND obj_name = @is_row-obj_name
+        INTO @rs.
+      CHECK sy-subrc <> 0.
+    ENDIF.
     DATA(ls_e071) = VALUE e071( pgmid = 'LIMU' object = is_row-object obj_name = is_row-obj_name ).
     CALL FUNCTION 'TR_CHECK_TYPE'
       EXPORTING wi_e071  = ls_e071

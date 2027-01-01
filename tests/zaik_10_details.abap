@@ -39,6 +39,7 @@ CLASS ltc_details DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RIS
     METHODS stale_worklist FOR TESTING.
     METHODS inactive_dictionary_object FOR TESTING.
     METHODS inactive_elsewhere FOR TESTING.
+    METHODS inactive_bsp_page FOR TESTING.
     METHODS objects_of_another_release FOR TESTING.
     METHODS held_draft_is_not_activated FOR TESTING.
     METHODS requests_of_a_run FOR TESTING.
@@ -225,6 +226,22 @@ CLASS ltc_details IMPLEMENTATION.
     mo->find_inactive( ).
     says( i_category = 'INACTIVE_OTHER' i_text = `1 inactive object(s) in repositories not selected*PROG ZUT_DEMO_REPORT of ONE)` ).
     none( 'INACTIVE' ).
+  ENDMETHOD.
+
+  METHOD inactive_bsp_page.
+    " the worklist names a page with its application (30 characters) and the page: longer than a TADIR key
+    DATA(lv_own) = |{ 'ZUT_APP' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML|.
+    object( i_object = 'WAPA' i_name = 'ZUT_APP' ).
+    put( VALUE tt_tdevc( ( devclass = 'ZELSE' ) ) ).
+    object( i_object = 'WAPA' i_name = 'ZELSE_APP' i_package = 'ZELSE' ).
+    fill( i_table = 'DWINACTIV'
+          i_rows  = |OBJECT=WAPP;OBJ_NAME={ lv_own };UNAME=ONE\|| &&
+                    |OBJECT=WAPP;OBJ_NAME={ 'ZELSE_APP' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML;UNAME=ONE\|| &&
+                    |OBJECT=WAPP;OBJ_NAME={ 'ZUT_GONE' WIDTH = 30 }ANNOTATIONS/ANNOTATION.XML;UNAME=ONE| ).
+    DATA(lt_rows) = mo->to_activate( ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_rows ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = lt_rows[ 1 ]-obj_name exp = lv_own ).
+    cl_abap_unit_assert=>assert_equals( act = mo->main_object( lt_rows[ 1 ] )-obj_name exp = 'ZUT_APP' ).
   ENDMETHOD.
 
   METHOD objects_of_another_release.
