@@ -489,6 +489,15 @@ CLASS zcl_aik_descriptor IMPLEMENTATION.
         RETURN.
       ENDLOOP.
     ENDLOOP.
+    LOOP AT cs-apps INTO ls_app WHERE stacks IS NOT INITIAL.
+      LOOP AT cs-apps TRANSPORTING NO FIELDS FROM sy-tabix + 1
+           WHERE service_binding = ls_app-service_binding AND stacks IS NOT INITIAL
+             AND launchpad_app-semantic_object = ls_app-launchpad_app-semantic_object
+             AND launchpad_app-action = ls_app-launchpad_app-action.
+        r = |app { ls_app-service_binding } stands there once per release (stacks), but the kit does not know the release of this system|.
+        RETURN.
+      ENDLOOP.
+    ENDLOOP.
     r = cycle_of( cs ).
     IF r IS NOT INITIAL.
       RETURN.

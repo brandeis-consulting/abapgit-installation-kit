@@ -27,6 +27,9 @@ CLASS ltc_run_db DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RISK
     METHODS other_release_not_uninstalled FOR TESTING.
     METHODS other_release_is_needed FOR TESTING.
     METHODS other_release_keeps_content FOR TESTING.
+    METHODS upgrade_keeps_content FOR TESTING.
+    METHODS left_one_below_a_repository FOR TESTING.
+    METHODS left_ones_share_a_package FOR TESTING.
     METHODS catalog_of_other_release FOR TESTING.
     METHODS catalog_shared_with_left_one FOR TESTING.
     METHODS test_run_shows_the_steps FOR TESTING.
@@ -165,6 +168,45 @@ CLASS ltc_run_db IMPLEMENTATION.
     new_kit( lv_json ).
     run_it( i_uninst = abap_true i_json = lv_json ).
     none( i_category = 'UNINST_OBJ' i_name = c_root ).
+  ENDMETHOD.
+
+  METHOD upgrade_keeps_content.
+    " two entries with the same package, one per release. After an upgrade abapGit still holds the package for
+    " the old one: it stays, and the rest of the root tree with it
+    DATA(lv_json) = replace( val = replace( val = other_release( ) sub = `"packages":[]` with = `"packages":[{"name":"ZUT_FAC","parent":"ROOT"}],"fioriAuthContent":{"AC":"ZUT_FAC"}` )
+                             sub = `"repositories":[` with = `"repositories":[{"name":"Old","url":"https://github.com/o/new","package":"ZUT_OLD"` &&
+                                                            |,"stacks":["{ mo->system_year( ) }"]\},| ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_demo }'| ).
+    ltd_tables=>drop( i_table = 'TDEVC' i_where = |devclass = '{ c_core }'| ).
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_FAC' parentcl = c_root ) ( devclass = 'ZUT_OLD' parentcl = c_root ) ) ).
+    object( i_object = 'UIAD' i_name = 'ZUT_APP' i_package = 'ZUT_FAC' ).
+    object( i_object = 'CLAS' i_name = 'ZCL_UT_OLD' i_package = 'ZUT_OLD' ).
+    mo_git->mt_repos = VALUE #( ( package = 'ZUT_OLD' url = `https://github.com/o/old.git` branch = `refs/heads/main` ) ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    none( i_category = 'UNINST_OBJ' i_name = c_root ).
+    none( i_category = 'UNINST_OBJ' i_name = 'ZUT_OLD' ).
+    says( i_category = 'REPO_OTHERREL' i_name = 'ZUT_OLD' i_text = `*abapGit still holds ZUT_OLD for it*Remove (not Uninstall)*` ).
+    cl_abap_unit_assert=>assert_false( xsdbool( row( 'PLAN_WHAT' )-explain CS `package ZUT` ) ).
+    " held for a repository that is not of the descriptor: as before, it keeps nothing of the root content
+    mo_git->mt_repos = VALUE #( ( package = 'ZUT_OLD' url = `https://github.com/x/foreign` branch = `refs/heads/main` ) ).
+    new_kit( lv_json ).
+    run_it( i_uninst = abap_true i_json = lv_json ).
+    says( i_category = 'UNINST_OBJ' i_name = c_root ).
+  ENDMETHOD.
+
+  METHOD left_one_below_a_repository.
+    " the purge of Core would delete the package of the repository that stays: nothing is uninstalled
+    put( VALUE tt_tdevc( ( devclass = 'ZUT_OLD' parentcl = c_core ) ) ).
+    run_it( i_uninst = abap_true i_json = other_release( ) ).
+    says( i_category = 'REPO_NAMESPACE' i_name = c_core i_text = `Core: below * lies ZUT_OLD (a repository for other releases, REPO_OTHERREL)*nothing is uninstalled*` ).
+    none( 'UNINST_OBJ' ).
+  ENDMETHOD.
+
+  METHOD left_ones_share_a_package.
+    DATA(lv_json) = replace( val = other_release( ) sub = `"repositories":[`
+                             with = `"repositories":[{"name":"Old","url":"https://github.com/o/older","package":"ZUT_OLD","stacks":["2021"]},` ).
+    run_it( i_json = lv_json ).
+    says( i_category = 'REPO_OTHERREL' i_name = 'ZUT_OLD' i_text = `Old (https://github.com/o/older) is for 2021 only*; Old (https://github.com/o/old) is for 2020 only` ).
   ENDMETHOD.
 
   METHOD catalog_of_other_release.

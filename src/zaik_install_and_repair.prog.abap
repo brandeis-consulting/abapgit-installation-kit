@@ -2383,6 +2383,8 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS select_repositories IMPORTING i_dialog TYPE abap_bool RETURNING VALUE(r) TYPE abap_bool.
     METHODS repo_installed IMPORTING i_name TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS all_selected RETURNING VALUE(r) TYPE abap_bool.
+    "! A package the entry for this release names as well, but abapGit still holds it for this one (system upgrade)
+    METHODS held_for_other_release IMPORTING is_repo TYPE zcl_aik_descriptor=>ty_repository RETURNING VALUE(r) TYPE abap_bool.
     "! A repository for other releases (key stacks) is still in the system, e.g. after an upgrade: it stays, with its content
     METHODS other_release_left RETURNING VALUE(r) TYPE abap_bool.
     "! ... and this catalog holds an app that is not the project's on this release: the catalog stays as well
@@ -4784,9 +4786,17 @@ CLASS lcl_kit IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD held_for_other_release.
+    CHECK line_exists( zcl_aik_descriptor=>gs-repositories[ package = is_repo-package ] ).
+    DATA(lv_held) = repo_foreign( is_repo-package ).
+    r = xsdbool( lv_held CS replace( val = is_repo-url pcre = `(\.git)?/?$` with = `` ) OR lv_held CS `abapGit could not say` ).
+  ENDMETHOD.
+
+
   METHOD other_release_left.
     LOOP AT zcl_aik_descriptor=>gs_other-repositories INTO DATA(ls_repo).
-      CHECK NOT line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] ).
+      CHECK NOT line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] )
+            OR held_for_other_release( ls_repo ) = abap_true.
       IF package_exists( CONV #( to_upper( ls_repo-package ) ) ) = abap_true.
         r = abap_true.
         RETURN.
@@ -13288,7 +13298,12 @@ CLASS lcl_kit IMPLEMENTATION.
       " the whole uninstall stops before any change
       DATA(lv_kept_sub) = ``.
       LOOP AT subtree( ls_check-package ) INTO DATA(lv_sub_pkg) WHERE table_line <> ls_check-package.
-        IF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
+        " a repository for other releases (stacks) stays, registered in abapGit or not
+        IF line_exists( zcl_aik_descriptor=>gs_other-repositories[ package = lv_sub_pkg ] )
+           AND NOT line_exists( zcl_aik_descriptor=>gs-repositories[ package = lv_sub_pkg ] ).
+          lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg } | &&
+                        |(a repository for other releases, REPO_OTHERREL)|.
+        ELSEIF foreign_namespace( lv_sub_pkg ) IS NOT INITIAL OR repo_foreign( lv_sub_pkg ) IS NOT INITIAL.
           lv_kept_sub = |{ lv_kept_sub }{ COND string( WHEN lv_kept_sub IS NOT INITIAL THEN `, ` ) }{ lv_sub_pkg } | &&
                         |({ COND string( WHEN foreign_namespace( lv_sub_pkg ) IS NOT INITIAL
                                          THEN |received namespace { foreign_namespace( lv_sub_pkg ) }|
@@ -13299,8 +13314,8 @@ CLASS lcl_kit IMPLEMENTATION.
         " a blocker (prio 0): the run stops before any change, references included
         add( i_prio = 0 i_kind = c_uninst i_category = 'REPO_NAMESPACE' i_object = 'DEVC' i_name = lv_check_name
              i_error = abap_true
-             i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, not known to be the | &&
-                      |project's, which would be deleted with it - nothing is uninstalled. Move it out of | &&
+             i_info = |{ ls_check-name }: below { ls_check-package } lies { lv_kept_sub }, which is not the | &&
+                      |project's here and would be deleted with it - nothing is uninstalled. Move it out of | &&
                       |{ ls_check-package } first (SE21), then run again; where abapGit could not say who holds it, | &&
                       |just run again| ).
         lv_blocked = abap_true.
@@ -14032,11 +14047,21 @@ CLASS lcl_kit IMPLEMENTATION.
   METHOD find_other_release.
     " they are not in the descriptor the run works with: said once, so nobody looks for them
     LOOP AT zcl_aik_descriptor=>gs_other-repositories INTO DATA(ls_repo).
+      " one row per package: a second entry for it goes into the same row
+      READ TABLE mt_issues ASSIGNING FIELD-SYMBOL(<ls_row>) WITH KEY category = 'REPO_OTHERREL' obj_name = CONV sobj_name( ls_repo-package ).
+      IF sy-subrc = 0.
+        CHECK <ls_row>-info NS |({ ls_repo-url })| AND <ls_row>-info NS |({ ls_repo-url }, |.
+        <ls_row>-info = |{ <ls_row>-info }; { ls_repo-name } ({ ls_repo-url }) is for { concat_lines_of( table = ls_repo-stacks sep = `, ` ) } only|.
+        CONTINUE.
+      ENDIF.
       add( i_prio = 5 i_kind = COND #( WHEN p_uninst = abap_true THEN c_uninst ELSE c_install ) i_category = 'REPO_OTHERREL'
            i_object = 'DEVC' i_name = CONV #( ls_repo-package )
            i_info = |{ ls_repo-name } ({ ls_repo-url }{ COND string( WHEN ls_repo-branch IS NOT INITIAL THEN |, branch { ls_repo-branch }| ) }) | &&
                     |is for { concat_lines_of( table = ls_repo-stacks sep = `, ` ) } only (stacks), this system is { system_year( ) }: | &&
-                    COND string( WHEN line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] )
+                    COND string( WHEN held_for_other_release( ls_repo ) = abap_true
+                                   THEN |left out, but abapGit still holds { ls_repo-package } for it. To use the entry for this release: | &&
+                                        |Remove (not Uninstall) it in abapGit, run again|
+                                 WHEN line_exists( zcl_aik_descriptor=>gs-repositories[ package = ls_repo-package ] )
                                    THEN `another entry of the descriptor counts here`
                                  WHEN package_exists( CONV #( ls_repo-package ) ) = abap_true
                                    THEN |left out; its package { ls_repo-package } is in the system and stays as it is|

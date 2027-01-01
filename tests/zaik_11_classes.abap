@@ -504,6 +504,13 @@ CLASS ltc_other_release IMPLEMENTATION.
     APPEND VALUE #( name = `old` package = `ZOLD` stacks = VALUE #( ( `2021` ) ) ) TO ls_desc-repositories.
     cl_abap_unit_assert=>assert_char_cp( act = zcl_aik_descriptor=>for_release( EXPORTING i_year = `` CHANGING cs = ls_desc )
                                          exp = `repository Old stands there once per release*does not know the release of this system` ).
+    " the same for an app
+    ls_desc = VALUE #( repositories = VALUE #( ( name = `Core` package = `ZCORE` ) )
+                       apps = VALUE #( ( service_binding = `ZAPP` stacks = VALUE #( ( `2020` ) ) ) ( service_binding = `ZOTHER` ) ) ).
+    cl_abap_unit_assert=>assert_initial( zcl_aik_descriptor=>for_release( EXPORTING i_year = `` CHANGING cs = ls_desc ) ).
+    APPEND VALUE #( service_binding = `ZAPP` stacks = VALUE #( ( `2021` ) ) ) TO ls_desc-apps.
+    cl_abap_unit_assert=>assert_char_cp( act = zcl_aik_descriptor=>for_release( EXPORTING i_year = `` CHANGING cs = ls_desc )
+                                         exp = `app ZAPP stands there once per release*does not know the release of this system` ).
   ENDMETHOD.
 
   METHOD apps_per_release.
