@@ -24,6 +24,8 @@ CLASS ltc_content DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RIS
     METHODS service_not_published FOR TESTING.
     METHODS service_published FOR TESTING.
     METHODS binding_not_activated FOR TESTING.
+    METHODS binding_lost_its_group FOR TESTING.
+    METHODS lost_group_and_changed FOR TESTING.
     METHODS group_without_hash FOR TESTING.
     METHODS worklist_without_entry FOR TESTING.
     METHODS content_leaves_the_repository FOR TESTING.
@@ -219,9 +221,28 @@ CLASS ltc_content IMPLEMENTATION.
 
   METHOD binding_not_activated.
     install_app( ).
-    fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV` ).
+    fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=I` ).
     mo->find_srvb_without_g4ba( ).
     cl_abap_unit_assert=>assert_equals( act = row( 'SRVB_NO_G4BA' )-action exp = 'To worklist (then activate)' ).
+  ENDMETHOD.
+
+  METHOD binding_lost_its_group.
+    " active version only: an activation in ADT creates the group, no step of the kit
+    install_app( ).
+    fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=A` ).
+    mo->find_srvb_without_g4ba( ).
+    cl_abap_unit_assert=>assert_initial( row( 'SRVB_NO_G4BA' )-action ).
+    cl_abap_unit_assert=>assert_equals( act = row( 'SRVB_NO_G4BA' )-status exp = lcl_kit=>c_warn ).
+    says( i_category = 'SRVB_NO_G4BA' i_name = 'ZUT_SRV' i_text = `*By hand: activate the binding in ADT` ).
+  ENDMETHOD.
+
+  METHOD lost_group_and_changed.
+    " a changed version waits: the activation fails in SAP's code, the binding has to be created again
+    install_app( ).
+    fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=A|SRVB_NAME=ZUT_SRV;VERSION=I` ).
+    mo->find_srvb_without_g4ba( ).
+    cl_abap_unit_assert=>assert_initial( row( 'SRVB_NO_G4BA' )-action ).
+    says( i_category = 'SRVB_NO_G4BA' i_name = 'ZUT_SRV' i_text = `*delete the binding, create, activate and publish it again*` ).
   ENDMETHOD.
 
   METHOD group_without_hash.

@@ -6,7 +6,7 @@
 *& Installs, uninstalls or reinstalls (uninstall, then install) the
 *& project of an entry repository with ZAIK_INSTALL_AND_REPAIR, without
 *& dialog, as a background job by default - for a sandbox check of an
-*& installation set, by a person or scheduled by an AI. Every kit run
+*& installation set, by a person or as a scheduled job. Every kit run
 *& lands in the run log (ZAIK_RUN, ZAIK_RUN_ITEM) with this run as
 *& parent (PARENT_ID); the job's spool lists the verdict of each.
 *&

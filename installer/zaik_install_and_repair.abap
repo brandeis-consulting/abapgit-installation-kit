@@ -372,7 +372,7 @@
 *&  G4BA_NOHASH   service group from a table copy: no USOBHASH
 *&  LOCK_ORPHAN   lock (TLOCK) without entry in the request
 *& Follow-up tasks (after the installation):
-*&  SRVB_NO_G4BA  service binding not activated (no service group)
+*&  SRVB_NO_G4BA  service binding without service group (never activated: to worklist; else by hand)
 *&  G4BA_NOPUBL   service group not published (/IWFND/V4_ADMIN)
 *&  SU24_EMPTY    application registered, but no SU24 values
 *&  APP_AUTH      per application (service group, job catalog): which
@@ -457,7 +457,7 @@
 *& several) have no object. Written during the run: the head at
 *& the start, the rows after every round - a run without FINISHED_AT
 *& that no longer runs stopped there (dump). Evaluated by
-*& SQL, e.g. by an AI assistant. The findings are also exported to memory ID
+*& SQL, e.g. by a script. The findings are also exported to memory ID
 *& ZAIK_INSTALL_AND_REPAIR (IMPORT issues ... after SUBMIT).
 *& P_NODISP runs without ALV (for SUBMIT from tests).
 *&
@@ -2193,6 +2193,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_orphan_locks.
     " follow-up tasks and tool
     METHODS find_srvb_without_g4ba.
+    METHODS has_srvb_version IMPORTING i_name TYPE sobj_name i_version TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS find_g4ba_not_published.
     METHODS find_su24_empty.
     METHODS find_app_auth.
@@ -4894,7 +4895,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD add_summary.
-    " last row: what happened in this run - for a human at a glance and for an AI via SQL. Again after a
+    " last row: what happened in this run - at a glance, and readable via SQL. Again after a
     " step clicked in the list: the verdict follows the click
     DELETE mt_issues WHERE category = 'SUMMARY' OR category = 'SUMMARY_MORE' OR category CP 'PRE_*'.
     add_prerequisites( ).
@@ -6042,7 +6043,7 @@ CLASS lcl_kit IMPLEMENTATION.
 
 
   METHOD explain.
-    " one text per category for human and AI alike: what the repair does, how it reaches a
+    " one text per category: what the repair does, how it reaches a
     " transport landscape, its long-term effect and whether it can be undone
     r = SWITCH #( i_category
       WHEN 'PART_PRE' OR 'PRE_ABAPGIT' OR 'PRE_GITHUB' OR 'PRE_AUTH' OR 'PRE_REQUEST'
@@ -6415,8 +6416,13 @@ CLASS lcl_kit IMPLEMENTATION.
                                  `to that package and its transport route. Reversible: assign back.`
       WHEN 'WORKLIST'       THEN `Removes a worklist entry without object or without inactive version via the worklist API. ` &&
                                  `The active version stays as it is. Local only, nothing to transport.`
-      WHEN 'SRVB_NO_G4BA'   THEN `Puts the binding into the inactive worklist (API) so that a mass activation takes it. ` &&
-                                 `Local only; the activation itself is recorded in a request.`
+      WHEN 'SRVB_NO_G4BA'   THEN `A binding that was never activated: puts it into the inactive worklist (API) so that a mass activation ` &&
+                                 `takes it. Local only; the activation itself is recorded in a request. A binding with an active version ` &&
+                                 `has lost its service group (version 0.5.0 could cause this in REPO_TAKEOVER): hint only, nothing is changed. By hand: ` &&
+                                 `without an inactive version, activate the binding in ADT, that creates the group again. With an inactive ` &&
+                                 `version the activation ends with "does not exist": remove the publication of the group in ` &&
+                                 `/IWFND/V4_ADMIN, then in ADT delete the binding, create it again with the same name, package, binding type and ` &&
+                                 `service definition, activate and publish it.`
       WHEN 'TO_WORKLIST'    THEN `Puts the object into the inactive worklist (API) so that a mass activation takes it. ` &&
                                  `Local only; the activation itself is recorded in a request.`
       WHEN 'SU24_EMPTY'     THEN `Hint only: maintain SU24 default values (SU22/SU24 are not part of the repositories).`
@@ -6824,12 +6830,36 @@ CLASS lcl_kit IMPLEMENTATION.
                            i_table = 'SRVB_HEAD' i_field = 'SRVB_NAME' ) = abap_true.
       IF object_exists( i_object = 'G4BA' i_name = ls_srvb-obj_name
                         i_table = '/IWBEP/I_V4_MSGR' i_field = 'GROUP_ID' ) = abap_false.
-        add( i_kind = c_follow i_category = 'SRVB_NO_G4BA' i_object = 'SRVB' i_name = ls_srvb-obj_name
-             i_devclass = ls_srvb-devclass
-             i_info = `Service binding not activated: no service group, the service cannot be published and SU24 does not find it`
-             i_action = 'To worklist (then activate)' ).
+        IF has_srvb_version( i_name = ls_srvb-obj_name i_version = 'A' ) = abap_false.
+          add( i_kind = c_follow i_category = 'SRVB_NO_G4BA' i_object = 'SRVB' i_name = ls_srvb-obj_name
+               i_devclass = ls_srvb-devclass
+               i_info = `Service binding not activated: no service group, the service cannot be published and SU24 does not find it`
+               i_action = 'To worklist (then activate)' ).
+        ELSE.
+          " SAP creates the group only when no changed version waits: no step of the kit helps here
+          add( i_kind = c_follow i_category = 'SRVB_NO_G4BA' i_object = 'SRVB' i_name = ls_srvb-obj_name
+               i_devclass = ls_srvb-devclass i_warn = abap_true
+               i_info = |Service group is missing although the binding is active: the service does not run. By hand: | &&
+                        COND string( WHEN has_srvb_version( i_name = ls_srvb-obj_name i_version = 'I' ) = abap_true
+                                     THEN `remove the publication, delete the binding, create, activate and publish it again (see details)`
+                                     ELSE `activate the binding in ADT` ) ).
+        ENDIF.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD has_srvb_version.
+    DATA(lv_name) = replace( val = CONV string( i_name ) sub = `'` with = `''` occ = 0 ).
+    DATA(lv_table) = `SRVB_HEAD`.
+    DATA(lv_where) = |SRVB_NAME = '{ lv_name }' AND VERSION = '{ i_version }'|.
+    TRY.
+        SELECT COUNT(*) FROM (lv_table) WHERE (lv_where) INTO @DATA(lv_count).
+        r = xsdbool( lv_count > 0 ).
+      CATCH cx_sy_dynamic_osql_error.
+        " no service bindings on this release
+        r = abap_false.
+    ENDTRY.
   ENDMETHOD.
 
 
