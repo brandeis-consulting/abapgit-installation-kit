@@ -26,6 +26,7 @@ CLASS ltc_content DEFINITION INHERITING FROM ltc_functions FINAL FOR TESTING RIS
     METHODS binding_not_activated FOR TESTING.
     METHODS binding_lost_its_group FOR TESTING.
     METHODS lost_group_and_changed FOR TESTING.
+    METHODS v2_binding_has_no_group FOR TESTING.
     METHODS group_without_hash FOR TESTING.
     METHODS worklist_without_entry FOR TESTING.
     METHODS content_leaves_the_repository FOR TESTING.
@@ -222,6 +223,7 @@ CLASS ltc_content IMPLEMENTATION.
   METHOD binding_not_activated.
     install_app( ).
     fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=I` ).
+    fill( i_table = 'SRVB_BIND_TYPE' i_rows = `SRVB_NAME=ZUT_SRV;BIND_TYPE=ODATA;BIND_TYPE_VERSION=V4` ).
     mo->find_srvb_without_g4ba( ).
     cl_abap_unit_assert=>assert_equals( act = row( 'SRVB_NO_G4BA' )-action exp = 'To worklist (then activate)' ).
   ENDMETHOD.
@@ -230,6 +232,7 @@ CLASS ltc_content IMPLEMENTATION.
     " active version only: an activation in ADT creates the group, no step of the kit
     install_app( ).
     fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=A` ).
+    fill( i_table = 'SRVB_BIND_TYPE' i_rows = `SRVB_NAME=ZUT_SRV;BIND_TYPE=ODATA;BIND_TYPE_VERSION=V4` ).
     mo->find_srvb_without_g4ba( ).
     cl_abap_unit_assert=>assert_initial( row( 'SRVB_NO_G4BA' )-action ).
     cl_abap_unit_assert=>assert_equals( act = row( 'SRVB_NO_G4BA' )-status exp = lcl_kit=>c_warn ).
@@ -240,9 +243,19 @@ CLASS ltc_content IMPLEMENTATION.
     " a changed version waits: the activation fails in SAP's code, the binding has to be created again
     install_app( ).
     fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=A|SRVB_NAME=ZUT_SRV;VERSION=I` ).
+    fill( i_table = 'SRVB_BIND_TYPE' i_rows = `SRVB_NAME=ZUT_SRV;BIND_TYPE=ODATA;BIND_TYPE_VERSION=V4` ).
     mo->find_srvb_without_g4ba( ).
     cl_abap_unit_assert=>assert_initial( row( 'SRVB_NO_G4BA' )-action ).
     says( i_category = 'SRVB_NO_G4BA' i_name = 'ZUT_SRV' i_text = `*delete the binding, create, activate and publish it again*` ).
+  ENDMETHOD.
+
+  METHOD v2_binding_has_no_group.
+    " a service group belongs to OData V4 only
+    install_app( ).
+    fill( i_table = 'SRVB_HEAD' i_rows = `SRVB_NAME=ZUT_SRV;VERSION=A` ).
+    fill( i_table = 'SRVB_BIND_TYPE' i_rows = `SRVB_NAME=ZUT_SRV;BIND_TYPE=ODATA;BIND_TYPE_VERSION=V2` ).
+    mo->find_srvb_without_g4ba( ).
+    none( 'SRVB_NO_G4BA' ).
   ENDMETHOD.
 
   METHOD group_without_hash.

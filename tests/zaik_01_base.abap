@@ -60,7 +60,7 @@ CLASS ltc_db IMPLEMENTATION.
       ( 'TRDIR' ) ( 'SUI_TM_MM_APP' ) ( 'SUI_TM_MM_CAT' ) ( 'BALHDR' ) ( 'WBCROSSGT' ) ( 'TBTCO' ) ( 'TBTCP' ) ( 'T000' ) ( 'RFCDES' ) ( 'RFCDOC' )
       ( 'AGR_DEFINE' ) ( 'AGR_USERS' ) ( 'AGR_BUFFI' ) ( '/UI2/PB_C_PAGE' ) ( '/UI2/PB_C_PAGEM' ) ( '/UI2/PB_C_CHIP' ) ( '/UI2/PB_C_CHIPM' )
       ( 'SOTR_HEAD' ) ( 'SOTR_HEADU' ) ( 'SOTR_USE' ) ( 'SOTR_USEU' ) ( 'DDLDEPENDENCY' ) ( 'DDFIELDANNO' ) ( 'TRNSPACE' ) ( 'TOBJ' ) ( 'TDDAT' )
-      ( 'REPOSRC' ) ( 'DDDDLSRC' ) ( 'ACMDCLSRC' ) ( 'DDLXSRC' ) ( 'SRVDSRC' ) ( 'SRVB_HEAD' ) ( '/IWBEP/I_V4_MSGR' ) ( 'O2APPL' )
+      ( 'REPOSRC' ) ( 'DDDDLSRC' ) ( 'ACMDCLSRC' ) ( 'DDLXSRC' ) ( 'SRVDSRC' ) ( 'SRVB_HEAD' ) ( 'SRVB_BIND_TYPE' ) ( '/IWBEP/I_V4_MSGR' ) ( 'O2APPL' )
       ( 'ICFSERVICE' ) ( 'BALOBJ' ) ( 'OBJH' ) ( 'TOBC' )
       ( 'AGR_1251' ) ( 'APJ_D_JOB_EXE' ) ( '/IWFND/C_V4_MSGR' )
       ( 'ZAIK_RUN' ) ( 'ZAIK_RUN_ITEM' ) ( 'ABAP_LANGU_SWCMP' ) ( 'DDCDS_FROMCLAUSE' ) ( 'DDCDS_ASSOC_DEF' ) ( 'PROGDIR' ) ( 'OBJSL' ) ( '/UI5/APPIDX' ) ).

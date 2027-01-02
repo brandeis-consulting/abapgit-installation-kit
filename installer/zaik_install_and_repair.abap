@@ -2193,6 +2193,7 @@ CLASS lcl_kit DEFINITION FINAL.
     METHODS find_orphan_locks.
     " follow-up tasks and tool
     METHODS find_srvb_without_g4ba.
+    METHODS is_v4_binding IMPORTING i_name TYPE sobj_name RETURNING VALUE(r) TYPE abap_bool.
     METHODS has_srvb_version IMPORTING i_name TYPE sobj_name i_version TYPE csequence RETURNING VALUE(r) TYPE abap_bool.
     METHODS find_g4ba_not_published.
     METHODS find_su24_empty.
@@ -6828,6 +6829,8 @@ CLASS lcl_kit IMPLEMENTATION.
     LOOP AT select_tadir( 'SRVB' ) INTO DATA(ls_srvb).
       CHECK object_exists( i_object = 'SRVB' i_name = ls_srvb-obj_name
                            i_table = 'SRVB_HEAD' i_field = 'SRVB_NAME' ) = abap_true.
+      " only OData V4 has a service group: V2 and SQL bindings work without one
+      CHECK is_v4_binding( ls_srvb-obj_name ) = abap_true.
       IF object_exists( i_object = 'G4BA' i_name = ls_srvb-obj_name
                         i_table = '/IWBEP/I_V4_MSGR' i_field = 'GROUP_ID' ) = abap_false.
         IF has_srvb_version( i_name = ls_srvb-obj_name i_version = 'A' ) = abap_false.
@@ -6846,6 +6849,20 @@ CLASS lcl_kit IMPLEMENTATION.
         ENDIF.
       ENDIF.
     ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD is_v4_binding.
+    DATA(lv_name) = replace( val = CONV string( i_name ) sub = `'` with = `''` occ = 0 ).
+    DATA(lv_table) = `SRVB_BIND_TYPE`.
+    DATA(lv_where) = |SRVB_NAME = '{ lv_name }' AND BIND_TYPE = 'ODATA' AND BIND_TYPE_VERSION = 'V4'|.
+    TRY.
+        SELECT COUNT(*) FROM (lv_table) WHERE (lv_where) INTO @DATA(lv_count).
+        r = xsdbool( lv_count > 0 ).
+      CATCH cx_sy_dynamic_osql_error.
+        " type unknown on this release: no finding
+        r = abap_false.
+    ENDTRY.
   ENDMETHOD.
 
 
